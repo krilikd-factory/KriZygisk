@@ -1344,10 +1344,10 @@ bool AppMonitor::SigChldHandler::handleExecEvent(int pid, int &status) {
             auto p = fork_dont_care();
             if (p == 0) {
                 if (is_hyos_spawner) {
-                    execl(tracer, basename(tracer), "trace", std::to_string(pid).c_str(),
+                    execl(tracer, basename(tracer), "trace", int_to_string(pid).c_str(),
                           nullptr);
                 } else {
-                    execl(tracer, basename(tracer), "trace", std::to_string(pid).c_str(), "--spawn",
+                    execl(tracer, basename(tracer), "trace", int_to_string(pid).c_str(), "--spawn",
                           nullptr);
                 }
                 PLOGE("execute injector daemon");

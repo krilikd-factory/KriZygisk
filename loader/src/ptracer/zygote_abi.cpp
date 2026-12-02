@@ -143,7 +143,7 @@ bool ZygoteAbiManager::attach_running(pid_t pid, const char* mode_flag, const ch
     auto child = fork_dont_care();
     if (child == 0) {
         execl(tracer_path_.c_str(), basename(tracer_path_.c_str()), "trace",
-              std::to_string(pid).c_str(), mode_flag, nullptr);
+              int_to_string(pid).c_str(), mode_flag, nullptr);
         PLOGE("exec injector for %s", what);
         // Never signal the target from this path: it is live and carrying the running
         // system, so losing injection for it is recoverable where killing it is not.

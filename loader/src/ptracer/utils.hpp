@@ -97,6 +97,11 @@ bool wait_for_trace(int pid, int *status, int flags);
 
 std::string parse_status(int status);
 
+// Decimal text of an int, the same as std::to_string(int). std::to_string lives in libc++'s
+// prebuilt string.cpp, whose exception tables would link the whole C++ exception runtime and
+// unwinder into the ptracer (which uses no exceptions); this one does not.
+std::string int_to_string(int value);
+
 #define WPTEVENT(x) (x >> 16)
 
 #define CASE_CONST_RETURN(x)                                                                       \

@@ -41,4 +41,10 @@ endif()
 aux_source_directory(ptracer PTRACER_SRC_LIST)
 add_executable(libzygisk_ptrace.so ${PTRACER_SRC_LIST})
 target_include_directories(libzygisk_ptrace.so PRIVATE include)
+# The ptracer uses no C++ exceptions, so it links no C++ exception runtime and no unwinder
+# (ptracer/new_delete.cpp, int_to_string in ptracer/utils.cpp). It is single-threaded (it never
+# creates a thread), so its two function-local statics need no __cxa_guard_*, whose exception
+# tables would link both back in. Unwind tables stay for every function, so a tombstone of the
+# monitor still unwinds through it (before, only some of its functions had them).
+target_compile_options(libzygisk_ptrace.so PRIVATE -fno-threadsafe-statics -funwind-tables -fasynchronous-unwind-tables)
 target_link_libraries(libzygisk_ptrace.so log common)

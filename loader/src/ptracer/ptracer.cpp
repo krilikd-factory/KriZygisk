@@ -74,7 +74,7 @@ static bool execute_remote_injection(int pid, struct user_regs_struct &regs, con
     regs.REG_SP = (regs.REG_SP - 256) & ~uintptr_t{0xf};
     RemoteStackCleaner stack_cleaner{pid, {}};
 
-    auto map = MapInfo::Scan(std::to_string(pid));
+    auto map = MapInfo::Scan(int_to_string(pid));
     auto local_map = MapInfo::Scan();
     auto libc_return_addr = find_module_return_addr(map, "libc.so");
     if (libc_return_addr == nullptr) {
@@ -164,7 +164,7 @@ static bool execute_remote_injection(int pid, struct user_regs_struct &regs, con
     LOGI("found injector entry point at address 0x%" PRIxPTR, injector_entry);
 
     // Find the address range of the injected library to pass to its entry function.
-    map = MapInfo::Scan(std::to_string(pid));
+    map = MapInfo::Scan(int_to_string(pid));
     void *start_addr = nullptr;
     size_t block_size = 0;
     // Use the pathname only to identify the library once, then collect its mappings by
@@ -254,7 +254,7 @@ bool inject_before_start(int pid, const char *lib_path, TraceMode mode) {
 
     // Backup of the target's registers, to be restored before detaching.
     struct user_regs_struct regs{}, backup{};
-    auto map = MapInfo::Scan(std::to_string(pid));
+    auto map = MapInfo::Scan(int_to_string(pid));
     if (!get_regs(pid, regs)) {
         LOGE("failed to get registers for PID %d, injection aborted", pid);
         return false;

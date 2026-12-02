@@ -720,6 +720,12 @@ bool wait_for_trace(int pid, int *status, int flags) {
     }
 }
 
+std::string int_to_string(int value) {
+    char buf[16];
+    int len = snprintf(buf, sizeof(buf), "%d", value);
+    return std::string(buf, len > 0 ? static_cast<size_t>(len) : 0);
+}
+
 std::string parse_status(int status) {
     char head[24];
     snprintf(head, sizeof(head), "0x%x ", status);
@@ -749,7 +755,7 @@ std::string parse_status(int status) {
  */
 std::string get_program(int pid) {
     std::string path = "/proc/";
-    path += std::to_string(pid);
+    path += int_to_string(pid);
     path += "/exe";
     constexpr const auto SIZE = 256;
     char buf[SIZE + 1];
@@ -821,7 +827,7 @@ const std::string &get_module_dir() {
  * @brief Reads /proc/[pid]/comm, without the trailing newline.
  */
 std::string get_comm(pid_t pid) {
-    std::string path = "/proc/" + std::to_string(pid) + "/comm";
+    std::string path = "/proc/" + int_to_string(pid) + "/comm";
     auto file = std::unique_ptr<FILE, decltype(&fclose)>(fopen(path.c_str(), "re"), &fclose);
     if (file == nullptr) return "";
 
@@ -840,7 +846,7 @@ std::string get_comm(pid_t pid) {
  */
 std::vector<std::string> read_cmdline(pid_t pid) {
     std::vector<std::string> argv;
-    std::string path = "/proc/" + std::to_string(pid) + "/cmdline";
+    std::string path = "/proc/" + int_to_string(pid) + "/cmdline";
     auto file = std::unique_ptr<FILE, decltype(&fclose)>(fopen(path.c_str(), "re"), &fclose);
     if (file == nullptr) return argv;
 
@@ -884,7 +890,7 @@ bool is_zygote_cmdline(pid_t pid) {
  * itself contain spaces and parentheses and so cannot be field-split safely.
  */
 pid_t get_ppid(pid_t pid) {
-    std::string path = "/proc/" + std::to_string(pid) + "/status";
+    std::string path = "/proc/" + int_to_string(pid) + "/status";
     auto file = std::unique_ptr<FILE, decltype(&fclose)>(fopen(path.c_str(), "re"), &fclose);
     if (file == nullptr) return -1;
 
@@ -900,7 +906,7 @@ pid_t get_ppid(pid_t pid) {
  * @brief Reads the TracerPid field from /proc/[pid]/status.
  */
 pid_t get_tracer_pid(pid_t pid) {
-    std::string path = "/proc/" + std::to_string(pid) + "/status";
+    std::string path = "/proc/" + int_to_string(pid) + "/status";
     auto file = std::unique_ptr<FILE, decltype(&fclose)>(fopen(path.c_str(), "re"), &fclose);
     if (file == nullptr) return -1;
 
@@ -965,7 +971,7 @@ std::vector<pid_t> find_zygotes() {
  * @brief Tests whether a library whose path contains the given suffix is mapped into a process.
  */
 bool has_library_mapped(pid_t pid, std::string_view suffix) {
-    for (const auto &info : MapInfo::Scan(std::to_string(pid))) {
+    for (const auto &info : MapInfo::Scan(int_to_string(pid))) {
         if (info.path.find(suffix) != std::string::npos) return true;
     }
     return false;
