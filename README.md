@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/ZYGISK_API-v5-16a34a?style=for-the-badge" alt="Zygisk API v5">
   <img src="https://img.shields.io/badge/ZYGISK_NEXT_API-v4-0f766e?style=for-the-badge" alt="Zygisk Next API v4">
   <img src="https://img.shields.io/badge/CONFIG-EVENT--DRIVEN-0ea5e9?style=for-the-badge" alt="Event-driven config">
-  <img src="https://img.shields.io/badge/WEBUI-RU_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="Russian WebUI: AMOLED, light, Liquid Glass">
+  <img src="https://img.shields.io/badge/WEBUI-RU_%2F_EN_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="WebUI in Russian and English: AMOLED, light, Liquid Glass">
   <img src="https://img.shields.io/badge/PLT_HOOKS-HOST--TESTED-7c3aed?style=for-the-badge" alt="Host-tested PLT hooks">
   <img src="https://img.shields.io/badge/LICENSE-GPL--3.0-dc2626?style=for-the-badge" alt="GPL-3.0">
 </p>
@@ -66,7 +66,7 @@ What sets it apart:
 | 🪝 **Sturdy hooks** | ZN PLT hooks: each library is its own target, reload-aware, original valid at once. An inline hook is written while other threads are held outside the bytes being changed. |
 | 🧰 **Diagnostics** | Action button, a report in Downloads on tap (without the exclusion list), the console log of a previous boot that did not complete from pstore, optional logs to dmesg. |
 | 🧪 **Safe resetprop for OnePlus** | Automatic on a supported OnePlus, once per boot. Four allowlisted properties, a device gate and a boot gate; nothing on other devices. |
-| 🎨 **WebUI** | Dark AMOLED, light and **Liquid Glass** themes, Russian, English, Chinese and Arabic, no background refresh. |
+| 🎨 **WebUI** | Dark AMOLED, light and **Liquid Glass** themes, Russian and English, no background refresh. |
 | 🤝 **ASB integration** | A documented read-only status interface for AutoSystemBoost's device page and `asbdiag`. |
 | 🛡 **Fail-safe install** | One Zygisk at a time: the installer stops, and changes nothing, when another implementation is enabled. |
 | 📱 **Root managers** | KernelSU and its forks — KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU and others (including LKM late-load and emulated soft reboot) · APatch, FolkPatch · Magisk, Kitsune Mask, Magisk Alpha · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `riscv64` · Android 7.1+ · HyperOS `hyos_spawner`. |

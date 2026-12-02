@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/ZYGISK_API-v5-16a34a?style=for-the-badge" alt="Zygisk API v5">
   <img src="https://img.shields.io/badge/ZYGISK_NEXT_API-v4-0f766e?style=for-the-badge" alt="Zygisk Next API v4">
   <img src="https://img.shields.io/badge/КОНФИГ-ПО_СОБЫТИЯМ-0ea5e9?style=for-the-badge" alt="Конфиг по событиям">
-  <img src="https://img.shields.io/badge/WEBUI-RU_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="Русский WebUI: AMOLED, светлая, Liquid Glass">
+  <img src="https://img.shields.io/badge/WEBUI-RU_%2F_EN_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="WebUI на русском и английском: AMOLED, светлая, Liquid Glass">
   <img src="https://img.shields.io/badge/PLT_HOOKS-HOST--TESTED-7c3aed?style=for-the-badge" alt="PLT-хуки с хост-тестами">
   <img src="https://img.shields.io/badge/ЛИЦЕНЗИЯ-GPL--3.0-dc2626?style=for-the-badge" alt="GPL-3.0">
 </p>
@@ -66,7 +66,7 @@ KriZygisk внедряется в Zygote через `ptrace`. Он загруж�
 | 🪝 **Надёжные хуки** | PLT-хуки ZN: своя цель у каждой библиотеки, учёт перезагрузки, оригинал рабочий сразу. Inline-хук пишется, пока остальные потоки удержаны вне изменяемых байт. |
 | 🧰 **Диагностика** | Кнопка «Действие», отчёт в «Загрузки» по нажатию (без списка исключений), журнал прошлой незавершённой загрузки из pstore, по желанию логи в dmesg. |
 | 🧪 **Безопасный resetprop для OnePlus** | Автоматически на поддерживаемом OnePlus, один раз за загрузку. Четыре разрешённых свойства, проверка устройства и окончания загрузки; на других устройствах ничего. |
-| 🎨 **WebUI** | Тёмная AMOLED, светлая и **Liquid Glass**, русский, английский, китайский и арабский, никаких фоновых обновлений. |
+| 🎨 **WebUI** | Тёмная AMOLED, светлая и **Liquid Glass**, русский и английский, никаких фоновых обновлений. |
 | 🤝 **Связка с ASB** | Документированный интерфейс статуса (только чтение) для страницы устройства и `asbdiag`. |
 | 🛡 **Безопасная установка** | Только один Zygisk: если включена другая реализация, установщик останавливается и ничего не меняет. |
 | 📱 **Root-менеджеры** | KernelSU и его форки — KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU и другие (включая LKM late-load и эмулированный soft reboot) · APatch, FolkPatch · Magisk, Kitsune Mask, Magisk Alpha · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `riscv64` · Android 7.1+ · HyperOS `hyos_spawner`. |
