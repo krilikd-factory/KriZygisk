@@ -94,6 +94,13 @@ android {
                 cFlags += releaseFlags
                 cppFlags += releaseFlags
                 arguments += "-DZKSU_VERSION=$verName-$verCode-$commitHash-release"
+                // AGP configures release as CMAKE_BUILD_TYPE=RelWithDebInfo, whose per-config
+                // flags ("-O2 -g -DNDEBUG") come after cFlags/cppFlags and so silently turned the
+                // -Oz above into -O2. Keep NDEBUG (as before) and drop the rest: -Oz takes effect
+                // (arm64: libzygisk.so -61 KB, libzygisk_ptrace.so -23 KB). -g never shipped
+                // (--strip-all), and CMAKE_BUILD_TYPE stays, so Dobby keeps its release mode.
+                arguments += "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-DNDEBUG"
+                arguments += "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-DNDEBUG"
                 arguments += "-DCMAKE_SHARED_LINKER_FLAGS=$releaseLinkerFlags"
                 arguments += "-DCMAKE_EXE_LINKER_FLAGS=$releaseLinkerFlags"
             }
