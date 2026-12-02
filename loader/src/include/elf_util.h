@@ -5,10 +5,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include "fn_ref.hpp"
 
 // A self contained ELF symbol resolver. It parses .dynsym / .symtab and, when
 // present, the compressed .gnu_debugdata ("mini debuginfo") section so that
@@ -51,7 +52,7 @@ public:
     uintptr_t runtimeLookup(const char* name, size_t* size = nullptr) const;
 
     // Walk every symbol. Returning false from `cb` stops the walk.
-    void forEach(const std::function<bool(const char*, uintptr_t, size_t)>& cb) const;
+    void forEach(FnRef<bool(const char*, uintptr_t, size_t)> cb) const;
 
 private:
     void ensureParsed() const;

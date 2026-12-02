@@ -4,17 +4,17 @@
 #include <dirent.h>
 #include <stdio.h>
 
-#include <functional>
 #include <memory>
 #include <string_view>
 
+#include "fn_ref.hpp"
 #include "zkd_misc.h"
 
-inline void file_readline(bool trim, FILE *fp, const std::function<bool(std::string_view)> &fn) {
+inline void file_readline(bool trim, FILE *fp, FnRef<bool(std::string_view)> fn) {
     zkd_file_readline(
         trim, fp,
         [](const char *line, size_t len, void *ctx) -> bool {
-            return (*static_cast<const std::function<bool(std::string_view)> *>(ctx))(
+            return (*static_cast<const FnRef<bool(std::string_view)> *>(ctx))(
                 std::string_view(line, len));
         },
         const_cast<void *>(static_cast<const void *>(&fn)));
@@ -47,11 +47,10 @@ static inline sFILE xopen_file(const char *path, const char *mode) {
 
 static inline sFILE xopen_file(int fd, const char *mode) { return make_file(fdopen(fd, mode)); }
 
-inline void file_readline(bool trim, const char *file,
-                          const std::function<bool(std::string_view)> &fn) {
+inline void file_readline(bool trim, const char *file, FnRef<bool(std::string_view)> fn) {
     if (auto fp = open_file(file, "re")) file_readline(trim, fp.get(), fn);
 }
 
-inline void file_readline(const char *file, const std::function<bool(std::string_view)> &fn) {
+inline void file_readline(const char *file, FnRef<bool(std::string_view)> fn) {
     file_readline(false, file, fn);
 }

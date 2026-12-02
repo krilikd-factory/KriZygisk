@@ -38,7 +38,7 @@ static constexpr uint64_t kGroupHasAddend = 8;
 // relocation forms modules emit. Works for both REL and RELA (addend ignored
 // when the arch is REL-only).
 bool ForEachPackedReloc(const uint8_t *stream, size_t size,
-                        const std::function<void(ElfW(Addr), uint64_t, int64_t)> &emit) {
+                        FnRef<void(ElfW(Addr), uint64_t, int64_t)> emit) {
     const uint8_t *p = stream;
     const uint8_t *end = stream + size;
     if (size < 4 || p[0] != 'A' || p[1] != 'P' || p[2] != 'S' || p[3] != '2') {
@@ -126,7 +126,7 @@ bool ForEachPackedReloc(const uint8_t *stream, size_t size,
 // RELR: compact relative-only relocations. Even entries are addresses, odd
 // entries are bitmaps of the following word-aligned slots.
 void ForEachRelr(const ElfW(Relr) * table, size_t count, uintptr_t load_bias,
-                 const std::function<void(ElfW(Addr) *)> &emit) {
+                 FnRef<void(ElfW(Addr) *)> emit) {
     ElfW(Addr) *base = nullptr;
     for (size_t i = 0; i < count; i++) {
         ElfW(Relr) entry = table[i];

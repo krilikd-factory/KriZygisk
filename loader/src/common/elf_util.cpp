@@ -327,7 +327,7 @@ const SymbolInfo* ElfImage::lookup(const char* name, bool prefix) const {
     return nullptr;
 }
 
-void ElfImage::forEach(const std::function<bool(const char*, uintptr_t, size_t)>& cb) const {
+void ElfImage::forEach(FnRef<bool(const char*, uintptr_t, size_t)> cb) const {
     ensureParsed();
     for (const auto& s : symbols_) {
         if (!cb(s.name.c_str(), s.addr, s.size)) break;
