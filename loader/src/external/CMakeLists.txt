@@ -3,6 +3,7 @@ project(external)
 option(LSPLT_BUILD_SHARED OFF)
 add_subdirectory(lsplt/lsplt/src/main/jni)
 
+
 if(NOT ANDROID_ABI STREQUAL "riscv64")
     add_subdirectory(bhook)
     include(yukiplt/cmake/YukiPLTSources.cmake)
@@ -28,3 +29,17 @@ else()
 endif()
 
 add_subdirectory(lzma)
+
+# Hygiene: the hook libraries log under their own tags (LSPlt, bytehook_tag, Dobby, ...), outside
+# KriZygisk's logging.hpp. Some of it can run in an app process after specialization (a hook
+# restore, a module's pltHookCommit, bytehook's lazy init with its always-on line), where logcat
+# entries carry the app's uid. Their logcat calls go through kz_ext_log_* (injector/hygiene.cpp),
+# which drop the line once kz_log_quiet is set; zygote and debug builds log as before.
+foreach(kz_t lsplt_static bytehook_static yukiplt_static dobby rv64hook-static)
+    if(TARGET ${kz_t})
+        target_compile_definitions(${kz_t} PRIVATE
+            __android_log_print=kz_ext_log_print
+            __android_log_vprint=kz_ext_log_vprint
+            __android_log_write=kz_ext_log_write)
+    endif()
+endforeach()

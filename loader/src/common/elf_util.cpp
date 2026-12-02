@@ -52,7 +52,9 @@ extern "C" uint32_t xz_crc32(const uint8_t *buf, size_t size, uint32_t crc) {
     return ~crc;
 }
 
-#define ELF_LOGW(...) __android_log_print(ANDROID_LOG_WARN, "ZNNloader", __VA_ARGS__)
+// Through logging.hpp: its own tag, and silent in an app process once kz_log_quiet is set.
+#include "logging.hpp"
+#define ELF_LOGW(...) LOGW(__VA_ARGS__)
 
 namespace znn {
 

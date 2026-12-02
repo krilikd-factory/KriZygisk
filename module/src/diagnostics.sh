@@ -402,7 +402,19 @@ export_report() {
     echo "kernel=$(uname -r)"
     echo "abi=$(getprop ro.product.cpu.abi)"
   } > "$tmp/system.txt"
-  logcat -d -v threadtime -t 20000 2>/dev/null | grep -iE 'zygisk' | tail -n 1000 > "$tmp/logcat.txt"
+  # The whole buffer, with what it says about itself: an empty logcat.txt can then be told apart
+  # (logcat failed, the buffer starts after the event, or the lines were never written).
+  logcat -d -v threadtime 2>"$tmp/logcat.err" > "$tmp/logcat.all"; lrc=$?
+  grep -iE 'zygisk|lsplt|bytehook|dobby' "$tmp/logcat.all" | tail -n 1000 > "$tmp/logcat.txt"
+  {
+    echo "rc=$lrc"
+    echo "lines=$(wc -l < "$tmp/logcat.all" 2>/dev/null | tr -d ' ')"
+    echo "first=$(grep -m1 -E '^[0-9]{2}-[0-9]{2} ' "$tmp/logcat.all" | cut -c1-18)"
+    echo "err=$(head -n 1 "$tmp/logcat.err" 2>/dev/null)"
+    echo "log_tag=$(getprop log.tag) persist_log_tag=$(getprop persist.log.tag)"
+    logcat -g 2>/dev/null | head -n 4
+  } > "$tmp/logcat.meta"
+  rm -f "$tmp/logcat.all" "$tmp/logcat.err"
   # Key events mirrored with 'Log to dmesg' outlive the log buffer; only KriZygisk's own lines.
   dmesg 2>/dev/null | grep 'krizygisk: ' | tail -n 200 > "$tmp/dmesg.txt"
   [ -s "$tmp/dmesg.txt" ] || rm -f "$tmp/dmesg.txt"

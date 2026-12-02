@@ -312,3 +312,22 @@ an app may read its own entries back.
 - Not taken: ReZygisk `4aff785` (get_loaded_libraries EACCES) and `2c1d0df` (high-address VMAs
   in the CSOLoader library collect) are about ReZygisk's own loader. NyaZygisk after `166423e`:
   WebUI redesign (`7adc3d7`) and docs (`9150d9c`) only. BreZygisk: no public source.
+
+## Module ABI: is_top_app and the optional fields (2026-12)
+
+`AppSpecializeArgs_v3` carried a loader-private `fds_to_close` before `fds_to_ignore`, and API
+v3-v5 modules receive the struct as is, so every optional field a module read was one slot off:
+`is_top_app` read `is_child_zygote` (never true for an app), `pkg_data_info_list` read
+`is_top_app`, the `mount_*` flags read their neighbours. Field evidence: an AutoSystemBoost
+module saw 732 spawns and not one top app. `fds_to_close` now sits after every public field
+(in `AppSpecializeArgs_v5`), and `module.hpp` asserts at compile time that each public field is
+where `zygisk::AppSpecializeArgs` puts it.
+
+## More logcat hygiene (2026-12)
+
+- The hook libraries (LSPlt, bytehook, YukiPLT, Dobby, rv64hook) log under their own tags,
+  outside `logging.hpp`; their `__android_log_*` calls now go through `kz_ext_log_*` in
+  `hygiene.cpp`, silent once `kz_log_quiet` is set (bytehook's lazy init prints a line even with
+  debug off). `elf_util.cpp` logs through `logging.hpp` instead of its own `ZNNloader` tag.
+- The report's `logcat.txt` comes with `logcat.meta` (exit code, buffer size and first line,
+  log.tag props), and reads the whole buffer, so an empty capture says why.

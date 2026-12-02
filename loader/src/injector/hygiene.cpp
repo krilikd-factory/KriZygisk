@@ -8,13 +8,35 @@
 //    made by libzygisk's own objects (and the static libraries linked into it) lands here and
 //    clears the block first. Other code in the process calls the real functions. From
 //    ReZygisk bfa54ef ("zero all heap allocation on realloc and free").
+#include <android/log.h>
 #include <malloc.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
 extern "C" {
 
 int kz_log_quiet = 0;
+
+// The hook libraries' logcat calls (see external/CMakeLists.txt): dropped once quiet.
+int kz_ext_log_vprint(int prio, const char *tag, const char *fmt, va_list ap) {
+    if (kz_log_quiet) return 0;
+    return __android_log_vprint(prio, tag, fmt, ap);
+}
+
+int kz_ext_log_print(int prio, const char *tag, const char *fmt, ...) {
+    if (kz_log_quiet) return 0;
+    va_list ap;
+    va_start(ap, fmt);
+    int r = __android_log_vprint(prio, tag, fmt, ap);
+    va_end(ap);
+    return r;
+}
+
+int kz_ext_log_write(int prio, const char *tag, const char *text) {
+    if (kz_log_quiet) return 0;
+    return __android_log_write(prio, tag, text);
+}
 
 void __real_free(void *ptr);
 

@@ -3,6 +3,7 @@
 #include <regex.h>
 
 #include <bitset>
+#include <cstddef>
 #include <list>
 #include <span>
 #include <vector>
@@ -48,7 +49,8 @@ struct AppSpecializeArgs_v3 {
     jstring &instruction_set;
     jstring &app_data_dir;
 
-    jintArray *fds_to_close = nullptr;
+    // Public layout (zygisk::AppSpecializeArgs, API v3-v5) from here on: modules receive this
+    // struct as is, so no private field may sit between these. fds_to_close lives in v5 below.
     jintArray *fds_to_ignore = nullptr;
     jboolean *is_child_zygote = nullptr;
     jboolean *is_top_app = nullptr;
@@ -74,6 +76,10 @@ struct AppSpecializeArgs_v3 {
 
 struct AppSpecializeArgs_v5 : public AppSpecializeArgs_v3 {
     jboolean *mount_sysprop_overrides = nullptr;
+    // Private to the loader, after every public field: a module reading the public struct never
+    // sees it. (It used to sit before fds_to_ignore and shifted every optional field by one slot:
+    // modules read is_child_zygote as is_top_app, and so on.)
+    jintArray *fds_to_close = nullptr;
 
     AppSpecializeArgs_v5(jint &uid, jint &gid, jintArray &gids, jint &runtime_flags,
                          jobjectArray &rlimits, jint &mount_external, jstring &se_info,
@@ -81,6 +87,20 @@ struct AppSpecializeArgs_v5 : public AppSpecializeArgs_v3 {
         : AppSpecializeArgs_v3(uid, gid, gids, runtime_flags, rlimits, mount_external, se_info,
                                nice_name, instruction_set, app_data_dir) {}
 };
+
+// The struct handed to API v3-v5 modules must match the public layout field by field.
+#define KZ_SAME_SLOT(f) \
+    static_assert(offsetof(AppSpecializeArgs_v5, f) == offsetof(zygisk::AppSpecializeArgs, f), \
+                  "AppSpecializeArgs_v5::" #f " is not where modules read it")
+KZ_SAME_SLOT(uid); KZ_SAME_SLOT(gid); KZ_SAME_SLOT(gids); KZ_SAME_SLOT(runtime_flags);
+KZ_SAME_SLOT(rlimits); KZ_SAME_SLOT(mount_external); KZ_SAME_SLOT(se_info); KZ_SAME_SLOT(nice_name);
+KZ_SAME_SLOT(instruction_set); KZ_SAME_SLOT(app_data_dir); KZ_SAME_SLOT(fds_to_ignore);
+KZ_SAME_SLOT(is_child_zygote); KZ_SAME_SLOT(is_top_app); KZ_SAME_SLOT(pkg_data_info_list);
+KZ_SAME_SLOT(whitelisted_data_info_list); KZ_SAME_SLOT(mount_data_dirs);
+KZ_SAME_SLOT(mount_storage_dirs); KZ_SAME_SLOT(mount_sysprop_overrides);
+static_assert(offsetof(AppSpecializeArgs_v5, fds_to_close) >= sizeof(zygisk::AppSpecializeArgs),
+              "loader-private fields must follow the public ones");
+#undef KZ_SAME_SLOT
 
 struct AppSpecializeArgs_v1 {
     jint &uid;
