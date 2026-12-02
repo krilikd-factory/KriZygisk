@@ -18,9 +18,9 @@ bool kernel_keeps_ptrace_message(void);
 void zkd_file_readline(bool trim, FILE *fp, bool (*fn)(const char *line, size_t len, void *ctx),
                        void *ctx);
 
-// memfd names zygiskd gives the module libraries it hands out (zygiskd.rs keeps the same
-// strings). /proc/<pid>/maps shows such a mapping as "/memfd:<name> (deleted)", so the names
-// are neutral and the maps scrub matches the full "/memfd:<name>" prefix.
+// memfd names zygiskd gives the module libraries it hands out (loader/src/daemon/zygiskd.c keeps
+// the same strings). /proc/<pid>/maps shows such a mapping as "/memfd:<name> (deleted)", so the
+// names are neutral and the maps scrub matches the full "/memfd:<name>" prefix.
 #define ZKD_ZYGISK_MODULE_MEMFD_NAME "runtime-ext"
 #define ZKD_ZN_MODULE_MEMFD_NAME "native-ext"
 #define ZKD_MEMFD_MAPS_PREFIX "/memfd:"

@@ -1,7 +1,7 @@
 // zygiskd in C (KriZygisk size plan, stage 2): shared declarations.
 //
 // One header for the whole daemon. Every module mirrors one file of the former Rust daemon
-// (zygiskd/src/*.rs at ac79dd9) and keeps its behaviour, wire format, file formats, log tags
+// (zygiskd/src/*.rs, last at ac79dd9) and keeps its behaviour, wire format, file formats, log tags
 // and levels. The portable modules (util, ipc, settings, zn_targets, mountinfo, exclude,
 // config_watch, crash_guard, kernel_hiding, pool) also build on a Linux host for
 // loader/test/zygiskd_host.

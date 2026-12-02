@@ -70,7 +70,32 @@ Not done, and why:
 ## Stage 2 — medium risk (target ≈ 550 K, −120 K more)
 | Step | Where | Est. | Note |
 |---|---|---|---|
-| zygiskd ported from Rust to C, like `common/` already was (std::fmt, channels, HashMap, anyhow, panic machinery go) | zygiskd | −120…150 K | the biggest single win; done in slices behind the existing hosttest contract (72 tests) |
+| zygiskd ported from Rust to C, like `common/` already was (std::fmt, channels, HashMap, anyhow, panic machinery go) | zygiskd | −120…150 K | done: −148 K (see Stage 2 results) |
+
+## Stage 2 results (measured, arm64 release, installed bytes)
+| File | Before | After | Δ |
+|---|---:|---:|---:|
+| libzygisk.so | 320,272 | 320,272 | 0 |
+| zygisk-ptrace64 (libzygisk_ptrace.so) | 87,272 | 87,272 | 0 |
+| zygiskd64 | 229,976 | 81,784 | −148,192 |
+| webroot (index.html, script.js, style.css) | 105,251 | 105,251 | 0 |
+| scripts + module.prop + sepolicy.rule | 26,565 | 26,565 | 0 |
+| **Total** | **769,336** | **621,144** | **−148,192** |
+
+Other ABIs, zygiskd: armeabi-v7a 179,216 → 64,560, x86_64 245,824 → 82,952,
+riscv64 194,024 → 70,864. Release ZIP 1,338,292 → 1,002,447 bytes.
+
+The daemon is C (`loader/src/daemon`, one file per former Rust module) and built by the
+loader's CMake with the same flags; the Rust crate, `cargo-ndk` and the Rust CI steps are
+gone (last Rust daemon: `ac79dd9`). Protocol, files, paths, argv, log tags and levels are
+unchanged; the binary now carries a build id next to its gnu-debuglink (symbols in
+`module/build/symbols/<variant>/<abi>/zygiskd.debug`, uploaded by CI as before). Contract:
+`loader/test/zygiskd_host/run.sh`, the 72 cases of `zygiskd/hosttest` translated one to one
+plus 13 end-to-end cases (the host-built daemon driven by the loader's own client, real
+companions), plain and under ASan + UBSan. Done in four commits: portable modules + contract,
+the daemon proper + e2e, the CMake target, the packaging switch. Not verified on a device
+in this change: every on-device path (setns, KernelSU ioctls, SELinux socket labels, real
+Zygote injection) needs the usual device check before a release.
 
 ## Stage 3 — towards 500 K (−40…60 K more)
 | Step | Where | Est. | Note |

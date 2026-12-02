@@ -249,11 +249,11 @@ KriZygisk unmounts root traces from **Zygote itself**, after a safety check that
 
 ## 🛠 Building
 
-Requires JDK 21, Android SDK 37 with NDK `27.2.12479018` and CMake 4.1.2, plus Rust nightly with `rust-src` and [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk).
+Requires JDK 21, Android SDK 37 with NDK `27.2.12479018` and CMake 4.1.2.
 
 ```sh
 ./gradlew zipRelease zipDebug                  # -> module/build/outputs/release/KriZygisk-*.zip (+ .sha256)
-(cd zygiskd/hosttest && cargo test)            # config watcher, reload contract, cache ordering (host)
+loader/test/zygiskd_host/run.sh               # daemon contract + end-to-end protocol (host, plain + ASan/UBSan)
 sh module/test/safe-resetprop/run.sh           # safe resetprop with a mock resetprop
 node module/test/webui/run.js                  # WebUI in Chromium (Playwright)
 loader/test/zn_hook_host/run.sh                # ZN pltHook with real LSPlt + YukiPLT (host, plain + ASan/UBSan)

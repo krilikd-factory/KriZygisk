@@ -3,6 +3,3 @@
 .cxx
 build
 local.properties
-Cargo.lock
-zygiskd/target
-zygiskd/hosttest/target/

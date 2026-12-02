@@ -20,5 +20,4 @@ rootProject.name = "KriZygisk"
 include(
     ":loader",
     ":module",
-    ":zygiskd",
 )

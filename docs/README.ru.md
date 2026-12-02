@@ -249,11 +249,11 @@ KriZygisk снимает следы root **с самого Zygote** — посл
 
 ## 🛠 Сборка
 
-Нужны JDK 21, Android SDK 37 с NDK `27.2.12479018` и CMake 4.1.2, а также Rust nightly с `rust-src` и [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk).
+Нужны JDK 21, Android SDK 37 с NDK `27.2.12479018` и CMake 4.1.2.
 
 ```sh
 ./gradlew zipRelease zipDebug                  # -> module/build/outputs/release/KriZygisk-*.zip (+ .sha256)
-(cd zygiskd/hosttest && cargo test)            # наблюдатель конфига, перечитывание, порядок кеша (хост)
+loader/test/zygiskd_host/run.sh               # контракт демона + сквозной протокол (хост, обычная сборка + ASan/UBSan)
 sh module/test/safe-resetprop/run.sh           # безопасный resetprop с подменным resetprop
 node module/test/webui/run.js                  # WebUI в Chromium (Playwright)
 loader/test/zn_hook_host/run.sh                # ZN pltHook с настоящими LSPlt + YukiPLT (хост, обычная сборка + ASan/UBSan)

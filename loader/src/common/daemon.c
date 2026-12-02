@@ -13,7 +13,7 @@
 #include "zkd_daemon.h"
 #include "zkd_socket.h"
 
-// Shared-memory layout of the daemon's process-flags cache (zygiskd/src/constants.rs).
+// Shared-memory layout of the daemon's process-flags cache (loader/src/daemon/zygiskd.c).
 #define SHM_HASH_MAP_SIZE 8192
 
 struct shm_entry {

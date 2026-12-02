@@ -36,8 +36,8 @@ upstream authors.
    - A generation guard keeps a stale answer out of the process-flag cache.
    - If inotify is unavailable, the daemon falls back to per-request reads instead of a timer.
    - Status is written to `watcher.status`.
-   - Source: `zygiskd/src/config_watch.rs`, `exclude.rs` and `cache_guard.rs`. Host tests:
-     `zygiskd/hosttest`.
+   - Source: `loader/src/daemon/config_watch.c` and `exclude.c` (was `zygiskd/src/config_watch.rs`,
+     `exclude.rs`, `cache_guard.rs`). Host tests: `loader/test/zygiskd_host`.
 4. **No automatic property spoofing.** The inherited `spoof.prop` path (applying every
    `key=value`, including bootloader, verified-boot, vbmeta, warranty, OEM-unlock and build
    identity overrides, plus a random vbmeta digest fallback) is no longer run.
@@ -102,7 +102,7 @@ upstream authors.
    anonymous-continuation fix `9df80d4`. ByteHook is unchanged; YukiPLT was later moved from
    `289d10b` to `192e931` (see "YukiPLT 192e931" below).
 
-11. **Kernel-level hiding (`zygiskd/src/kernel_hiding.rs`).** On KernelSU with SUSFS the kernel
+11. **Kernel-level hiding (`loader/src/daemon/kernel_hiding.c`).** On KernelSU with SUSFS the kernel
    unmounts module traces per app at setuid. The daemon detects SUSFS once per boot (`ksu_susfs`
    or `susfs` in `/data/adb/ksu/bin`, `show version`, 2 s timeout), keeps `kernel_umount` on instead
    of turning it off, and sets two private process flags: `PROCESS_KERNEL_HIDING` (bit 25, Zygote is
@@ -110,7 +110,7 @@ upstream authors.
    umount list, so no clean-namespace switch). Both are in `PRIVATE_MASK`; modules never see them.
    KriZygisk's own exclusion list, `webview_zygote` and `FORCE_DENYLIST_UNMOUNT` keep the switch.
    `kernel_hiding=auto|on|off` in `config.prop`; status in `kernel_hiding.status`; WebUI tile.
-   Host tests: `zygiskd/hosttest/src/kernel_hiding_tests.rs`.
+   Host tests: `loader/test/zygiskd_host/test_kh.c`.
 
 12. **C port, stage 1: `loader/src/common` (`*.c`).** The daemon client, socket and descriptor
    I/O, the line reader, `kernel_keeps_ptrace_message`, `DlopenMem` and the `__cxa_demangle` stub
@@ -134,13 +134,13 @@ upstream authors.
    - Installed on arm64 (binaries, scripts, WebUI): 1,017,399 -> 871,909 bytes.
 
 14. **Crash protection, module results, diagnostics** (ideas from YukiZygisk, Apache-2.0;
-   the code here is our own). `zygiskd/src/crash_guard.rs`: inotify on /data/tombstones, strict
+   the code here is our own). `loader/src/daemon/crash_guard.c`: inotify on /data/tombstones, strict
    attribution (Zygote or system_server; frame `#00`, or the first non-libc frame of an abort)
    by ELF build id, suspension per boot id in `crash_protection.status`. Module results arrive
    once per start/refresh through `PROCESS_WANT_MODULE_REPORT` (bit 23) and `ReportModuleLoads`;
-   `modules.status` feeds the WebUI. `denylist_mode` (`zygiskd/src/settings.rs`), `dmesg_log`.
+   `modules.status` feeds the WebUI. `denylist_mode` (`loader/src/daemon/settings.c`), `dmesg_log`.
    `module/src/diagnostics.sh` (+ `action.sh`, `boot-completed.sh`): previous-boot evidence,
-   Action output, report export on request. Tests: `zygiskd/hosttest` (crash guard, settings),
+   Action output, report export on request. Tests: `loader/test/zygiskd_host` (crash guard, settings),
    `module/test/diagnostics/run.sh` (ash and mksh), WebUI suite.
 
 15. **Thread quiesce for inline hooks, public atexit fallback.** `loader/src/injector/quiesce.cpp`:
@@ -168,7 +168,7 @@ upstream authors.
    helper processes at start (`uname()`, `lsetxattr()` and `chmod()` instead of running `uname`,
    `chcon` and `chmod`), `-Zlocation-detail=none` for release (panics abort anyway). arm64
    `zygiskd` 272,776 -> 246,392 bytes. The connection workers are an elastic pool
-   (`zygiskd/src/pool.rs`): two block with no timeout when idle, up to sixteen under a burst,
+   (`loader/src/daemon/pool.c`): two block with no timeout when idle, up to sixteen under a burst,
    extras leave after 30 s idle (host tests: growth, bound, shrink, full queue).
 
 18. **v2.7: short version, lighter at rest, ordered WebUI.**
@@ -220,9 +220,22 @@ upstream authors.
    is split back out.
 22. **No `procfs` / `proc-maps` crates.** The daemon read one file through `procfs`
    (`/proc/<pid>/mountinfo`, four fields) and did not use `proc-maps` at all.
-   `zygiskd/src/mountinfo.rs` parses it with procfs's rules (fields as written, "none"/"" is no
+   `mountinfo` (now in `loader/src/daemon/settings.c`) parses it with procfs's rules (fields as written, "none"/"" is no
    source, one malformed line fails the read), host-tested and compared with procfs on real
    mountinfo. arm64 `zygiskd` 246,280 -> 231,000 bytes; the arm64 install is 877 KiB in bytes.
+
+23. **C port, stage 2: the daemon (`loader/src/daemon`).** `zygiskd` is C now, built by the
+   loader's CMake with its flags; the Rust crate, its `cargo-ndk` build and the Rust CI steps
+   are gone (the last Rust daemon is `ac79dd9`). One C file per former Rust module, same
+   protocol (all 16 actions, peer checks, replies, the shared-memory cache with its generation
+   guard), same files (`watcher.status`, `modules.status`, `crash_protection.status`,
+   `kernel_hiding.status`, `zn_modules_state`), same paths, argv conventions, log tags and
+   levels (Info in release, everything in debug). It ships as `bin/<abi>/zygiskd` stripped, with
+   a gnu-debuglink to `module/build/symbols/<variant>/<abi>/zygiskd.debug` and now a build id.
+   `loader/test/zygiskd_host/run.sh` runs the 72 cases of the former `zygiskd/hosttest`
+   translated one to one, plus 13 end-to-end cases (the whole daemon on the host, driven by the
+   loader's own client, with real companions), plain and under ASan + UBSan. arm64 `zygiskd`
+   229,976 -> 81,792 bytes.
 
 ## Credits
 
@@ -339,7 +352,7 @@ where `zygisk::AppSpecializeArgs` puts it.
   `gfxstats-cache` instead of `zygisk-shm`, the `DlopenMem` fallback name is
   `/memfd:runtime-ext` instead of `/jit-cache-zygisk`, and the ZN stub slab memfd is
   `data-code-cache` instead of ART's own `jit-cache`. Our `dl.c` is C, so the names live once
-  in `zkd_misc.h` (with the C++ aliases of upstream's `dl.hpp`) and as consts in `zygiskd.rs`.
+  in `zkd_misc.h` (with the C++ aliases of upstream's `dl.hpp`) and as macros in `loader/src/daemon/zygiskd.c`.
   `spoof_module_maps()` matches the full `/memfd:<name>` prefixes; the old needles are dropped,
   since daemon and loader always ship and start together. `spoof_rwx_test` gains upstream's
   check that a real `/memfd:jit-cache` RWX mapping is left alone.
@@ -356,12 +369,12 @@ where `zygisk::AppSpecializeArgs` puts it.
 - **inotify for config.prop and packages.list (`34d188f`), packages.list part only.** The
   config.prop half is covered by our watcher (section 3 above), which has no timed fallback;
   upstream's 2 s fallback poll, `exclude::init(work_dir)` and stat-skipping in `lookup()` are not
-  taken. New: `config_watch.rs` also watches `packages.list`'s directory, on a second inotify
+  taken. New: `config_watch` also watches `packages.list`'s directory, on a second inotify
   descriptor, so a PMS rewrite reconciles at once instead of on the next cache miss (an app id
   handed to another package kept its cached answer until then). Best effort: if that watch is
   unavailable the lazy check covers it as before; `watcher.status` shows `app_list_watch`.
   Upstream's `magisk.rs` `MetadataExt` change is only for its in-crate host tests and is not
-  needed by `zygiskd/hosttest`.
+  needed by our host tests.
 
 ## Updates without a full reboot (KernelSU family, 2026-12)
 

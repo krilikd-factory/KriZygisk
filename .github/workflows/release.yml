@@ -69,18 +69,6 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" > /dev/null
 
-      - name: Rust nightly and cargo-ndk
-        if: steps.meta.outputs.mode == 'create'
-        run: |
-          rustup toolchain install nightly --profile minimal -c rust-src -t aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
-          rustup override set nightly
-
-      - name: Install cargo-ndk
-        if: steps.meta.outputs.mode == 'create'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-ndk
-
       - name: Build release ZIP
         if: steps.meta.outputs.mode == 'create'
         id: build

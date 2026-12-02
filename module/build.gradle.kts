@@ -39,10 +39,45 @@ android {
     androidResources.enable = false
 }
 
+// AGP 9 removed `android.ndkDirectory`; resolve the NDK lazily through the provider.
+val ndkDirProvider = androidComponents.sdkComponents.ndkDirectory
+
 androidComponents.onVariants { variant ->
     val variantLowered = variant.name.lowercase()
     val variantCapped = variant.name.capitalizeUS()
     val buildTypeLowered = variant.buildType?.lowercase()
+
+    // zygiskd (C, loader/src/daemon, built by :loader as libzygiskd.so) ships as
+    // bin/<abi>/zygiskd, stripped, with a gnu-debuglink to symbols/<variant>/<abi>/zygiskd.debug
+    // and its build id - what the Rust daemon's build did.
+    val daemonDir = layout.buildDirectory.dir("intermediates/zygiskd/$variantLowered")
+    val daemonSymbols = layout.buildDirectory.dir("symbols/$variantLowered")
+    val loaderLibs = project(":loader").layout.buildDirectory
+        .dir("intermediates/merged_native_libs/$variantLowered/merge${variantCapped}NativeLibs/out/lib")
+    val stripDaemonTask = task("stripDaemon$variantCapped") {
+        group = "module"
+        dependsOn(":loader:assemble$variantCapped")
+        doLast {
+            val prebuilt = File(ndkDirProvider.get().asFile, "toolchains/llvm/prebuilt").listFiles()?.firstOrNull()
+                ?: error("NDK LLVM toolchain not found")
+            val exeExt = if (prebuilt.name.contains("windows")) ".exe" else ""
+            val objcopy = File(prebuilt, "bin/llvm-objcopy$exeExt").absolutePath
+            val strip = File(prebuilt, "bin/llvm-strip$exeExt").absolutePath
+            val abis = loaderLibs.get().asFile.listFiles()?.filter { File(it, "libzygiskd.so").isFile }.orEmpty()
+            check(abis.isNotEmpty()) { "libzygiskd.so was not built" }
+            abis.forEach { abiDir ->
+                val out = daemonDir.get().dir(abiDir.name).asFile.apply { mkdirs() }
+                File(abiDir, "libzygiskd.so").copyTo(File(out, "zygiskd"), overwrite = true)
+                val symbol = daemonSymbols.get().file("${abiDir.name}/zygiskd.debug").asFile
+                symbol.parentFile.mkdirs()
+                fun run(vararg args: String) =
+                    providers.exec { workingDir = out; commandLine(*args) }.result.get().assertNormalExitValue()
+                run(objcopy, "--only-keep-debug", "zygiskd", symbol.absolutePath)
+                run(strip, "--strip-all", "-R", ".comment", "zygiskd")
+                run(objcopy, "--add-gnu-debuglink=${symbol.absolutePath}", "zygiskd")
+            }
+        }
+    }
 
     val moduleDir = layout.buildDirectory.dir("outputs/module/$variantLowered")
     val zipFileName = "$moduleName-$verName-$verCode-$commitHash-$buildTypeLowered.zip".replace(' ', '-')
@@ -51,7 +86,7 @@ androidComponents.onVariants { variant ->
         group = "module"
         dependsOn(
             ":loader:assemble$variantCapped",
-            ":zygiskd:buildAndStrip$variantCapped",
+            stripDaemonTask,
         )
         into(moduleDir)
         from("${rootProject.projectDir}/README.md")
@@ -84,7 +119,7 @@ androidComponents.onVariants { variant ->
             filter<FixCrLfFilter>("eol" to FixCrLfFilter.CrLf.newInstance("lf"))
         }
         into("bin") {
-            from(project(":zygiskd").layout.buildDirectory.dir("intermediates/rust/$buildTypeLowered/jniLibs"))
+            from(daemonDir)
             include("**/zygiskd")
         }
         into("lib") {
