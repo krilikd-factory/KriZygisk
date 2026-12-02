@@ -57,6 +57,7 @@ struct Module {
     std::string name;
     UniqueFd memfd;
 
+    Module() = default;
     inline explicit Module(std::string name, int memfd) : name(std::move(name)), memfd(memfd) {}
 };
 
@@ -83,9 +84,13 @@ inline bool PingHeartbeat() { return zkd_ping_heartbeat(); }
 inline std::vector<Module> ReadModules() {
     zkd_module* raw = nullptr;
     size_t n = zkd_read_modules(&raw);
-    std::vector<Module> modules;
-    modules.reserve(n);
-    for (size_t i = 0; i < n; i++) modules.emplace_back(raw[i].name, raw[i].memfd);
+    // Sized up front and filled in place: one allocation as with reserve(), and no libc++
+    // split-buffer relocation code instantiated for these move-only types.
+    std::vector<Module> modules(n);
+    for (size_t i = 0; i < n; i++) {
+        modules[i].name = raw[i].name;
+        modules[i].memfd = UniqueFd(raw[i].memfd);
+    }
     zkd_free_modules(raw, n, false);  // the descriptors now belong to `modules`
     return modules;
 }
@@ -117,10 +122,12 @@ inline std::vector<ZnPlanEntry> GetZnPlan(const std::string& process_name,
     zkd_zn_plan_entry* raw = nullptr;
     size_t n = zkd_get_zn_plan(process_name.data(), process_name.size(), process_path.data(),
                                process_path.size(), retry, &raw);
-    std::vector<ZnPlanEntry> entries;
-    entries.reserve(n);
-    for (size_t i = 0; i < n; i++)
-        entries.emplace_back(raw[i].lib_path, raw[i].companion, raw[i].lib_fd);
+    std::vector<ZnPlanEntry> entries(n);  // as in ReadModules
+    for (size_t i = 0; i < n; i++) {
+        entries[i].lib_path = raw[i].lib_path;
+        entries[i].companion = raw[i].companion;
+        entries[i].lib_fd = UniqueFd(raw[i].lib_fd);
+    }
     zkd_free_zn_plan(raw, n, false);  // the descriptors now belong to `entries`
     return entries;
 }
