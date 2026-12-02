@@ -164,6 +164,67 @@ Not done, and why (sizes are text bytes of the b2c6b9c arm64 build with symbols)
   `-mno-outline-atomics` and no `__thread` error buffer (emutls uses those helpers): a
   refactor of the error path for 2 K, not done.
 
+## Stage 4 results (measured, arm64 release, installed bytes)
+WebUI squeezed further, heavy libc++ containers out of our own loader code (`injector`,
+`common`, `linker`; vendored engines untouched).
+
+| File | Before (a26aba3) | After | Δ |
+|---|---:|---:|---:|
+| libzygisk.so | 313,768 | 310,584 | −3,184 |
+| zygisk-ptrace64 (libzygisk_ptrace.so) | 86,992 | 86,992 | 0 |
+| zygiskd64 | 81,896 | 81,896 | 0 |
+| webroot/index.html | 15,756 | 14,798 | −958 |
+| webroot/script.js | 48,392 | 48,317 | −75 |
+| webroot/style.css | 25,762 | 25,762 | 0 |
+| scripts + module.prop + sepolicy.rule | 26,565 | 26,565 | 0 |
+| **Total** | **599,131** | **594,914** | **−4,217** |
+
+Before = a26aba3 built here (Russian and English only, so the webroot is already 89,910 instead
+of stage 3's 105,251). Other ABIs, total installed: armeabi-v7a 448,455 → 445,598 (libzygisk
+204,576 → 202,752), x86_64 646,795 → 641,970 (351,992 → 348,200), riscv64 540,619 → 537,330
+(275,560 → 273,304). Release ZIP 983,877 → 977,197 bytes. 16 KB PT_LOAD check passes for all
+four ABIs, release and debug.
+
+Done, one commit each (arm64 libzygisk.so unless noted):
+- **Release index.html minified tag by tag** (−958): after the line squeeze, attribute values
+  lose their quotes where HTML allows it and whitespace-only text goes between two block-level
+  tags or inside `<svg>`; text and script/style contents are copied unchanged, the build fails if
+  the tag sequence changes. A small pass in `module/build.gradle.kts`, no new tool. New
+  `module/test/webui/html_min.js`: same DOM (with and without scripts), pixel-identical renders in
+  13 states, release page in ru/en without page errors.
+- **CI sets up Node** for the release minification (+ a `::warning::` when the line-squeeze
+  fallback is used, now also for style.css). Without esbuild the WebUI would ship 14.3 KB larger
+  (script.js 58,627, style.css 29,796); the runner image's Node was used until now.
+- **Two unused WebUI strings** (`abi`, `watch_state`) dropped (−75). No dead CSS found: every
+  class/id is referenced, and the rules that match nothing in a static render are state rules.
+- **ZN hook chains push to the front without `vector::insert`** (−1,024): push_back + one memmove
+  (trivially copyable nodes, same order).
+- **zygiskd client lists sized up front** (`ReadModules`, `GetZnPlan`: `vector(n)` filled in
+  place instead of reserve + emplace_back of move-only entries) (−1,328): no split-buffer code.
+- **ZN chain tables: sorted singly linked list instead of `std::map`** (−560): same key order
+  and lookups, entries never move, destructor frees the rest. New `loader/test/zn_chain_host`
+  (random sequences against `std::map` and `vector::insert`, plain and ASan+UBSan).
+- **module.cpp**: report name list sized up front, `starts_with` instead of `rfind(p, 0) == 0`
+  (−272).
+
+Measured and not done:
+- **WebUI script as an IIFE** (lets esbuild rename top-level names): script.js 48,317 → 43,779
+  (−4,538). Not done: the WebUI tests read the page's globals (`I18N`, `t`, `setTab`,
+  `currentLang`, ...) from the shipped script, so the release page could no longer be tested
+  as shipped; the earlier decision to keep top-level names stands. Worth it if the owner accepts
+  testing the release script only through the DOM.
+- **`std::shared_ptr<Image>` → intrusive count** in the custom linker: −120 B. Not worth changing
+  the linker's lifetime model (concurrent dlclose vs dladdr/dlsym) without its chroot test.
+- **std::string → `snprintf` char buffer** for the one fixed path built with std::string
+  (`/proc/<pid>/mountinfo`): +128 B, reverted; string code stays for the other users.
+- Not attempted: `std::list<ZygiskModule>` (modules keep `this`, its code is inline: 12 B out of
+  line); `vector<mount_info>` (≈580 B of split-buffer code shared by the parse, whose count is
+  unknown, and the traces copy); `std::mutex` → pthread (YukiPLT and LSPlt keep
+  `system_error`); `clean.cpp`'s `std::sort` (dead code, not in the binary); `atexit.hpp`'s
+  `std::stringstream` (only in debug `LOGV`). The libc++ pieces of the baseline profile that
+  remain (`algorithm.cpp` sorts, `sort.h`, `__tree`, `string.cpp`, `system_error.cpp`) belong
+  to YukiPLT and LSPlt.
+
 ## Not to do (cost a feature or safety)
 `--icf=all` (hook code compares function pointers), dropping build-ids (crash protection uses
 them), removing a hook engine, `--pack-dyn-relocs=relr` while API 25 is supported, shell-script
@@ -173,3 +234,6 @@ minification without a quote-aware parser.
 i.e. the daemon in C and a shared ELF parser — months of careful slices, each tested on device.
 After stage 3 (614 K): the shared parser and the merged binary measured far below their
 estimates (see Stage 3 results), so ~500 K is not reachable this way without cutting a feature.
+After stage 4 (595 K, with the WebUI in two languages): what is left of libc++ in libzygisk
+belongs to the vendored engines; the largest measured option still open is the IIFE-wrapped
+WebUI script (−4.5 K, see Stage 4 results).

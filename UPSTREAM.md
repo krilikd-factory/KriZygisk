@@ -248,6 +248,13 @@ upstream authors.
    both resolvers with the b2c6b9c sources on fixtures and system libraries, 64- and 32-bit.
    Release `libzygisk.so` and the monitor ship without `.comment`. arm64 `libzygisk.so`
    320,272 -> 313,768 bytes.
+25. **Size stage 4.** The ZN hook chain tables (`zn_hook.cpp`) are a sorted linked list
+   (`include/zn_chain.hpp`, same key order and lookups as the `std::map` they replace; checked by
+   `loader/test/zn_chain_host`), chains grow at the front without `vector::insert`, and the
+   zygiskd client's module and ZN plan lists are sized up front. The release `index.html` is
+   minified tag by tag in the packaging (unquoted attributes, no whitespace between block tags;
+   `module/test/webui/html_min.js`). No submodule changed. arm64 `libzygisk.so` 313,768 ->
+   310,584 bytes, `index.html` 15,756 -> 14,798.
 
 ## Credits
 
