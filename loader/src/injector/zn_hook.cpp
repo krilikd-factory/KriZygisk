@@ -1,6 +1,7 @@
 #include "zn_hook.hpp"
 
 #include <dlfcn.h>
+#include <pthread.h>
 #include <linux/memfd.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -47,11 +48,13 @@ std::atomic<bool> g_plt_engine_initialized{false};
 
 #ifndef __riscv
 std::atomic<bool> g_yukiplt_used{false};
-std::once_flag g_bytehook_init_once;
+// pthread_once rather than std::call_once: same once-only semantics without libc++'s
+// __call_once (its own mutex and condition variable) in the binary.
+pthread_once_t g_bytehook_init_once = PTHREAD_ONCE_INIT;
 int g_bytehook_init_result = -1;
 
 bool bytehookInit() {
-    std::call_once(g_bytehook_init_once, [] {
+    pthread_once(&g_bytehook_init_once, [] {
         g_bytehook_init_result = bytehook_init(BYTEHOOK_MODE_MANUAL, false);
         if (g_bytehook_init_result == 0) {
             LOGD("ZN hook: ByteHook engine initialized successfully");
