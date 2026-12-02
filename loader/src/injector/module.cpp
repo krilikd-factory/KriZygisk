@@ -515,9 +515,8 @@ void ZygiskContext::run_modules_pre() {
         const bool server = (flags & SERVER_FORK_AND_SPECIALIZE) != 0;
         const uint32_t want = server ? zygiskd::GetProcessFlags(1000) : info_flags;
         if (want & PROCESS_WANT_MODULE_REPORT) {
-            std::vector<const char *> names;
-            names.reserve(size);
-            for (auto &m : ms) names.push_back(m.name.c_str());
+            std::vector<const char *> names(size);
+            for (size_t i = 0; i < size; i++) names[i] = ms[i].name.c_str();
             zygiskd::ReportModuleLoads(server ? "system_server" : "app", names, results);
         }
     }
@@ -731,8 +730,8 @@ bool abort_zygote_unmount(const std::vector<mount_info> &traces, uint32_t info_f
     // Only /product/bin is safe to unmount (system binaries, not resource overlays).
     bool is_magisk = info_flags & PROCESS_ROOT_IS_MAGISK;
     bool has_product_overlay = std::any_of(traces.begin(), traces.end(), [&](const mount_info &trace) {
-        if (trace.target.rfind("/product", 0) != 0) return false;
-        if (trace.target.rfind("/product/bin", 0) == 0) return false;
+        if (!trace.target.starts_with("/product")) return false;
+        if (trace.target.starts_with("/product/bin")) return false;
         if (!is_magisk && trace.target != "/product") return false;
         return true;
     });
