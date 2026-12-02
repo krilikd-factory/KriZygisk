@@ -1,0 +1,477 @@
+// settings_tests.rs, pool_tests.rs, mountinfo_tests.rs, fdpass_tests.rs, zn_targets_tests.rs.
+#include <dirent.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "test.h"
+#include "zd.h"
+
+// ------------------------------------------------------------------------------ settings
+
+#define DM(s) zd_parse_denylist_mode(s, strlen(s))
+static void denylist_mode_values_and_default(void) {
+    CHECK(DM("") == DENYLIST_UNMOUNT_LOAD);
+    CHECK(DM("denylist_mode=0\n") == DENYLIST_IGNORE);
+    CHECK(DM("x=1\ndenylist_mode=1\r\n") == DENYLIST_UNMOUNT_SKIP);
+    CHECK(DM("denylist_mode=2") == DENYLIST_UNMOUNT_LOAD);
+    CHECK(DM("denylist_mode=7\ndenylist_mode=1") == DENYLIST_UNMOUNT_SKIP);
+    CHECK(DM("denylist_mode=0\ndenylist_mode=1") == DENYLIST_IGNORE);
+    CHECK(DENYLIST_IGNORE == 0 && DENYLIST_UNMOUNT_LOAD == 2);
+}
+
+#define DL(s) zd_parse_dmesg_log(s, strlen(s))
+static void dmesg_log_off_by_default(void) {
+    CHECK(!DL(""));
+    CHECK(DL("dmesg_log=1\n"));
+    CHECK(!DL("dmesg_log=0\ndmesg_log=1\n"));
+    CHECK(!DL("dmesg_log=yes\n"));
+}
+
+static void load_result_codes(void) {
+    const char *want[] = {NULL, "loaded", "dlopen_failed", "no_entry", "rejected", NULL};
+    for (uint8_t c = 0; c <= 5; c++) {
+        const char *s = zd_load_result_str(c);
+        CHECK(want[c] ? s && strcmp(s, want[c]) == 0 : s == NULL, "code %u", c);
+    }
+}
+
+static void modules_status_text_is_sanitized(void) {
+    struct zd_load_entry r[] = {{"modA", LOAD_LOADED}, {"bad\nmodule=x|loaded", LOAD_NO_ENTRY}, {"", LOAD_LOADED}};
+    struct strv s = {0};
+    strv_push(&s, "crashy");
+    char *t = zd_modules_status_text("app", r, 3, &s);
+    CHECK(strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=badmodulexloaded|no_entry\nmodule=crashy|suspended\n") == 0, "%s", t);
+    free(t);
+    strv_free(&s);
+}
+
+static void module_json_matches_the_old_serde_output(void) {
+    struct sb b = {0};
+    zd_module_json(&b, "LSPosed", "zygisk", "zygote", false);
+    CHECK(strcmp(sb_str(&b), "{\"companion\":false,\"name\":\"LSPosed\",\"target\":\"zygote\",\"type\":\"zygisk\"}") == 0, "%s", sb_str(&b));
+    sb_free(&b);
+    zd_module_json(&b, "zn \"q\"\\x", "next", "name=zygote64, path=/system/bin/x", true);
+    CHECK(strcmp(sb_str(&b), "{\"companion\":true,\"name\":\"zn \\\"q\\\"\\\\x\",\"target\":\"name=zygote64, path=/system/bin/x\",\"type\":\"next\"}") == 0, "%s", sb_str(&b));
+    sb_free(&b);
+    zd_json_str(&b, "a\nb\tc\x01" "d\x7f\xc3\xa9");
+    CHECK(strcmp(sb_str(&b), "\"a\\nb\\tc\\u0001d\x7f\xc3\xa9\"") == 0, "%s", sb_str(&b));
+    sb_free(&b);
+}
+
+// ------------------------------------------------------------------------------ pool
+
+struct pctx {
+    atomic_int done;
+    pthread_barrier_t *gate;
+    int sleep_ms;
+};
+
+static void h_nop(void *c, intptr_t j) { (void) c, (void) j; }
+static void h_gate(void *c, intptr_t j) {
+    (void) j;
+    struct pctx *p = c;
+    pthread_barrier_wait(p->gate);
+    atomic_fetch_add(&p->done, 1);
+}
+static void h_sleep(void *c, intptr_t j) {
+    (void) j;
+    struct pctx *p = c;
+    sleep_ms(p->sleep_ms);
+    atomic_fetch_add(&p->done, 1);
+}
+
+struct wctx {
+    struct zd_pool *p;
+    size_t n;
+    struct pctx *c;
+    int done;
+};
+static bool workers_eq(void *x) { return zd_pool_workers(((struct wctx *) x)->p) == ((struct wctx *) x)->n; }
+static bool done_eq(void *x) { return atomic_load(&((struct wctx *) x)->c->done) == ((struct wctx *) x)->done; }
+
+static void starts_with_min_workers(void) {
+    struct zd_pool *p = zd_pool_new("t", 2, 16, 8, 100, 0, NULL, h_nop, NULL);
+    struct wctx w = {p, 2, NULL, 0};
+    CHECK(wait_for(1000, workers_eq, &w));
+}
+
+static void grows_under_load_never_past_max_and_runs_every_job(void) {
+    pthread_barrier_t gate;
+    pthread_barrier_init(&gate, NULL, 9); // 8 jobs + this test
+    struct pctx c = {.gate = &gate};
+    struct zd_pool *p = zd_pool_new("t", 2, 8, 64, 200, 0, NULL, h_gate, &c);
+    for (int i = 0; i < 8; i++) CHECK(zd_pool_submit(p, i));
+    pthread_barrier_wait(&gate); // only reachable if 8 workers ran the 8 jobs concurrently
+    struct wctx w = {p, 0, &c, 8};
+    CHECK(wait_for(2000, done_eq, &w));
+    CHECK(zd_pool_workers(p) <= 8);
+    // More work than workers queues up and still completes.
+    struct pctx m = {.sleep_ms = 5};
+    struct zd_pool *q = zd_pool_new("t", 1, 3, 64, 200, 0, NULL, h_sleep, &m);
+    for (int i = 0; i < 30; i++) CHECK(zd_pool_submit(q, i));
+    struct wctx w2 = {q, 0, &m, 30};
+    CHECK(wait_for(3000, done_eq, &w2));
+    CHECK(zd_pool_workers(q) <= 3);
+}
+
+static void shrinks_back_to_min_after_idle(void) {
+    pthread_barrier_t gate;
+    pthread_barrier_init(&gate, NULL, 7);
+    struct pctx c = {.gate = &gate};
+    struct zd_pool *p = zd_pool_new("t", 2, 6, 64, 100, 0, NULL, h_gate, &c);
+    for (int i = 0; i < 6; i++) CHECK(zd_pool_submit(p, i));
+    pthread_barrier_wait(&gate);
+    struct wctx w = {p, 6, NULL, 0};
+    CHECK(wait_for(1000, workers_eq, &w), "grew to %zu", zd_pool_workers(p));
+    w.n = 2;
+    CHECK(wait_for(3000, workers_eq, &w), "shrank to %zu", zd_pool_workers(p));
+    sleep_ms(400);
+    CHECK(zd_pool_workers(p) == 2, "never below min");
+}
+
+static struct zd_pool *g_fq;
+static bool fq_submit2(void *x) {
+    (void) x;
+    return zd_pool_submit(g_fq, 2);
+}
+
+static void full_queue_hands_the_job_back(void) {
+    // Shared with the worker beyond this function (as the Arc in the Rust case): on the heap.
+    pthread_barrier_t *gate = malloc(sizeof(*gate));
+    pthread_barrier_init(gate, NULL, 2);
+    struct pctx *c = calloc(1, sizeof(*c));
+    c->gate = gate;
+    g_fq = zd_pool_new("t", 1, 1, 1, 100, 0, NULL, h_gate, c);
+    CHECK(zd_pool_submit(g_fq, 1)); // taken by the only worker, which blocks
+    CHECK(wait_for(1000, fq_submit2, NULL));
+    CHECK(!zd_pool_submit(g_fq, 3));
+    pthread_barrier_wait(gate);
+}
+
+static atomic_int g_retired;
+static void count_retire(void) { atomic_fetch_add(&g_retired, 1); }
+static void h_format(void *c, intptr_t i) {
+    struct pctx *p = c;
+    // A 256 KiB stack is what the daemon gives its own workers; a job that formats and
+    // allocates must run on it.
+    struct sb b = {0};
+    for (int n = 0; n < 2000; n++) sb_addf(&b, "%ld:%d;", (long) i, n);
+    CHECK(b.len > 1000);
+    sb_free(&b);
+    char big[64 * 1024];
+    snprintf(big, sizeof(big), "%ld", (long) i);
+    pthread_barrier_wait(p->gate);
+    atomic_fetch_add(&p->done, 1);
+}
+static bool retired_eq3(void *x) { (void) x; return atomic_load(&g_retired) == 3; }
+
+static void small_stacks_run_jobs_and_retire_hook_fires_once_per_extra_worker(void) {
+    pthread_barrier_t gate;
+    pthread_barrier_init(&gate, NULL, 5);
+    struct pctx c = {.gate = &gate};
+    struct zd_pool *p = zd_pool_new("t", 1, 4, 64, 100, 256 * 1024, count_retire, h_format, &c);
+    for (int i = 0; i < 4; i++) CHECK(zd_pool_submit(p, i));
+    pthread_barrier_wait(&gate);
+    struct wctx w = {p, 1, &c, 4};
+    CHECK(wait_for(2000, done_eq, &w));
+    // The three extra workers leave after the idle timeout; the minimum one stays and never
+    // runs the hook.
+    CHECK(wait_for(3000, workers_eq, &w));
+    CHECK(wait_for(1000, retired_eq3, NULL));
+    sleep_ms(300);
+    CHECK(atomic_load(&g_retired) == 3);
+}
+
+// ------------------------------------------------------------------------------ mountinfo
+
+static void parses_the_fields_the_daemon_uses(void) {
+    const char *text =
+            "22 1 0:21 / /proc rw,nosuid,nodev,noexec,relatime shared:5 - proc proc rw\n"
+            "40 23 7:0 / /data/adb/modules rw,relatime shared:12 master:3 - ext4 /dev/block/loop0 rw,seclabel\n"
+            "41 23 0:56 /adb/modules/a/system/bin /system/bin/x ro,relatime - overlay KSU ro\n"
+            "42 23 0:57 / /mnt/none rw - tmpfs none rw\n"
+            "43 23 0:58 / /mnt/empty rw unbindable - tmpfs  rw\n";
+    struct zd_mount *v;
+    size_t n;
+    CHECK(zd_mountinfo_parse(text, strlen(text), &v, &n), "valid");
+    CHECK(n == 5);
+    CHECK(v[0].mnt_id == 22 && strcmp(v[0].root, "/") == 0 && strcmp(v[0].mount_point, "/proc") == 0 &&
+          v[0].source && strcmp(v[0].source, "proc") == 0);
+    CHECK(strcmp(v[1].mount_point, "/data/adb/modules") == 0);
+    CHECK(v[1].source && strcmp(v[1].source, "/dev/block/loop0") == 0);
+    CHECK(strcmp(v[2].root, "/adb/modules/a/system/bin") == 0);
+    CHECK(v[2].source && strcmp(v[2].source, "KSU") == 0);
+    CHECK(v[3].source == NULL, "\"none\" is no source");
+    CHECK(v[4].source == NULL, "an empty source is no source");
+    zd_mountinfo_free(v, n);
+}
+
+static void fields_are_taken_as_written(void) {
+    const char *t = "50 1 0:1 / /mnt/a\\040b rw - tmpfs tmpfs rw";
+    struct zd_mount *v;
+    size_t n;
+    CHECK(zd_mountinfo_parse(t, strlen(t), &v, &n));
+    CHECK(strcmp(v[0].mount_point, "/mnt/a\\040b") == 0);
+    zd_mountinfo_free(v, n);
+}
+
+static bool mi_ok(const char *t) {
+    struct zd_mount *v;
+    size_t n;
+    if (!zd_mountinfo_parse(t, strlen(t), &v, &n)) return false;
+    zd_mountinfo_free(v, n);
+    return true;
+}
+
+static void a_malformed_line_fails_the_whole_read(void) {
+    CHECK(!mi_ok("22 1 0:21 / /proc rw - proc proc rw\nbroken line\n"));
+    CHECK(!mi_ok("x 1 0:21 / /proc rw - proc proc rw"), "mount id must be a number");
+    CHECK(!mi_ok("22 1 0:21 / /proc rw shared:x - proc proc rw"), "tag values are numbers");
+    CHECK(!mi_ok("22 1 0:21 / /proc rw shared:5 proc proc rw"), "the separator is required");
+    CHECK(!mi_ok("22 1 0:21 / /proc rw - proc proc"), "super options are required");
+    struct zd_mount *v;
+    size_t n;
+    CHECK(zd_mountinfo_parse("", 0, &v, &n) && n == 0);
+    zd_mountinfo_free(v, n);
+}
+
+// ------------------------------------------------------------------------------ fdpass
+
+// Descriptors of this test's own memfds open in this process.
+static size_t open_fds(void) {
+    DIR *d = opendir("/proc/self/fd");
+    size_t n = 0;
+    struct dirent *e;
+    while (d && (e = readdir(d)) != NULL) {
+        char p[64], l[256];
+        snprintf(p, sizeof(p), "/proc/self/fd/%s", e->d_name);
+        ssize_t r = readlink(p, l, sizeof(l) - 1);
+        if (r > 0) {
+            l[r] = '\0';
+            if (strncmp(l, "/memfd:kz-fdpass-test", 21) == 0) n++;
+        }
+    }
+    if (d) closedir(d);
+    return n;
+}
+
+static void pair(int ty, int sv[2]) { CHECK(socketpair(AF_UNIX, ty | SOCK_CLOEXEC, 0, sv) == 0); }
+
+static void send_with_fds(int sock, const void *payload, size_t pn, const int *fds, size_t nfds) {
+    struct iovec iov = {(void *) payload, pn};
+    struct msghdr msg = {0};
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    union {
+        char buf[256];
+        struct cmsghdr a;
+    } u;
+    memset(&u, 0, sizeof(u));
+    if (nfds) {
+        size_t len = nfds * sizeof(int);
+        msg.msg_control = u.buf;
+        msg.msg_controllen = CMSG_SPACE(len);
+        struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+        c->cmsg_level = SOL_SOCKET;
+        c->cmsg_type = SCM_RIGHTS;
+        c->cmsg_len = CMSG_LEN(len);
+        memcpy(CMSG_DATA(c), fds, len);
+    }
+    CHECK(sendmsg(sock, &msg, MSG_NOSIGNAL) >= 0);
+}
+
+static int memfd(void) {
+    int fd = memfd_create("kz-fdpass-test", MFD_CLOEXEC);
+    CHECK(fd >= 0);
+    return fd;
+}
+
+// One receive with `nfds` memfds attached: ok, cloexec, leaked fds.
+static void one_case(int ty, const char *payload, size_t pn, size_t nfds, bool *ok, bool *cloexec, long *leaked) {
+    int sv[2];
+    pair(ty, sv);
+    int fds[4];
+    for (size_t i = 0; i < nfds; i++) fds[i] = memfd();
+    send_with_fds(sv[1], payload, pn, fds, nfds);
+    for (size_t i = 0; i < nfds; i++) close(fds[i]);
+    long before = (long) open_fds();
+    int r = zd_recv_fd_cloexec(sv[0]);
+    *ok = r >= 0;
+    *cloexec = r >= 0 && (fcntl(r, F_GETFD) & FD_CLOEXEC);
+    if (r >= 0) close(r);
+    *leaked = (long) open_fds() - before;
+    close(sv[0]), close(sv[1]);
+}
+
+static void one_fd_stream_and_dgram(void) {
+    int tys[] = {SOCK_STREAM, SOCK_DGRAM};
+    for (int i = 0; i < 2; i++) {
+        bool ok, ce;
+        long lk;
+        one_case(tys[i], "x", 1, 1, &ok, &ce, &lk);
+        CHECK(ok && ce && lk == 0, "ty %d: ok=%d cloexec=%d leaked=%ld", tys[i], ok, ce, lk);
+    }
+}
+
+static void extra_fds_are_closed(void) {
+    for (size_t n = 2; n <= 3; n++) {
+        bool ok, ce;
+        long lk;
+        one_case(SOCK_DGRAM, "x", 1, n, &ok, &ce, &lk);
+        CHECK(!ok && lk == 0, "%zu fds: ok=%d leaked=%ld", n, ok, lk);
+    }
+}
+
+static void no_fd_is_an_error_without_leak(void) {
+    bool ok, ce;
+    long lk;
+    one_case(SOCK_DGRAM, "x", 1, 0, &ok, &ce, &lk);
+    CHECK(!ok && lk == 0);
+}
+
+// A zero-length datagram can carry SCM_RIGHTS; it must not cost the root daemon a descriptor.
+static void zero_byte_datagram_with_fd_does_not_leak(void) {
+    bool ok, ce;
+    long lk;
+    one_case(SOCK_DGRAM, "", 0, 1, &ok, &ce, &lk);
+    CHECK(!ok && lk == 0, "zero-byte datagram: ok=%d leaked=%ld", ok, lk);
+    int sv[2];
+    pair(SOCK_DGRAM, sv);
+    size_t before = open_fds();
+    for (int i = 0; i < 100; i++) {
+        int fd = memfd();
+        send_with_fds(sv[1], "", 0, &fd, 1);
+        close(fd);
+        int r = zd_recv_fd_cloexec(sv[0]);
+        if (r >= 0) close(r);
+    }
+    size_t after = open_fds();
+    close(sv[0]), close(sv[1]);
+    CHECK(after == before, "100 zero-byte datagrams leaked %ld fds", (long) after - (long) before);
+}
+
+static void closed_stream_peer(void) {
+    int sv[2];
+    pair(SOCK_STREAM, sv);
+    close(sv[1]);
+    size_t before = open_fds();
+    CHECK(zd_recv_fd_cloexec(sv[0]) < 0);
+    CHECK(open_fds() == before);
+    close(sv[0]);
+}
+
+// Contract over the daemon sources: every descriptor the daemon creates itself is CLOEXEC
+// (companions are started with fork+exec and would inherit the listener and helper pipes).
+static void daemon_creates_only_cloexec_sockets_and_pipes(void) {
+    const char *dir = getenv("ZD_SRC");
+    CHECK(dir != NULL, "ZD_SRC not set");
+    DIR *d = opendir(dir);
+    CHECK(d != NULL);
+    struct sb bad = {0};
+    struct dirent *e;
+    size_t files = 0;
+    while ((e = readdir(d)) != NULL) {
+        size_t l = strlen(e->d_name);
+        if (l < 3 || strcmp(e->d_name + l - 2, ".c") != 0) continue;
+        files++;
+        char *p = xasprintf("%s/%s", dir, e->d_name);
+        size_t n;
+        char *src = read_file(p, &n, 0, NULL);
+        CHECK(src != NULL);
+        const char *cur = src, *end = src + n, *line;
+        size_t len;
+        int ln = 0;
+        while (next_line(&cur, end, &line, &len)) {
+            ln++;
+            char *code = xstrndup(line, len);
+            char *cm = strstr(code, "//");
+            if (cm) *cm = '\0';
+            struct {
+                const char *call, *need;
+            } rules[] = {
+                    {" socket(", "SOCK_CLOEXEC"}, {"(socket(", "SOCK_CLOEXEC"},
+                    {"socketpair(", "SOCK_CLOEXEC"}, {"pipe2(", "O_CLOEXEC"},
+                    {" open(", "O_CLOEXEC"}, {"(open(", "O_CLOEXEC"},
+                    {"eventfd(", "EFD_CLOEXEC"}, {"inotify_init1(", "IN_CLOEXEC"},
+                    {"memfd_create(", "MFD_CLOEXEC"}, {"accept4(", "SOCK_CLOEXEC"},
+                    {"recvmsg(", "MSG_CMSG_CLOEXEC"},
+            };
+            for (size_t i = 0; i < sizeof(rules) / sizeof(*rules); i++)
+                if (strstr(code, rules[i].call) && !strstr(code, rules[i].need))
+                    sb_addf(&bad, "%s:%d: %s\n", e->d_name, ln, code);
+            const char *never[] = {" pipe(", "(pipe(", " accept(", " dup(", "(dup(", "fopen(", "inotify_init()"};
+            for (size_t i = 0; i < sizeof(never) / sizeof(*never); i++)
+                if (strstr(code, never[i])) sb_addf(&bad, "%s:%d: %s\n", e->d_name, ln, code);
+            free(code);
+        }
+        free(src);
+        free(p);
+    }
+    closedir(d);
+    CHECK(files >= 8, "only %zu sources in %s", files, dir);
+    CHECK(bad.len == 0, "fds created without CLOEXEC:\n%s", sb_str(&bad));
+}
+
+// ------------------------------------------------------------------------------ zn_targets
+
+static void supported_targets(void) {
+    const char *z[] = {"name=zygote", "name=zygote64", "name=zygote32", "name=app_process64", "name=app_process32",
+                       "path=/system/bin/app_process64", "path=/system/bin/app_process32", "path=/system/bin/app_process"};
+    for (size_t i = 0; i < 8; i++) CHECK(zd_zn_classify(z[i], strlen(z[i])) == ZN_TARGET_ZYGOTE, "%s", z[i]);
+    const char *h[] = {"name=hyos_spawner", "path=/system_ext/bin/hyos_spawner", "path=/system/bin/hyos_spawner"};
+    for (size_t i = 0; i < 3; i++) CHECK(zd_zn_classify(h[i], strlen(h[i])) == ZN_TARGET_HYOS, "%s", h[i]);
+}
+
+static void native_and_init_targets_are_unsupported(void) {
+    const char *u[] = {"path=/system/bin/surfaceflinger", "name=netd", "name=system_server", "name=init",
+                       "path=/vendor/bin/hw/android.hardware.audio.service", "path=/system/bin/app_process64x",
+                       "name=", "path=", "zygote", "/system/bin/app_process64"};
+    for (size_t i = 0; i < 10; i++) CHECK(zd_zn_classify(u[i], strlen(u[i])) == ZN_TARGET_UNSUPPORTED, "%s", u[i]);
+}
+
+static void description_marks_unsupported_targets(void) {
+    const char *content = "name=zygote companion lib/a.so\n\npath=/system/bin/surfaceflinger lib/b.so\nbogus\nname=hyos_spawner lib/c.so\n";
+    struct strv un = {0};
+    char *t = zd_zn_describe(content, strlen(content), &un);
+    CHECK(strcmp(t, "name=zygote, path=/system/bin/surfaceflinger (unsupported: not a Zygote or hyos_spawner process), name=hyos_spawner") == 0, "%s", t);
+    CHECK(un.n == 1 && strcmp(un.v[0], "path=/system/bin/surfaceflinger") == 0);
+    free(t);
+    strv_free(&un);
+    t = zd_zn_describe("", 0, NULL);
+    CHECK(strcmp(t, "unknown") == 0);
+    free(t);
+    t = zd_zn_describe("only_one_token\n", 15, NULL);
+    CHECK(strcmp(t, "unknown") == 0);
+    free(t);
+}
+
+const struct test_case tests_misc[] = {
+        {"settings_tests::denylist_mode_values_and_default", denylist_mode_values_and_default},
+        {"settings_tests::dmesg_log_off_by_default", dmesg_log_off_by_default},
+        {"settings_tests::load_result_codes", load_result_codes},
+        {"settings_tests::modules_status_text_is_sanitized", modules_status_text_is_sanitized},
+        {"settings_tests::module_json_matches_the_old_serde_output", module_json_matches_the_old_serde_output},
+        {"pool_tests::starts_with_min_workers", starts_with_min_workers},
+        {"pool_tests::grows_under_load_never_past_max_and_runs_every_job", grows_under_load_never_past_max_and_runs_every_job},
+        {"pool_tests::shrinks_back_to_min_after_idle", shrinks_back_to_min_after_idle},
+        {"pool_tests::full_queue_hands_the_job_back", full_queue_hands_the_job_back},
+        {"pool_tests::small_stacks_run_jobs_and_retire_hook_fires_once_per_extra_worker", small_stacks_run_jobs_and_retire_hook_fires_once_per_extra_worker},
+        {"mountinfo_tests::parses_the_fields_the_daemon_uses", parses_the_fields_the_daemon_uses},
+        {"mountinfo_tests::fields_are_taken_as_written", fields_are_taken_as_written},
+        {"mountinfo_tests::a_malformed_line_fails_the_whole_read", a_malformed_line_fails_the_whole_read},
+        {"fdpass_tests::one_fd_stream_and_dgram", one_fd_stream_and_dgram},
+        {"fdpass_tests::extra_fds_are_closed", extra_fds_are_closed},
+        {"fdpass_tests::no_fd_is_an_error_without_leak", no_fd_is_an_error_without_leak},
+        {"fdpass_tests::zero_byte_datagram_with_fd_does_not_leak", zero_byte_datagram_with_fd_does_not_leak},
+        {"fdpass_tests::closed_stream_peer", closed_stream_peer},
+        {"fdpass_tests::daemon_creates_only_cloexec_sockets_and_pipes", daemon_creates_only_cloexec_sockets_and_pipes},
+        {"zn_targets_tests::supported_targets", supported_targets},
+        {"zn_targets_tests::native_and_init_targets_are_unsupported", native_and_init_targets_are_unsupported},
+        {"zn_targets_tests::description_marks_unsupported_targets", description_marks_unsupported_targets},
+        {NULL, NULL},
+};
