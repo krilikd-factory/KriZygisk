@@ -32,7 +32,6 @@
 #include <unistd.h>
 
 #include <cstring>
-#include <unordered_set>
 
 extern "C" {
 #include "xz.h"
@@ -242,6 +241,35 @@ bool ElfImage::parseGnuDebugData(const uint8_t* data, size_t size) const {
 }
 
 
+// Keep the first symbol of each name, in their original order. Sorting pointers by (name,
+// position) puts the occurrences of a name next to each other, the first one in front; libc's
+// qsort instead of a hash set of name copies keeps libc++'s hash tables out of libzygisk.
+static int compareByNameThenPosition(const void* a, const void* b) {
+    const SymbolInfo* x = *static_cast<const SymbolInfo* const*>(a);
+    const SymbolInfo* y = *static_cast<const SymbolInfo* const*>(b);
+    if (int c = x->name.compare(y->name)) return c;
+    return x < y ? -1 : x > y;
+}
+
+static void dedupeByName(std::vector<SymbolInfo>& symbols) {
+    const size_t n = symbols.size();
+    if (n < 2) return;
+    std::vector<const SymbolInfo*> order(n);
+    for (size_t i = 0; i < n; ++i) order[i] = &symbols[i];
+    qsort(order.data(), n, sizeof(order[0]), compareByNameThenPosition);
+    std::vector<uint8_t> drop(n);
+    for (size_t i = 1; i < n; ++i) {
+        if (order[i]->name == order[i - 1]->name) drop[order[i] - symbols.data()] = true;
+    }
+    size_t out = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (drop[i]) continue;
+        if (out != i) symbols[out] = std::move(symbols[i]);
+        ++out;
+    }
+    symbols.erase(symbols.begin() + out, symbols.end());
+}
+
 void ElfImage::ensureParsed() const {
     std::lock_guard<std::mutex> lk(parse_mutex_);
     if (parsed_) return;
@@ -301,13 +329,7 @@ void ElfImage::ensureParsed() const {
 
     // De-duplicate by symbol name (keeping first occurrence) so ICF-merged functions
     // and symbol aliases sharing the same address are preserved.
-    std::unordered_set<std::string> seen;
-    std::vector<SymbolInfo> unique;
-    unique.reserve(symbols_.size());
-    for (auto& s : symbols_) {
-        if (seen.insert(s.name).second) unique.push_back(std::move(s));
-    }
-    symbols_ = std::move(unique);
+    dedupeByName(symbols_);
     parsed_ = true;
 }
 

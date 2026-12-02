@@ -162,9 +162,7 @@ ElfW(Addr) ElfImage::findSymbolOffset(std::string_view symbol_name, uint32_t gnu
     if (auto offset = findSymbolBySysvHash(symbol_name, sysv_hash); offset > 0) {
         return offset;
     }
-    // const_cast is safe here because findSymbolByLinearScan only modifies a mutable cache.
-    if (auto offset = const_cast<ElfImage*>(this)->findSymbolByLinearScan(symbol_name);
-        offset > 0) {
+    if (auto offset = findSymbolByLinearScan(symbol_name); offset > 0) {
         return offset;
     }
 
@@ -262,38 +260,38 @@ ElfW(Addr) ElfImage::findSymbolBySysvHash(std::string_view symbol_name, uint32_t
     return 0;
 }
 
-void ElfImage::buildSymbolCache() {
-    if (symbol_cache_.empty() && symtab_ != nullptr && strtab_ != nullptr) {
-        symbol_cache_.reserve(symtab_count_);
-        for (ElfW(Off) i = 0; i < symtab_count_; ++i) {
-            const ElfW(Sym)* sym = &symtab_[i];
-            if (sym->st_shndx == SHN_UNDEF) continue;
-            const unsigned char type = ELF_ST_TYPE(sym->st_info);
-            // Cache only function and object symbols that have a size.
-            if ((type == STT_FUNC || type == STT_OBJECT) && sym->st_size > 0) {
-                symbol_cache_.emplace(&strtab_[sym->st_name], sym);
-            }
+// .symtab entries that the linear lookups consider: defined function and object symbols that
+// have a size. Called in .symtab order, so the first match of a name is the one a lookup returns.
+template <typename Fn>
+static const ElfW(Sym)* scanSymtab(const ElfW(Sym)* symtab, ElfW(Off) count, const char* strtab,
+                                   Fn&& match) {
+    if (symtab == nullptr || strtab == nullptr) return nullptr;
+    for (ElfW(Off) i = 0; i < count; ++i) {
+        const ElfW(Sym)* sym = &symtab[i];
+        if (sym->st_shndx == SHN_UNDEF) continue;
+        const unsigned char type = ELF_ST_TYPE(sym->st_info);
+        if ((type == STT_FUNC || type == STT_OBJECT) && sym->st_size > 0 &&
+            match(std::string_view(&strtab[sym->st_name]))) {
+            return sym;
         }
     }
+    return nullptr;
 }
 
-ElfW(Addr) ElfImage::findSymbolByLinearScan(std::string_view symbol_name) {
-    buildSymbolCache();
-    if (auto it = symbol_cache_.find(symbol_name); it != symbol_cache_.end()) {
-        return it->second->st_value;
-    }
-    return 0;
+ElfW(Addr) ElfImage::findSymbolByLinearScan(std::string_view symbol_name) const {
+    // The first defined FUNC/OBJECT symbol of that name in .symtab order (the former name ->
+    // symbol cache kept the first one it was given, in the same order).
+    const ElfW(Sym)* sym = scanSymtab(symtab_, symtab_count_, strtab_,
+                                      [&](std::string_view name) { return name == symbol_name; });
+    return sym != nullptr ? sym->st_value : 0;
 }
 
-std::string_view ElfImage::findSymbolNameByPrefix(std::string_view prefix) {
-    buildSymbolCache();
-    for (const auto& pair : symbol_cache_) {
-        std::string_view symbol_name = pair.first;
-        if (symbol_name.size() >= prefix.size() && symbol_name.substr(0, prefix.size()) == prefix) {
-            return symbol_name;
-        }
-    }
-    return "";
+std::string_view ElfImage::findSymbolNameByPrefix(std::string_view prefix) const {
+    // The first match in .symtab order. The former cache was an unordered_map, so with more
+    // than one match it returned whichever its hash order put first.
+    const ElfW(Sym)* sym = scanSymtab(symtab_, symtab_count_, strtab_,
+                                      [&](std::string_view name) { return name.starts_with(prefix); });
+    return sym != nullptr ? std::string_view(&strtab_[sym->st_name]) : std::string_view();
 }
 
 bool ElfImage::findLoadedLibraryInfo(std::string_view library_name) {

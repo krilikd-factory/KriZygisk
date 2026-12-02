@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 // Define SHT_GNU_HASH if it's not available in the included headers.
 #ifndef SHT_GNU_HASH
@@ -67,7 +66,7 @@ public:
      * @param prefix The prefix to search for.
      * @return A string_view of the full symbol name if found; otherwise, an empty view.
      */
-    std::string_view findSymbolNameByPrefix(std::string_view prefix);
+    std::string_view findSymbolNameByPrefix(std::string_view prefix) const;
 
     /**
      * @brief Checks if the ELF image was successfully loaded and parsed.
@@ -109,17 +108,12 @@ private:
     ElfW(Addr) findSymbolBySysvHash(std::string_view symbol_name, uint32_t sysv_hash) const;
 
     /**
-     * @brief Symbol lookup via a linear scan of the .symtab section.
+     * @brief Symbol lookup via a linear scan of the .symtab section (defined FUNC/OBJECT
+     * symbols with a size; the first one of that name in .symtab order).
      * @param symbol_name The name of the symbol.
      * @return The file offset of the symbol if found; otherwise, 0.
      */
-    ElfW(Addr) findSymbolByLinearScan(std::string_view symbol_name);
-
-    /**
-     * @brief Populates the internal symbol cache by reading the .symtab section.
-     * This is called on-demand by linear scan lookups.
-     */
-    void buildSymbolCache();
+    ElfW(Addr) findSymbolByLinearScan(std::string_view symbol_name) const;
 
     /**
      * @brief Calculates the System V hash for a symbol name.
@@ -173,9 +167,6 @@ private:
     ElfW(Addr) * gnu_bloom_filter_ = nullptr;
     uint32_t* gnu_bucket_ = nullptr;
     uint32_t* gnu_chain_ = nullptr;
-
-    // Cache for linear symbol lookups
-    std::unordered_map<std::string_view, const ElfW(Sym)*> symbol_cache_;
 };
 
 constexpr uint32_t ElfImage::calculateSysvHash(std::string_view name) {
