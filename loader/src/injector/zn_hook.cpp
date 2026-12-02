@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <deque>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -362,8 +361,9 @@ struct InlineChain {
     void* raw_target = nullptr;
     void* real_orig = nullptr;
     StubSlot head_slot;
-    // Front = most recently installed hook (invoked first by head_slot).
-    std::deque<InlineNode> nodes;
+    // Front = most recently installed hook (invoked first by head_slot). A chain is a few
+    // nodes deep and nothing keeps a pointer into it, so a vector does what a deque did.
+    std::vector<InlineNode> nodes;
 };
 
 std::mutex g_inline_mutex;
@@ -641,7 +641,7 @@ struct PltChain {
     yukiplt_c_handle yuki_handle{0};
 #endif
     // Front = most recently installed hook (invoked first).
-    std::deque<PltNode> nodes;
+    std::vector<PltNode> nodes;
 };
 
 std::mutex g_plt_mutex;
@@ -1113,7 +1113,7 @@ bool inlineHook(void* target, void* addr, void** original) {
         if (original != nullptr) {
             *original = next_slot.code;
         }
-        chain.nodes.push_front(InlineNode{addr, next_slot});
+        chain.nodes.insert(chain.nodes.begin(), InlineNode{addr, next_slot});
         __atomic_store_n(chain.head_slot.data, addr, __ATOMIC_RELEASE);
 
         LOGD("ZN inlineHook %p: chained handler %p (depth=%zu)", target, addr, chain.nodes.size());
@@ -1146,7 +1146,7 @@ bool inlineHook(void* target, void* addr, void** original) {
     chain.raw_target = target;
     chain.real_orig = real_orig;
     chain.head_slot = head_slot;
-    chain.nodes.push_front(InlineNode{addr, next_slot});
+    chain.nodes.insert(chain.nodes.begin(), InlineNode{addr, next_slot});
     g_inline_chains.emplace(key, std::move(chain));
 
     LOGD("ZN inlineHook %p: installed chain head %p (real_orig=%p)", target, addr, real_orig);
@@ -1299,7 +1299,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
                                          slots, nullptr)) {
                         return false;
                     }
-                    chain.nodes.pop_front();
+                    chain.nodes.erase(chain.nodes.begin());
                     if (original != nullptr) *original = restore_to;
                     return true;
                 }
@@ -1328,7 +1328,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
                 return false;
             }
             if (original != nullptr) *original = next_slot.code;
-            chain.nodes.push_front(PltNode{hook, next_slot, nullptr});
+            chain.nodes.insert(chain.nodes.begin(), PltNode{hook, next_slot, nullptr});
             __atomic_store_n(chain.head_slot.data, hook, __ATOMIC_RELEASE);
             LOGD("ZN pltHook %s: chained handler %p (depth=%zu)", symbol, hook, chain.nodes.size());
             return true;
@@ -1358,7 +1358,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
             }
             chain.yuki_handoff = chain.backend == PltEngine::kYukiPlt;
             chain.backend = PltEngine::kLsplt;
-            chain.nodes.push_front(PltNode{hook, {}, prev_head});
+            chain.nodes.insert(chain.nodes.begin(), PltNode{hook, {}, prev_head});
             LOGD("ZN pltHook %s: direct-chained handler %p (depth=%zu)", symbol, hook,
                  chain.nodes.size());
             return true;
@@ -1372,7 +1372,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
         if (original != nullptr && prev_got != prev_head) {
             __atomic_store_n(original, prev_got, __ATOMIC_RELEASE);
         }
-        chain.nodes.push_front(PltNode{hook, {}, prev_got});
+        chain.nodes.insert(chain.nodes.begin(), PltNode{hook, {}, prev_got});
         LOGD("ZN pltHook %s: direct-chained handler %p via LSPlt (depth=%zu)", symbol, hook,
              chain.nodes.size());
         return true;
@@ -1395,7 +1395,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
             if (original != nullptr) *original = nullptr;
             return false;
         }
-        chain.nodes.push_front(PltNode{hook, next_slot, nullptr});
+        chain.nodes.insert(chain.nodes.begin(), PltNode{hook, next_slot, nullptr});
         void* real_orig = chain.real_orig;
         g_plt_chains.emplace(key, std::move(chain));
         LOGD("ZN pltHook %s: installed stub chain head %p (real_orig=%p)", symbol, hook, real_orig);
@@ -1411,7 +1411,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
         return false;
     }
     chain.uses_stub = false;
-    chain.nodes.push_front(PltNode{hook, {}, chain.real_orig});
+    chain.nodes.insert(chain.nodes.begin(), PltNode{hook, {}, chain.real_orig});
     g_plt_chains.emplace(key, std::move(chain));
     LOGD("ZN pltHook %s: installed direct hook %p (no execmem)", symbol, hook);
     return true;
