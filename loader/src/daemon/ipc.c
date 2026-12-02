@@ -238,6 +238,10 @@ bool zd_is_socket_alive(int fd) {
     }
 }
 
+// Note: with len == 0 write_file issues no write(), so the "reset" after the listener is
+// created leaves u:r:zygote:s0 in place for later sockets (socketpairs handed to zygote).
+// The Rust daemon behaved the same way and devices run with it; a real reset would relabel
+// those socketpairs into the root domain, which needs device testing first. Kept as is.
 bool zd_set_socket_create_context(const char *ctx, size_t len) {
     if (write_file("/proc/thread-self/attr/sockcreate", ctx, len)) return true;
     char path[64];

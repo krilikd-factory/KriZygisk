@@ -16,6 +16,7 @@
 #include <sys/syscall.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "zd.h"
@@ -1847,7 +1848,14 @@ static int daemon_run(const char *tmp_path, const char *self_exe) {
         int c = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
         if (c < 0) {
             if (errno == EINTR) continue;
-            LOGW("Failed to accept incoming connection: %s", strerror(errno));
+            int e = errno;
+            LOGW("Failed to accept incoming connection: %s", strerror(e));
+            // Out of descriptors or memory: these persist, so back off instead of spinning
+            // a core and flooding logcat until something is freed.
+            if (e == EMFILE || e == ENFILE || e == ENOBUFS || e == ENOMEM) {
+                struct timespec ts = {0, 100 * 1000 * 1000};
+                nanosleep(&ts, NULL);
+            }
             continue;
         }
         if (!zd_pool_submit(pool, c)) {
