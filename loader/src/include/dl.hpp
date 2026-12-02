@@ -4,5 +4,10 @@
 
 #include "zkd_misc.h"
 
+inline constexpr const char kZygiskModuleMemfdName[] = ZKD_ZYGISK_MODULE_MEMFD_NAME;
+inline constexpr const char kZnModuleMemfdName[] = ZKD_ZN_MODULE_MEMFD_NAME;
+inline constexpr const char kZygiskModuleMapsPrefix[] = ZKD_ZYGISK_MODULE_MAPS_PREFIX;
+inline constexpr const char kZnModuleMapsPrefix[] = ZKD_ZN_MODULE_MAPS_PREFIX;
+
 // C++ callers may leave out the display name.
 inline void *DlopenMem(int memfd, int flags) { return DlopenMem(memfd, flags, nullptr); }

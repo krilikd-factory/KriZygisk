@@ -784,7 +784,7 @@ static void t_lifecycle(PltEngine e, bool no_execmem) {
         } else if (m.perms == "rw-p" && m.ino == 0 && m.hi - m.lo == pg && i > 0 &&
                    fresh[i - 1]->perms == "r-xp" && fresh[i - 1]->hi == m.lo) {
             ++resident;  // its slot page
-        } else if (m.path.find("jit-cache") != std::string::npos) {
+        } else if (m.path.find("data-code-cache") != std::string::npos) {
             ++resident;  // memfd-backed stub code page (no anonymous execmem)
         } else if (fixture) {
             ++residual;  // a hooked image's pages were not restored

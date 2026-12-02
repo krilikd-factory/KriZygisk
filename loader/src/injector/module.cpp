@@ -467,7 +467,7 @@ void ZygiskContext::run_modules_pre() {
     for (size_t i = 0; i < size; i++) {
         auto &m = ms[i];
         bool via_system = false;
-        void *handle = modloader::Dlopen(m.memfd, "zygisk-module", &via_system);
+        void *handle = modloader::Dlopen(m.memfd, kZygiskModuleMemfdName, &via_system);
         if (!handle) {
             results[i] = ZKD_LOAD_DLOPEN_FAILED;
             continue;
@@ -565,11 +565,11 @@ void ZygiskContext::run_modules_post() {
         LOGV("modules unloaded: %zu/%zu (system-loaded: %zu)", modules_unloaded, modules.size(),
              system_loaded);
         if (modules_unloaded > 0 || extra_system_unloaded > 0) clean_libc_trace();
-        // "zygisk-module" is the memfd name (zygiskd.rs:264); b4d31ab fixed the same
-        // stale needle in spoof_virtual_maps but missed this call site. Custom-linker
-        // modules are not in solist, so only scrub when something went through fallback.
+        // kZygiskModuleMemfdName is also the solist name the system loader gives these
+        // modules (DlopenMem). Custom-linker modules are not in solist, so only scrub when
+        // something went through the system loader fallback.
         if (system_loaded > 0) {
-            clean_linker_trace("zygisk-module", system_loaded, system_unloaded, true);
+            clean_linker_trace(kZygiskModuleMemfdName, system_loaded, system_unloaded, true);
         }
         if (g_hook != nullptr) {
             g_hook->should_spoof_maps =

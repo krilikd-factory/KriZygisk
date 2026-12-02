@@ -6,7 +6,7 @@
 #include "zkd_misc.h"
 
 void *DlopenMem(int fd, int flags, const char *name) {
-    const char *display_name = (name && name[0] != '\0') ? name : "/jit-cache-zygisk";
+    const char *display_name = (name && name[0] != '\0') ? name : ZKD_ZYGISK_MODULE_MAPS_PREFIX;
 
     android_dlextinfo info = {
         .flags = ANDROID_DLEXT_USE_LIBRARY_FD,

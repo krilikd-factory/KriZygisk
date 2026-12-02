@@ -18,8 +18,17 @@ bool kernel_keeps_ptrace_message(void);
 void zkd_file_readline(bool trim, FILE *fp, bool (*fn)(const char *line, size_t len, void *ctx),
                        void *ctx);
 
+// memfd names zygiskd gives the module libraries it hands out (zygiskd.rs keeps the same
+// strings). /proc/<pid>/maps shows such a mapping as "/memfd:<name> (deleted)", so the names
+// are neutral and the maps scrub matches the full "/memfd:<name>" prefix.
+#define ZKD_ZYGISK_MODULE_MEMFD_NAME "runtime-ext"
+#define ZKD_ZN_MODULE_MEMFD_NAME "native-ext"
+#define ZKD_MEMFD_MAPS_PREFIX "/memfd:"
+#define ZKD_ZYGISK_MODULE_MAPS_PREFIX ZKD_MEMFD_MAPS_PREFIX ZKD_ZYGISK_MODULE_MEMFD_NAME
+#define ZKD_ZN_MODULE_MAPS_PREFIX ZKD_MEMFD_MAPS_PREFIX ZKD_ZN_MODULE_MEMFD_NAME
+
 /// dlopen()s a library from a memory-backed descriptor (android_dlopen_ext with
-/// ANDROID_DLEXT_USE_LIBRARY_FD). `name` may be NULL or "" for "/jit-cache-zygisk".
+/// ANDROID_DLEXT_USE_LIBRARY_FD). `name` may be NULL or "" for ZKD_ZYGISK_MODULE_MAPS_PREFIX.
 void *DlopenMem(int memfd, int flags, const char *name);
 
 #ifdef __cplusplus

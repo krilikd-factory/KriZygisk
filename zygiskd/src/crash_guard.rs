@@ -70,7 +70,7 @@ fn leading_int<T: std::str::FromStr>(s: &str) -> Option<T> {
 }
 
 fn parse_frame(line: &str) -> Option<Frame> {
-    // "      #00 pc 000000000001a2b4  /memfd:jit-cache-zygisk (deleted) (f+20) (BuildId: ab12)"
+    // "      #00 pc 000000000001a2b4  /memfd:runtime-ext (deleted) (f+20) (BuildId: ab12)"
     let t = line.trim_start();
     let rest = t.strip_prefix('#')?;
     let index: usize = leading_int(rest)?;

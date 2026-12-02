@@ -92,7 +92,7 @@ fn tombstone(process: &str, uid: u32, signal: &str, frames: &[&str]) -> String {
 }
 
 fn module_frame(i: usize, id: &str) -> String {
-    format!("#{:02} pc 000000000001a2b4  /memfd:jit-cache-zygisk (deleted) (hook+20) (BuildId: {})", i, id)
+    format!("#{:02} pc 000000000001a2b4  /memfd:runtime-ext (deleted) (hook+20) (BuildId: {})", i, id)
 }
 
 fn libc_frame(i: usize) -> String {
@@ -111,7 +111,7 @@ fn parses_header_and_first_backtrace_only() {
     assert_eq!((t.pid, t.tid, t.uid, t.signal), (1234, 1240, Some(0), Some(11)));
     assert_eq!(t.process, "zygote64");
     assert_eq!(t.frames.len(), 2);
-    assert_eq!(t.frames[0].path, "/memfd:jit-cache-zygisk");
+    assert_eq!(t.frames[0].path, "/memfd:runtime-ext");
     assert_eq!(t.frames[0].build_id.as_deref(), Some(ID_A));
     assert_eq!(t.frames[1].index, 1);
     assert!(crash_guard::parse_tombstone("garbage\nno header\n").is_none());
