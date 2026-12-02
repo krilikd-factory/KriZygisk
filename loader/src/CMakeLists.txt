@@ -28,6 +28,9 @@ target_include_directories(zygisk PRIVATE include external/lzma linker)
 target_link_libraries(zygisk log common modlinker lsplt_static lzma)
 # hygiene.cpp: freed heap of libzygisk is wiped before it goes back to the allocator.
 target_link_options(zygisk PRIVATE "-Wl,--wrap=free" "-Wl,--wrap=realloc")
+# No machine outliner in the LTO code generation of the two loader binaries: every outlined
+# fragment carries its own unwind-table entry (FDE), which costs more than the outlining saves.
+target_link_options(zygisk PRIVATE "-Wl,-mllvm,-enable-machine-outliner=never")
 if(NOT ANDROID_ABI STREQUAL "riscv64")
     target_include_directories(zygisk PRIVATE external/dobby/include external/bhook/bytehook/src/main/cpp/include)
     target_link_libraries(zygisk dobby bytehook_static yukiplt_static)
@@ -47,4 +50,5 @@ target_include_directories(libzygisk_ptrace.so PRIVATE include)
 # tables would link both back in. Unwind tables stay for every function, so a tombstone of the
 # monitor still unwinds through it (before, only some of its functions had them).
 target_compile_options(libzygisk_ptrace.so PRIVATE -fno-threadsafe-statics -funwind-tables -fasynchronous-unwind-tables)
+target_link_options(libzygisk_ptrace.so PRIVATE "-Wl,-mllvm,-enable-machine-outliner=never")
 target_link_libraries(libzygisk_ptrace.so log common)
