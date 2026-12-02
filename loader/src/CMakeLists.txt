@@ -54,3 +54,12 @@ target_link_options(libzygisk_ptrace.so PRIVATE "-Wl,-mllvm,-enable-machine-outl
 target_link_libraries(libzygisk_ptrace.so log common)
 
 add_subdirectory(daemon)
+
+# Release: no compiler/linker banner (.comment, not loaded, 204 bytes per file), as zygiskd's
+# strip already does. The build id and every allocated section stay as linked.
+if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" AND CMAKE_OBJCOPY)
+    foreach(kz_t zygisk libzygisk_ptrace.so)
+        add_custom_command(TARGET ${kz_t} POST_BUILD
+            COMMAND "${CMAKE_OBJCOPY}" --remove-section=.comment "$<TARGET_FILE:${kz_t}>")
+    endforeach()
+endif()
