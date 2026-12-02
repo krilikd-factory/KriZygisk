@@ -63,6 +63,13 @@ jobs:
           distribution: zulu
           java-version: "21"
 
+      # Node for the release WebUI minification (npx esbuild in module/build.gradle.kts).
+      - name: Setup Node
+        if: steps.meta.outputs.mode == 'create'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Android SDK 37, NDK 27.2
         if: steps.meta.outputs.mode == 'create'
         run: |

@@ -39,6 +39,14 @@ jobs:
           java-version: "21"
           cache: "gradle"
 
+      # Node for the release WebUI minification (npx esbuild in module/build.gradle.kts). The
+      # runner image has a Node today, but without one the build falls back to a line squeeze
+      # and ships a WebUI about 14 KB larger (flagged as a warning in the run summary).
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4.0.1
         with:

@@ -280,10 +280,13 @@ androidComponents.onVariants { variant ->
                     check(tags(result) == tags(src)) { "index.html: the tag sequence changed while minifying" }
                     return result
                 }
+                // The fallback ships a larger page; on GitHub Actions it is flagged in the run summary.
+                fun noEsbuild(f: File) = logger.warn((if (System.getenv("GITHUB_ACTIONS") == "true") "::warning::" else "") +
+                    "esbuild unavailable: ${f.name} squeezed line by line")
                 webroot.listFiles()?.forEach { f ->
                     when (f.extension) {
-                        "js" -> if (!esbuild(f)) { logger.warn("esbuild unavailable: ${f.name} squeezed line by line"); f.writeText(squeeze(f.readText(), true)) }
-                        "css" -> if (!esbuild(f)) f.writeText(squeeze(f.readText().replace(Regex("/\\*[\\s\\S]*?\\*/"), ""), false))
+                        "js" -> if (!esbuild(f)) { noEsbuild(f); f.writeText(squeeze(f.readText(), true)) }
+                        "css" -> if (!esbuild(f)) { noEsbuild(f); f.writeText(squeeze(f.readText().replace(Regex("/\\*[\\s\\S]*?\\*/"), ""), false)) }
                         "html" -> {
                             // The inline <script> in the page head (theme before first paint) goes
                             // through esbuild as well; it is two IIFEs, so no top-level name is
