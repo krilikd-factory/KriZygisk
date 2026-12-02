@@ -331,3 +331,34 @@ where `zygisk::AppSpecializeArgs` puts it.
   debug off). `elf_util.cpp` logs through `logging.hpp` instead of its own `ZNNloader` tag.
 - The report's `logcat.txt` comes with `logcat.meta` (exit code, buffer size and first line,
   log.tag props), and reads the whole buffer, so an empty capture says why.
+
+## NyaZygisk 32d89ac, a0f25b0, 6372f53, 34d188f (2026-12)
+
+- **Neutral memfd names (`32d89ac`), taken.** Module memfds are `runtime-ext` (Zygisk) and
+  `native-ext` (ZN) instead of `zygisk-module` / `zn-module`, the shared flag cache is
+  `gfxstats-cache` instead of `zygisk-shm`, the `DlopenMem` fallback name is
+  `/memfd:runtime-ext` instead of `/jit-cache-zygisk`, and the ZN stub slab memfd is
+  `data-code-cache` instead of ART's own `jit-cache`. Our `dl.c` is C, so the names live once
+  in `zkd_misc.h` (with the C++ aliases of upstream's `dl.hpp`) and as consts in `zygiskd.rs`.
+  `spoof_module_maps()` matches the full `/memfd:<name>` prefixes; the old needles are dropped,
+  since daemon and loader always ship and start together. `spoof_rwx_test` gains upstream's
+  check that a real `/memfd:jit-cache` RWX mapping is left alone.
+- **hyos_spawner scrub (`a0f25b0`), taken.** `entry()` drops our solist record, scrubs libc's
+  atexit table and anonymizes `libzygisk.so` in the spawner; the forked child repeats the maps
+  pass (plus the module memfds) after `onAppSpecialized`. Ours also holds the custom linker's
+  image lock across `fork()` in the HYOS `pthread_atfork` handlers, because the child pass takes
+  that lock and must not inherit it held by a thread that is not there.
+- **TracerPid PLT hooks (`6372f53`), removed as upstream.** The open/openat/close/read hooks on
+  five runtime libraries were restored in every app child before app code runs (same
+  `restore_plt_hook()` as upstream), apps read `/proc/self/status` through their own PLTs or
+  syscalls, and KriZygisk never ptraces Zygote or apps (init only; not at all with the exec gate
+  or after `detach_init_after_boot`). Nothing in the config, WebUI or diagnostics used them.
+- **inotify for config.prop and packages.list (`34d188f`), packages.list part only.** The
+  config.prop half is covered by our watcher (section 3 above), which has no timed fallback;
+  upstream's 2 s fallback poll, `exclude::init(work_dir)` and stat-skipping in `lookup()` are not
+  taken. New: `config_watch.rs` also watches `packages.list`'s directory, on a second inotify
+  descriptor, so a PMS rewrite reconciles at once instead of on the next cache miss (an app id
+  handed to another package kept its cached answer until then). Best effort: if that watch is
+  unavailable the lazy check covers it as before; `watcher.status` shows `app_list_watch`.
+  Upstream's `magisk.rs` `MetadataExt` change is only for its in-crate host tests and is not
+  needed by `zygiskd/hosttest`.
