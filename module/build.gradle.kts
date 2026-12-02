@@ -156,11 +156,51 @@ androidComponents.onVariants { variant ->
                 // Installed shell scripts ship without whole-line comments and blank lines (the
                 // shebang stays; no script has a here-document). customize.sh and verify.sh run
                 // only at install time and keep theirs.
+                //
+                // Leading indentation goes too, except on lines that begin inside a quoted string
+                // (an awk program, a multi-line message): the quote state is tracked across lines.
+                // That result is kept only if bash parses it to the same program as the
+                // indented one: `declare -f` prints a function from its parse tree, string
+                // contents included, so any change to what the shell sees shows up there.
+                // Without bash, or on any difference, the indentation stays.
+                fun unindent(text: String): String {
+                    var sq = false
+                    var dq = false
+                    return text.split('\n').joinToString("\n") { raw ->
+                        val line = if (sq || dq) raw else raw.trimStart(' ', '\t')
+                        var i = 0
+                        while (i < line.length) {
+                            val c = line[i]
+                            when {
+                                sq -> if (c == '\'') sq = false
+                                c == '\\' -> i++
+                                dq -> if (c == '"') dq = false
+                                c == '\'' -> sq = true
+                                c == '"' -> dq = true
+                                c == '#' && (i == 0 || line[i - 1] in " \t;") -> i = line.length
+                            }
+                            i++
+                        }
+                        line
+                    }
+                }
+                fun parsed(f: File): String? = try {
+                    providers.exec {
+                        commandLine("bash", "-c", "eval \"__kz() {\n\$(cat \"\$1\")\n}\" && declare -f __kz", "kz", f.path)
+                        isIgnoreExitValue = true
+                    }.standardOutput.asText.get().takeIf { it.isNotBlank() }
+                } catch (e: Exception) { null }
                 moduleDir.get().asFile.listFiles()?.filter { it.extension == "sh" && it.name !in setOf("customize.sh", "verify.sh") }?.forEach { f ->
                     val lines = f.readLines()
                     check(lines.none { Regex("<<-?\\s*['\"]?[A-Za-z_]+").containsMatchIn(it.substringBefore('#')) }) { "${f.name}: here-document" }
                     f.writeText(lines.filterIndexed { i, l -> (i == 0 && l.startsWith("#!")) || !(l.isBlank() || l.trimStart().startsWith("#")) }
                         .joinToString(separator = "\n", postfix = "\n"))
+                    val tight = File(f.path + ".unindent")
+                    tight.writeText(unindent(f.readText()))
+                    val want = parsed(f)
+                    if (want != null && want == parsed(tight)) tight.copyTo(f, overwrite = true)
+                    else logger.warn("${f.name}: indentation kept (bash unavailable or the parse differs)")
+                    tight.delete()
                 }
             }
 
