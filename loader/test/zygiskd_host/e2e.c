@@ -1,0 +1,699 @@
+// End-to-end cases (new with the C port; the Rust suite had none): the whole daemon, built
+// for the host, runs as `zygiskd64 --workdir <dir>` against a temporary /data tree, and is
+// driven by the loader's own client (loader/src/common/daemon.c) as the injector drives it.
+// Real companions are spawned from a real test module (testmod.c). Magisk and pm are small
+// shell scripts on PATH, so the root-implementation paths run real child processes too.
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "test.h"
+#include "zd.h"
+#include "zkd_daemon.h"
+#include "zkd_socket.h"
+
+#define F_GRANTED_ROOT (1u << 0)
+#define F_ON_DENYLIST (1u << 1)
+#define F_WANT_REPORT (1u << 23)
+#define F_EXCLUDED (1u << 26)
+#define F_IS_MANAGER (1u << 27)
+#define F_ROOT_IS_MAGISK (1u << 30)
+
+struct world {
+    char *root, *work, *modules, *cfgdir, *cfg, *tombs, *list, *log, *lib, *znlib;
+    int monitor;
+    pid_t daemon;
+};
+
+static char *join(const char *a, const char *b) { return xasprintf("%s/%s", a, b); }
+
+static void copy_file(const char *from, const char *to) {
+    size_t n;
+    char *d = read_file(from, &n, 0, NULL);
+    CHECK(d != NULL, "read %s", from);
+    put_n(to, d, n);
+    free(d);
+}
+
+static void script(const char *path, const char *body) {
+    char *t = xasprintf("#!/bin/sh\n%s\n", body);
+    put(path, t);
+    free(t);
+    chmod(path, 0755);
+}
+
+static void add_module(struct world *w, const char *id, const char *lib) {
+    char *d = xasprintf("%s/%s/zygisk", w->modules, id);
+    mkdirs(d);
+    char *so = join(d, "x86_64.so");
+    copy_file(lib, so);
+    free(so), free(d);
+}
+
+static const char LIST[] = "com.example.alpha 10001 0 /data/user/0/a default 3003\n"
+                           "com.deny.app 10088 0 /data/user/0/d default 3003\n";
+
+static struct world world(void) {
+    struct world w;
+    memset(&w, 0, sizeof(w));
+    w.root = xstrdup("/tmp/kze.XXXXXX"); // short: the socket path must fit sun_path
+    CHECK(mkdtemp(w.root) != NULL);
+    chmod(w.root, 0755);
+    w.work = join(w.root, "w");
+    w.modules = join(w.root, "data/adb/modules");
+    w.cfgdir = join(w.root, "data/system_de/nyazygisk");
+    w.cfg = join(w.cfgdir, "config.prop");
+    w.tombs = join(w.root, "data/tombstones");
+    w.list = join(w.root, "data/system/packages.list");
+    w.log = join(w.root, "log.txt");
+    mkdirs(w.work), mkdirs(w.modules), mkdirs(w.cfgdir), mkdirs(w.tombs);
+    char *sys = join(w.root, "data/system"), *bin = join(w.root, "bin");
+    mkdirs(sys), mkdirs(bin);
+    put(w.list, LIST);
+    put(w.cfg, "exclude_apps=com.example.alpha\n");
+    char *magisk = join(bin, "magisk"), *pm = join(bin, "pm");
+    script(magisk, "case \"$1\" in -V) echo 26402;; -v) echo '26.4:MAGISK:R';;\n"
+                   "--sqlite) case \"$2\" in *policies*uid=10077*) echo 1;; *requester*) echo value=com.kz.nomanager;;\n"
+                   "*denylist*com.deny.app*) echo 1;; esac;; esac");
+    script(pm, "[ \"$4\" = 10088 ] && echo package:com.deny.app");
+    free(magisk), free(pm), free(sys), free(bin);
+    w.lib = xstrdup(getenv("ZD_TESTMOD"));
+    w.znlib = xstrdup(getenv("ZD_TESTZN"));
+    add_module(&w, "modA", w.lib);
+    add_module(&w, "modB", getenv("ZD_TESTMODB")); // its own build id
+    char *dis = xasprintf("%s/modB/disable", w.modules);
+    put(dis, "");
+    free(dis);
+    char *zl = xasprintf("%s/znmod/lib", w.modules);
+    mkdirs(zl);
+    char *zso = join(zl, "libzn.so"), *zt = xasprintf("%s/znmod/zn_modules.txt", w.modules);
+    copy_file(w.znlib, zso);
+    put(zt, "name=zygote64 companion lib/libzn.so\n");
+    free(zl), free(zso), free(zt);
+    // The controller (monitor) end: a datagram socket at <work>/init_monitor.
+    w.monitor = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    snprintf(a.sun_path, sizeof(a.sun_path), "%s/init_monitor", w.work);
+    CHECK(bind(w.monitor, (struct sockaddr *) &a, sizeof(a)) == 0);
+    zkd_init(w.work);
+    return w;
+}
+
+static pid_t run_daemon(struct world *w, const char *arg1, const char *arg2) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        setpgid(0, 0);
+        int null = open("/dev/null", O_RDWR | O_CLOEXEC);
+        dup2(null, 0), dup2(null, 1), dup2(null, 2);
+        setenv("ZD_ROOT", w->root, 1);
+        setenv("ZD_LOG", w->log, 1);
+        char *path = xasprintf("%s/bin:%s", w->root, getenv("PATH") ? getenv("PATH") : "/usr/bin:/bin");
+        setenv("PATH", path, 1);
+        execl(getenv("ZD_DAEMON"), "zygiskd64", arg1, arg2, (char *) NULL);
+        _exit(127);
+    }
+    return pid;
+}
+
+static bool sock_ready(void *p) {
+    struct world *w = p;
+    char *s = join(w->work, "cp64.sock");
+    bool ok = path_exists(s);
+    free(s);
+    if (!ok) return false;
+    int fd = zkd_connect(1);
+    if (fd < 0) return false;
+    close(fd);
+    return true;
+}
+
+static void start(struct world *w) {
+    w->daemon = run_daemon(w, "--workdir", w->work);
+    setpgid(w->daemon, w->daemon);
+    test_daemon_pgid = w->daemon;
+    CHECK(wait_for(5000, sock_ready, w), "daemon did not come up");
+}
+
+static void stop(struct world *w) {
+    if (w->daemon > 0) {
+        kill(-w->daemon, SIGKILL);
+        kill(w->daemon, SIGKILL);
+        waitpid(w->daemon, NULL, 0);
+        test_daemon_pgid = 0;
+    }
+    if (getenv("KZ_KEEP") == NULL) rm_rf(w->root);
+    close(w->monitor);
+    free(w->root), free(w->work), free(w->modules), free(w->cfgdir), free(w->cfg), free(w->tombs);
+    free(w->list), free(w->log), free(w->lib), free(w->znlib);
+}
+
+static char *logtext(struct world *w) {
+    char *t = get(w->log);
+    return t ? t : xstrdup("");
+}
+
+static bool has_log(struct world *w, const char *needle) {
+    char *t = logtext(w);
+    bool r = strstr(t, needle) != NULL;
+    free(t);
+    return r;
+}
+
+struct fcheck {
+    const char *path, *needle;
+};
+static bool file_has(void *p) {
+    struct fcheck *c = p;
+    char *t = get(c->path);
+    bool r = t && strstr(t, c->needle);
+    free(t);
+    return r;
+}
+
+static void wait_file_has(const char *path, const char *needle, int ms) {
+    struct fcheck c = {path, needle};
+    CHECK(wait_for(ms, file_has, &c), "%s never contained %s:\n%s", path, needle, get(path) ? get(path) : "(missing)");
+}
+
+static ssize_t recv_dgram(int fd, char *buf, size_t n, int ms) {
+    struct pollfd p = {fd, POLLIN, 0};
+    if (poll(&p, 1, ms) <= 0) return -1;
+    return recv(fd, buf, n, 0);
+}
+
+static int raw_connect(struct world *w) {
+    (void) w;
+    int fd = zkd_connect(1);
+    CHECK(fd >= 0);
+    return fd;
+}
+
+// ------------------------------------------------------------------------------ cases
+
+static void startup_reports_and_status_files(void) {
+    struct world w = world();
+    start(&w);
+    char buf[8192];
+    ssize_t n = recv_dgram(w.monitor, buf, sizeof(buf), 3000);
+    CHECK(n > 8, "no startup datagram");
+    int32_t code;
+    uint32_t len;
+    memcpy(&code, buf, 4), memcpy(&len, buf + 4, 4);
+    CHECK(code == 5, "code %d", code);
+    CHECK((size_t) n == 8 + len && buf[n - 1] == '\0', "length prefix %u vs %zd", len, n);
+    const char *info = buf + 8;
+    const char *want = "root_implementation=Magisk\nmodules_count=2\nmodules_list=["
+                       "{\"companion\":false,\"name\":\"modA\",\"target\":\"zygote\",\"type\":\"zygisk\"},"
+                       "{\"companion\":true,\"name\":\"znmod\",\"target\":\"name=zygote64\",\"type\":\"next\"}]\n"
+                       "device_kernel=";
+    CHECK(strncmp(info, want, strlen(want)) == 0, "%s", info);
+    CHECK(strstr(info, "\ndevice_sdk=35\ndevice_abi=x86_64 (x86_64)") != NULL, "%s", info);
+    char *kh = join(w.cfgdir, "kernel_hiding.status"), *cg = join(w.cfgdir, "crash_protection.status");
+    char *ms = join(w.cfgdir, "modules.status"), *ws = join(w.cfgdir, "watcher.status");
+    char *t = get(kh);
+    CHECK(t && strcmp(t, "schema=1\nmode=auto\nsusfs=not_probed\nsusfs_version=\nunmount_owner=krizygisk\n") == 0, "%s", t);
+    free(t);
+    t = get(cg);
+    CHECK(t && strncmp(t, "schema=1\nenabled=1\nboot_id=", 27) == 0, "%s", t);
+    free(t);
+    t = get(ms);
+    CHECK(t && strcmp(t, "schema=1\nreporter=\n") == 0, "%s", t);
+    free(t);
+    wait_file_has(ws, "watcher_mode=inotify\n", 3000);
+    t = get(ws);
+    const char *keys[] = {"schema=1\n", "watcher_watch_state=active\n", "app_list_watch=active\n", "reload_total=1\n",
+                          "last_result=initial\n", "last_error=none\n", "generation=1\n"};
+    for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++) CHECK(strstr(t, keys[i]), "%s missing:\n%s", keys[i], t);
+    free(t);
+    char *lock = join(w.work, "daemon64.lock");
+    CHECK(path_exists(lock));
+    CHECK(has_log(&w, "I zygiskd64: Welcome to KriZygisk ("));
+    CHECK(has_log(&w, "I zygiskd64: Current root implementation: Magisk"));
+    CHECK(has_log(&w, "I zygiskd64: Loading module `modA`..."));
+    CHECK(has_log(&w, "//cp64.sock"), "socket path as before (work dir + \"/\" + \"/cp64.sock\")");
+    struct stat st;
+    char *sock = join(w.work, "cp64.sock");
+    CHECK(stat(sock, &st) == 0 && (st.st_mode & 0777) == 0777, "socket mode %o", st.st_mode & 0777);
+    free(kh), free(cg), free(ms), free(ws), free(lock), free(sock);
+    stop(&w);
+}
+
+static void read_modules_memfd_sealed(void) {
+    struct world w = world();
+    start(&w);
+    struct zkd_module *m;
+    size_t n = zkd_read_modules(&m);
+    CHECK(n == 1 && strcmp(m[0].name, "modA") == 0, "n=%zu", n);
+    char p[64], l[128];
+    snprintf(p, sizeof(p), "/proc/self/fd/%d", m[0].memfd);
+    ssize_t r = readlink(p, l, sizeof(l) - 1);
+    CHECK(r > 0);
+    l[r] = '\0';
+    CHECK(strcmp(l, "/memfd:runtime-ext (deleted)") == 0, "%s", l);
+    int seals = fcntl(m[0].memfd, F_GET_SEALS);
+    CHECK(seals == (F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE), "seals %#x", seals);
+    size_t ln;
+    char *lib = read_file(w.lib, &ln, 0, NULL);
+    struct stat st;
+    CHECK(fstat(m[0].memfd, &st) == 0 && (size_t) st.st_size == ln);
+    char *mem = malloc(ln);
+    CHECK(pread(m[0].memfd, mem, ln, 0) == (ssize_t) ln && memcmp(mem, lib, ln) == 0, "memfd differs from the library");
+    free(mem), free(lib);
+    zkd_free_modules(m, n, true);
+    stop(&w);
+}
+
+static uint32_t shm_flags(int fd, uint32_t uid, bool *found) {
+    void *p = mmap(NULL, 4 + 8192 * 8, PROT_READ, MAP_SHARED, fd, 0);
+    CHECK(p != MAP_FAILED);
+    const uint32_t *u = p;
+    *found = false;
+    uint32_t f = 0;
+    for (size_t i = 0; i < 8192; i++)
+        if (u[1 + 2 * i] == uid) {
+            *found = true;
+            f = u[2 + 2 * i];
+        }
+    munmap(p, 4 + 8192 * 8);
+    return f;
+}
+
+static void process_flags_and_shared_cache(void) {
+    struct world w = world();
+    start(&w);
+    char *ws = join(w.cfgdir, "watcher.status");
+    wait_file_has(ws, "last_result=initial", 3000); // the watcher runs: caching allowed
+    uint32_t base = F_WANT_REPORT | F_ROOT_IS_MAGISK;
+    uint32_t f = zkd_get_process_flags(10077);
+    CHECK(f == (base | F_GRANTED_ROOT), "granted: %#x", f);
+    f = zkd_get_process_flags(10088);
+    CHECK(f == (base | F_ON_DENYLIST), "denylist: %#x", f);
+    f = zkd_get_process_flags(10001);
+    CHECK(f == (base | F_EXCLUDED | F_ON_DENYLIST), "excluded: %#x", f);
+    f = zkd_get_process_flags(1000);
+    CHECK(f == base, "system: %#x", f);
+    int shm = zkd_get_shared_memory_fd();
+    CHECK(shm >= 0);
+    char p[64], l[128];
+    snprintf(p, sizeof(p), "/proc/self/fd/%d", shm);
+    ssize_t r = readlink(p, l, sizeof(l) - 1);
+    l[r > 0 ? r : 0] = '\0';
+    CHECK(strcmp(l, "/memfd:gfxstats-cache (deleted)") == 0, "%s", l);
+    CHECK((fcntl(shm, F_GETFL) & O_ACCMODE) == O_RDONLY, "the cache handle must be read-only");
+    CHECK(mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, shm, 0) == MAP_FAILED);
+    bool found;
+    CHECK(shm_flags(shm, 10001, &found) == (base | F_EXCLUDED | F_ON_DENYLIST) && found, "cached");
+    // A config change: published, the cache cleared, the next answer recomputed.
+    char *tmp = join(w.cfgdir, "config.prop.tmp");
+    put(tmp, "exclude_apps=com.example.alpha\nexclude_unmount=0\ndenylist_mode=1\n");
+    CHECK(rename(tmp, w.cfg) == 0);
+    wait_file_has(ws, "generation=2", 3000);
+    shm_flags(shm, 10001, &found);
+    CHECK(!found, "the cache was not cleared");
+    f = zkd_get_process_flags(10001);
+    CHECK(f == (base | F_EXCLUDED), "exclude_unmount=0: %#x", f);
+    f = zkd_get_process_flags(10088);
+    CHECK(f == (base | F_ON_DENYLIST | F_EXCLUDED), "denylist_mode=1: %#x", f);
+    CHECK(has_log(&w, "I zygiskd64: denylist_mode is now 1"));
+    close(shm);
+    free(tmp), free(ws);
+    stop(&w);
+}
+
+static void report_module_loads_writes_status(void) {
+    struct world w = world();
+    start(&w);
+    const char *names[] = {"modA", "ghost", "modA"};
+    const uint8_t codes[] = {2, 1, 9};
+    CHECK(zkd_report_module_loads("app", names, codes, 3));
+    char *ms = join(w.cfgdir, "modules.status");
+    char *t = get(ms);
+    CHECK(t && strcmp(t, "schema=1\nreporter=app\nmodule=modA|dlopen_failed\n") == 0, "%s", t);
+    free(t);
+    CHECK(has_log(&w, "W zygiskd64: Module `modA` did not load in app: dlopen_failed"));
+    uint32_t f = zkd_get_process_flags(10050);
+    CHECK(!(f & F_WANT_REPORT), "still asking for a report: %#x", f);
+    free(ms);
+    stop(&w);
+}
+
+static void untrusted_peer_is_refused(void) {
+    struct world w = world();
+    start(&w);
+    chmod(w.work, 0755);
+    pid_t c = fork();
+    if (c == 0) {
+        CHECK(setgid(10123) == 0 && setuid(10123) == 0);
+        struct zkd_module *m;
+        CHECK(zkd_read_modules(&m) == 0);
+        int fd = raw_connect(&w);
+        zkd_write_u8(fd, ZKD_GET_PROCESS_FLAGS);
+        zkd_write_u32(fd, 10077);
+        CHECK(zkd_read_u32(fd) == 0, "flags for an app peer");
+        close(fd);
+        CHECK(zkd_get_shared_memory_fd() < 0);
+        CHECK(!zkd_refresh_modules());
+        const char *names[] = {"modA"};
+        const uint8_t codes[] = {1};
+        CHECK(!zkd_report_module_loads("app", names, codes, 1));
+        struct zkd_zn_plan_entry *plan;
+        CHECK(zkd_get_zn_plan("zygote64", 8, "/system/bin/app_process64", 25, 1, &plan) == 0);
+        CHECK(zkd_update_mount_namespace(ZKD_NS_ROOT) < 0);
+        _exit(0);
+    }
+    int st;
+    waitpid(c, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "child failed");
+    CHECK(has_log(&w, "W zygiskd64: ReadModules: rejecting request from untrusted peer Some(10123)"));
+    CHECK(has_log(&w, "W zygiskd64: GetProcessFlags: rejecting request from non-root peer for uid 10077"));
+    stop(&w);
+}
+
+static void zn_plan_and_report(void) {
+    struct world w = world();
+    start(&w);
+    struct zkd_zn_plan_entry *plan;
+    size_t n = zkd_get_zn_plan("zygote64", 8, "/system/bin/app_process64", 25, 1, &plan);
+    CHECK(n == 1, "plan %zu", n);
+    char *want = xasprintf("%s/znmod/lib/libzn.so", w.modules);
+    char *canon = realpath(want, NULL);
+    CHECK(strcmp(plan[0].lib_path, canon) == 0, "%s", plan[0].lib_path);
+    CHECK(plan[0].companion);
+    char p[64], l[128];
+    snprintf(p, sizeof(p), "/proc/self/fd/%d", plan[0].lib_fd);
+    ssize_t r = readlink(p, l, sizeof(l) - 1);
+    l[r > 0 ? r : 0] = '\0';
+    CHECK(strcmp(l, "/memfd:native-ext (deleted)") == 0, "%s", l);
+    zkd_free_zn_plan(plan, n, true);
+    CHECK(zkd_get_zn_plan("surfaceflinger", 14, "/system/bin/surfaceflinger", 26, 1, &plan) == 0);
+    zkd_report_zn_module(canon, strlen(canon), true);
+    char *state = join(w.work, "zn_modules_state");
+    char *line = xasprintf("injected %s\n", canon);
+    char *t = get(state);
+    CHECK(t && strcmp(t, line) == 0, "%s", t);
+    free(t);
+    zkd_report_zn_module(canon, strlen(canon), false);
+    t = get(state);
+    CHECK(t && strncmp(t, "failed ", 7) == 0, "%s", t);
+    free(t);
+    zkd_report_zn_module("/etc/passwd", 11, true); // outside the modules dir: ignored, acked
+    CHECK(has_log(&w, "ignoring report for `/etc/passwd` outside the modules directory"));
+    free(want), free(canon), free(state), free(line);
+    stop(&w);
+}
+
+// Children of the daemon whose argv[0] starts with `prefix` (other cases run in parallel).
+static int count_procs(pid_t parent, const char *prefix) {
+    DIR *d = opendir("/proc");
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        char p[64];
+        snprintf(p, sizeof(p), "/proc/%s/stat", e->d_name);
+        char *st = read_file(p, NULL, 0, NULL);
+        const char *rp = st ? strrchr(st, ')') : NULL;
+        int ppid = -1;
+        if (rp) sscanf(rp + 2, "%*c %d", &ppid);
+        free(st);
+        if (ppid != parent) continue;
+        snprintf(p, sizeof(p), "/proc/%s/cmdline", e->d_name);
+        char *c = read_file(p, NULL, 0, NULL);
+        if (c && strncmp(c, prefix, strlen(prefix)) == 0) n++;
+        free(c);
+    }
+    closedir(d);
+    return n;
+}
+
+static char *exchange(int fd, const char *msg) {
+    if (msg) CHECK(write(fd, msg, strlen(msg)) == (ssize_t) strlen(msg));
+    char buf[128];
+    size_t n = 0;
+    ssize_t r;
+    while ((r = read(fd, buf + n, sizeof(buf) - 1 - n)) > 0) n += (size_t) r;
+    buf[n] = '\0';
+    return xstrdup(buf);
+}
+
+static void companion_roundtrip(void) {
+    struct world w = world();
+    start(&w);
+    int fd = zkd_connect_companion(0);
+    CHECK(fd >= 0, "no companion socket");
+    char *a = exchange(fd, "ping");
+    close(fd);
+    CHECK(strncmp(a, "pong:modA:", 10) == 0, "%s", a);
+    fd = zkd_connect_companion(0);
+    CHECK(fd >= 0);
+    char *b = exchange(fd, "ping");
+    close(fd);
+    CHECK(strcmp(a, b) == 0, "a second companion was started: %s vs %s", a, b);
+    CHECK(count_procs(w.daemon, "zygiskd64-modA") == 1, "companion arg0");
+    CHECK(has_log(&w, "I zygiskd64-modA: Companion process started with fd="));
+    CHECK(zkd_connect_companion(7) < 0, "index out of range");
+    CHECK(has_log(&w, "W zygiskd64: Module index 7 is out of range (1)"));
+    free(a), free(b);
+    stop(&w);
+}
+
+static void zn_companion_and_broker(void) {
+    struct world w = world();
+    start(&w);
+    char *lib = xasprintf("%s/znmod/lib/libzn.so", w.modules);
+    int fd = zkd_connect_zn_companion(lib, strlen(lib));
+    CHECK(fd >= 0, "no ZN companion socket");
+    char *a = exchange(fd, NULL);
+    close(fd);
+    CHECK(strcmp(a, "zn:zn") == 0, "%s", a);
+    CHECK(count_procs(w.daemon, "zygiskd-zn-companion") == 1);
+    int sv[2];
+    CHECK(socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, sv) == 0);
+    CHECK(zkd_register_zn_companion_broker(lib, strlen(lib), sv[0]));
+    close(sv[0]);
+    fd = zkd_connect_zn_companion_via_broker(sv[1]);
+    CHECK(fd >= 0, "broker did not hand over");
+    char *b = exchange(fd, NULL);
+    close(fd);
+    CHECK(strcmp(b, "zn:zn") == 0, "%s", b);
+    CHECK(count_procs(w.daemon, "zygiskd-zn-companion") == 1, "the companion is reused");
+    // Not declared with `companion`, or not a module library at all: refused.
+    CHECK(zkd_connect_zn_companion(w.lib, strlen(w.lib)) < 0);
+    int sv2[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv2) == 0);
+    CHECK(!zkd_register_zn_companion_broker(lib, strlen(lib), sv2[0]), "a stream broker was accepted");
+    CHECK(has_log(&w, "I zygiskd64: Registered ZN companion broker for `"));
+    free(a), free(b), free(lib);
+    stop(&w);
+}
+
+static void refresh_and_zygote_restart(void) {
+    struct world w = world();
+    start(&w);
+    const char *names[] = {"modA"};
+    const uint8_t codes[] = {1};
+    CHECK(zkd_report_module_loads("app", names, codes, 1));
+    add_module(&w, "modC", w.lib);
+    CHECK(zkd_refresh_modules());
+    struct zkd_module *m;
+    size_t n = zkd_read_modules(&m);
+    CHECK(n == 2, "%zu", n);
+    bool c = false;
+    for (size_t i = 0; i < n; i++) c |= strcmp(m[i].name, "modC") == 0;
+    CHECK(c);
+    zkd_free_modules(m, n, true);
+    CHECK(zkd_get_process_flags(10060) & F_WANT_REPORT, "a refresh asks for a report again");
+    CHECK(has_log(&w, "I zygiskd64: Module snapshot refreshed: 2 module(s) ["));
+    char buf[8192];
+    ssize_t r;
+    bool second = false;
+    while ((r = recv_dgram(w.monitor, buf, sizeof(buf), 500)) > 0)
+        if (strstr(buf + 8, "modules_count=3")) second = true;
+    CHECK(second, "the refreshed list was not reported");
+    zkd_zygote_restart();
+    char *state = join(w.work, "zn_modules_state");
+    wait_file_has(state, "\n", 3000);
+    char *t = get(state);
+    CHECK(strcmp(t, "\n") == 0, "%s", t);
+    free(t), free(state);
+    CHECK(has_log(&w, "I zygiskd64: Zygote restarted, dropping companions, resetting mount namespaces, and rescanning modules."));
+    stop(&w);
+}
+
+static void crash_guard_suspends_module(void) {
+    struct world w = world();
+    start(&w);
+    size_t n;
+    char *data = read_file(w.lib, &n, 0, NULL);
+    char bid[129];
+    CHECK(zd_cg_elf_build_id((const uint8_t *) data, n, bid));
+    free(data);
+    char *t = xasprintf("pid: 1234, tid: 1240, name: main  >>> zygote64 <<<\nuid: 0\nsignal 11 (SIGSEGV), code 1\n"
+                        "backtrace:\n      #00 pc 0000000000001000  /memfd:runtime-ext (deleted) (BuildId: %s)\n", bid);
+    char *tomb = join(w.tombs, "tombstone_03"), *tmp = join(w.tombs, ".tmp3");
+    put(tmp, t);
+    CHECK(rename(tmp, tomb) == 0);
+    char *ms = join(w.cfgdir, "modules.status"), *cg = join(w.cfgdir, "crash_protection.status");
+    wait_file_has(ms, "module=modA|suspended\n", 4000);
+    wait_file_has(cg, "suspended=modA\n", 1000);
+    wait_file_has(cg, "event=modA|zygote64|11|tombstone_03\n", 1000);
+    struct zkd_module *m;
+    CHECK(zkd_read_modules(&m) == 0, "a suspended module is still served");
+    CHECK(has_log(&w, "W zygiskd64: Crash guard: `modA` crashed Zygote or system_server; suspended until reboot"));
+    free(t), free(tomb), free(tmp), free(ms), free(cg);
+    stop(&w);
+}
+
+static void bad_requests_fail_closed(void) {
+    struct world w = world();
+    start(&w);
+    char c;
+    int fd = raw_connect(&w);
+    zkd_write_u8(fd, 200);
+    CHECK(read(fd, &c, 1) == 0, "an invalid action got a reply");
+    close(fd);
+    fd = raw_connect(&w);
+    zkd_write_u8(fd, ZKD_GET_MODULE_DIR);
+    zkd_write_usize(fd, 99);
+    CHECK(read(fd, &c, 1) == 0, "an out-of-range module dir got a reply");
+    close(fd);
+    fd = raw_connect(&w);
+    zkd_write_u8(fd, ZKD_REQUEST_ZN_COMPANION_SOCKET);
+    zkd_write_usize(fd, 70000);
+    CHECK(read(fd, &c, 1) == 0, "an oversized string got a reply");
+    close(fd);
+    fd = raw_connect(&w);
+    zkd_write_u8(fd, ZKD_REPORT_MODULE_LOADS);
+    zkd_write_string(fd, "app", 3);
+    zkd_write_usize(fd, 5000);
+    CHECK(read(fd, &c, 1) == 0, "an implausible count got a reply");
+    close(fd);
+    fd = raw_connect(&w); // invalid UTF-8 fails the request
+    zkd_write_u8(fd, ZKD_REQUEST_ZN_COMPANION_SOCKET);
+    zkd_write_string(fd, "\xff\xfe", 2);
+    CHECK(read(fd, &c, 1) == 0, "a non-UTF-8 string got a reply");
+    close(fd);
+    fd = raw_connect(&w); // a NUL inside a path is no path
+    zkd_write_u8(fd, ZKD_REQUEST_ZN_COMPANION_SOCKET);
+    char *lib = xasprintf("%s/znmod/lib/libzn.so", w.modules);
+    struct sb s = {0};
+    sb_add(&s, lib, strlen(lib));
+    sb_add(&s, "\0x", 2);
+    zkd_write_string(fd, s.p, s.len);
+    CHECK(read(fd, &c, 1) == 1 && c == 0, "an interior NUL was accepted");
+    close(fd);
+    sb_free(&s);
+    free(lib);
+    fd = raw_connect(&w); // a stalled client is dropped after the 3 s I/O timeout
+    zkd_write_u8(fd, ZKD_GET_PROCESS_FLAGS);
+    struct timeval tv = {10, 0}; // the client's own 3 s timeout would race the daemon's
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    uint64_t t0 = mono_ns();
+    CHECK(read(fd, &c, 1) == 0);
+    CHECK(mono_ns() - t0 > 2500000000ull && mono_ns() - t0 < 6000000000ull, "timeout %llu ms",
+          (unsigned long long) ((mono_ns() - t0) / 1000000));
+    close(fd);
+    struct zkd_module *m;
+    size_t n = zkd_read_modules(&m);
+    CHECK(n == 1, "the daemon did not survive");
+    zkd_free_modules(m, n, true);
+    CHECK(has_log(&w, "W zygiskd64: Error handling connection: Invalid daemon action code: 200"));
+    stop(&w);
+}
+
+static int run_wait(struct world *w, const char *a1, const char *a2, char *out, size_t on) {
+    int p[2];
+    CHECK(pipe2(p, O_CLOEXEC) == 0);
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(p[1], 1);
+        dup2(p[1], 2);
+        setenv("ZD_ROOT", w->root, 1);
+        setenv("ZD_LOG", w->log, 1);
+        execl(getenv("ZD_DAEMON"), "zygiskd64", a1, a2, (char *) NULL);
+        _exit(127);
+    }
+    close(p[1]);
+    size_t n = 0;
+    ssize_t r;
+    while (n + 1 < on && (r = read(p[0], out + n, on - 1 - n)) > 0) n += (size_t) r;
+    out[n] = '\0';
+    close(p[0]);
+    int st;
+    waitpid(pid, &st, 0);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+}
+
+static void command_line_and_single_instance(void) {
+    struct world w = world();
+    char out[512];
+    CHECK(run_wait(&w, "version", NULL, out, sizeof(out)) == 0);
+    CHECK(strncmp(out, "KriZygisk daemon ", 17) == 0 && out[strlen(out) - 1] == '\n', "%s", out);
+    CHECK(run_wait(&w, "bogus", NULL, out, sizeof(out)) == 1);
+    CHECK(strcmp(out, "error: unknown argument 'bogus'\n") == 0, "%s", out);
+    CHECK(run_wait(&w, "--workdir", NULL, out, sizeof(out)) == 1);
+    CHECK(run_wait(&w, "companion", "x", out, sizeof(out)) == 0);
+    CHECK(has_log(&w, "E zygiskd64: Companion: Invalid file descriptor provided."));
+    start(&w);
+    CHECK(run_wait(&w, "--workdir", w.work, out, sizeof(out)) == 0);
+    CHECK(has_log(&w, "E zygiskd64: Zygiskd daemon failed: Another zygiskd instance already holds"));
+    struct zkd_module *m;
+    size_t n = zkd_read_modules(&m);
+    CHECK(n == 1, "the first daemon was disturbed");
+    zkd_free_modules(m, n, true);
+    stop(&w);
+}
+
+static void module_dir_and_namespaces(void) {
+    struct world w = world();
+    start(&w);
+    int d = zkd_get_module_dir(0);
+    CHECK(d >= 0);
+    struct stat st;
+    CHECK(fstatat(d, "zygisk/x86_64.so", &st, 0) == 0, "not the module directory");
+    close(d);
+    CHECK(zkd_update_mount_namespace(ZKD_NS_CLEAN) < 0, "nothing cached yet");
+    // Caching needs CAP_SYS_ADMIN (setns/unshare); either way it must answer, not hang.
+    zkd_cache_mount_namespace(getpid());
+    int ns = zkd_update_mount_namespace(ZKD_NS_ROOT);
+    if (ns >= 0) {
+        char p[64], l[64];
+        snprintf(p, sizeof(p), "/proc/self/fd/%d", ns);
+        ssize_t r = readlink(p, l, sizeof(l) - 1);
+        l[r > 0 ? r : 0] = '\0';
+        CHECK(strncmp(l, "mnt:[", 5) == 0, "%s", l);
+        close(ns);
+        fprintf(stderr, "mount namespaces cached (CAP_SYS_ADMIN present)\n");
+    } else {
+        fprintf(stderr, "mount namespaces not cached here (no CAP_SYS_ADMIN)\n");
+    }
+    stop(&w);
+}
+
+const struct test_case tests_e2e[] = {
+        {"e2e::startup_reports_and_status_files", startup_reports_and_status_files},
+        {"e2e::read_modules_memfd_sealed", read_modules_memfd_sealed},
+        {"e2e::process_flags_and_shared_cache", process_flags_and_shared_cache},
+        {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
+        {"e2e::untrusted_peer_is_refused", untrusted_peer_is_refused},
+        {"e2e::zn_plan_and_report", zn_plan_and_report},
+        {"e2e::companion_roundtrip", companion_roundtrip},
+        {"e2e::zn_companion_and_broker", zn_companion_and_broker},
+        {"e2e::refresh_and_zygote_restart", refresh_and_zygote_restart},
+        {"e2e::crash_guard_suspends_module", crash_guard_suspends_module},
+        {"e2e::bad_requests_fail_closed", bad_requests_fail_closed},
+        {"e2e::command_line_and_single_instance", command_line_and_single_instance},
+        {"e2e::module_dir_and_namespaces", module_dir_and_namespaces},
+        {NULL, NULL},
+};

@@ -1,5 +1,6 @@
-// Host contract of the C daemon (loader/src/daemon): the 72 cases of the Rust suite
-// (zygiskd/hosttest at ac79dd9), translated one to one.
+// Host contract of the C daemon (loader/src/daemon): the 72 cases of the former Rust suite
+// (zygiskd/hosttest at ac79dd9), translated one to one, plus cases where that suite was thin
+// (wire format, end-to-end protocol against the loader's client: see e2e.c).
 //
 // Real Linux inotify on temporary directories, real child processes, real socket pairs. Each
 // case runs in its own forked process (fresh globals, exact descriptor counts), several at a
@@ -103,7 +104,7 @@ bool wait_for(int ms, bool (*f)(void *), void *ctx) {
 // ---------------------------------------------------------------------------------------------
 // Runner
 
-extern const struct test_case tests_watch[], tests_cg[], tests_kh[], tests_misc[];
+extern const struct test_case tests_watch[], tests_cg[], tests_kh[], tests_misc[], tests_e2e[];
 
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
@@ -113,7 +114,7 @@ int main(int argc, char **argv) {
         jobs = atoi(argv[2]);
         argi = 3;
     }
-    const struct test_case *groups[] = {tests_misc, tests_watch, tests_cg, tests_kh};
+    const struct test_case *groups[] = {tests_misc, tests_watch, tests_cg, tests_kh, tests_e2e};
     const struct test_case *all[256];
     size_t n = 0;
     for (size_t g = 0; g < sizeof(groups) / sizeof(*groups); g++)
