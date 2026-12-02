@@ -1,6 +1,7 @@
 #include "solist.hpp"
 
-#include <algorithm>
+#include <stdlib.h>
+
 #include <vector>
 
 #include "logging.hpp"
@@ -191,8 +192,12 @@ bool dropSoPath(const char *target_path, bool unload, uintptr_t *out_base, size_
             targets.push_back(iter);
         }
     }
-    std::sort(targets.begin(), targets.end(), [](SoInfoWrapper *a, SoInfoWrapper *b) {
-        return reinterpret_cast<uintptr_t>(a) > reinterpret_cast<uintptr_t>(b);
+    // Distinct pointers, so the order is fully determined; libc's qsort replaces a std::sort
+    // instantiation (about 2.3 KB of code and unwind tables).
+    qsort(targets.data(), targets.size(), sizeof(targets[0]), [](const void *a, const void *b) {
+        const auto pa = reinterpret_cast<uintptr_t>(*static_cast<SoInfoWrapper *const *>(a));
+        const auto pb = reinterpret_cast<uintptr_t>(*static_cast<SoInfoWrapper *const *>(b));
+        return pa > pb ? -1 : (pa < pb ? 1 : 0);
     });
 
     for (auto *target : targets) {

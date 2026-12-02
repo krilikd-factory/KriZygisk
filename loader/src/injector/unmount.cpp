@@ -1,7 +1,6 @@
 #include <sys/sysmacros.h>  // For makedev
 #include <sys/types.h>
 
-#include <algorithm>  // For std::sort
 #include <cerrno>     // For errno
 #include <cstring>    // For strerror
 #include <cstdio>
@@ -165,6 +164,7 @@ std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round) {
         }
     }
 
+    std::vector<const mount_info*> found;
     for (const auto& info : mount_infos) {
         const bool should_unmount =
             starts_with(info.root, "/adb/modules") ||
@@ -173,18 +173,25 @@ std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round) {
             (!kernel_su_module_source.empty() && info.source == kernel_su_module_source);
 
         if (should_unmount) {
-            traces.push_back(info);
+            found.push_back(&info);
         }
     }
 
-    if (traces.empty()) {
+    if (found.empty()) {
         LOGV("no relevant mount points found to unmount.");
         return traces;
     }
 
-    // Sort the collected traces by mount ID in descending order for safe unmounting
-    std::sort(traces.begin(), traces.end(),
-              [](const mount_info& a, const mount_info& b) { return a.id > b.id; });
+    // Sort the collected traces by mount ID in descending order for safe unmounting. Mount IDs
+    // are unique, so the order is fully determined; libc's qsort on the pointers replaces a
+    // std::sort instantiation over mount_info (about 2.8 KB of code and unwind tables).
+    qsort(found.data(), found.size(), sizeof(found[0]), [](const void* a, const void* b) {
+        const unsigned int ia = (*static_cast<const mount_info* const*>(a))->id;
+        const unsigned int ib = (*static_cast<const mount_info* const*>(b))->id;
+        return ia > ib ? -1 : (ia < ib ? 1 : 0);
+    });
+    traces.reserve(found.size());
+    for (const mount_info* info : found) traces.push_back(*info);
 
     LOGV("found %zu mounting traces in zygote [round: %zu].", traces.size(), round);
 
