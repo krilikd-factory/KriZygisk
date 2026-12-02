@@ -237,6 +237,17 @@ upstream authors.
    loader's own client, with real companions), plain and under ASan + UBSan. arm64 `zygiskd`
    229,976 -> 81,792 bytes.
 
+24. **ELF symbol resolvers without libc++ hash tables (size stage 3).** `ElfParser::ElfImage`
+   (`common/elf_parser.cpp`, inherited) answers its `.symtab` lookups by scanning `.symtab`
+   (defined FUNC/OBJECT with a size, first match) instead of building an `unordered_map`, and
+   `znn::ElfImage` (`common/elf_util.cpp`) de-duplicates names with `qsort` instead of an
+   `unordered_set`: same answers, no allocation per lookup image. Difference: when several
+   `.symtab` symbols share a prefix, `findSymbolNameByPrefix` returns the first in `.symtab`
+   order (before: hash order). No submodule changed. `loader/test/elf_sym_host/run.sh` compares
+   both resolvers with the b2c6b9c sources on fixtures and system libraries, 64- and 32-bit.
+   Release `libzygisk.so` and the monitor ship without `.comment`. arm64 `libzygisk.so`
+   320,272 -> 313,768 bytes.
+
 ## Credits
 
 NeoZygisk — JingMatrix and contributors. NyaZygisk — NkBe and contributors. KriZygisk adds the

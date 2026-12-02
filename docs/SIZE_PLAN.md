@@ -103,6 +103,67 @@ Zygote injection) needs the usual device check before a release.
 | One ELF parser shared by LSPlt, YukiPLT, bytehook, elf_util and the loader (today five) | libzygisk | −20…40 K | needs care per engine; the PLT host harness covers it |
 | lzma (MiniDebugInfo symbols) from the system `liblzma.so` when present, built-in fallback kept in a lazily mapped piece | libzygisk | −10…20 K | only where the system library exists; otherwise unchanged |
 
+## Stage 3 results (measured, arm64 release, installed bytes)
+| File | Before (b2c6b9c) | After | Δ |
+|---|---:|---:|---:|
+| libzygisk.so | 320,272 | 313,768 | −6,504 |
+| zygisk-ptrace64 (libzygisk_ptrace.so) | 87,272 | 86,992 | −280 |
+| zygiskd64 | 81,896 | 81,896 | 0 |
+| webroot (index.html, script.js, style.css) | 105,251 | 105,251 | 0 |
+| scripts + module.prop + sepolicy.rule | 26,565 | 26,565 | 0 |
+| **Total** | **621,256** | **614,472** | **−6,784** |
+
+Before = b2c6b9c built here; its zygiskd is 112 bytes larger than the stage 2 table (the
+accept() back-off), hence 621,256 instead of 621,144. Other ABIs, total installed:
+armeabi-v7a 468,708 → 463,796, x86_64 670,928 → 662,136, riscv64 560,320 → 555,960. Release
+ZIP 1,002,707 → 989,205 bytes. 16 KB PT_LOAD check passes for all four ABIs.
+
+Done, one commit each:
+- **No libc++ hash tables in libzygisk** (−6,232 arm64). The two in-tree symbol resolvers were
+  their only users: `ElfParser::ElfImage` (linker/libc private symbols) kept an
+  `unordered_map` of `.symtab` and now scans `.symtab` with the same filter (first match, as
+  the map kept the first); `znn::ElfImage` (ZN resolver) de-duplicated through an
+  `unordered_set<std::string>` and now sorts pointers with libc's `qsort` (same list, same
+  order). `__next_prime`, the prime tables, the string hash and the table code go. One
+  observable difference, only when several `.symtab` symbols share a prefix:
+  `findSymbolNameByPrefix` now returns the first in `.symtab` order instead of whichever the
+  hash order gave. New host test `loader/test/elf_sym_host` (see UPSTREAM.md).
+- **No `.comment` in release libzygisk.so and the monitor** (−272 and −280 arm64), as
+  zygiskd's strip already did; build ids unchanged.
+
+Not done, and why (sizes are text bytes of the b2c6b9c arm64 build with symbols):
+- **One shared ELF parser: rejected.** Inventory: YukiPLT `elf.cpp` ≈3.6 K, ByteHook
+  `bh_elf.c` ≈3.7 K, LSPlt `elf_util.cc` ≈2.4 K, `common/elf_util.cpp` (ZN resolver, maps
+  helpers) ≈3.7 K, `common/elf_parser.cpp` ≈2.0 K; the loader (`linker/`) maps and relocates
+  modules and is not a lookup parser. The engines' parsers together are ≈10 K, so −20…40 K
+  was never available; a shared parser plus an adapter per engine would leave a few K at
+  best (not measured), for patches to three submodules. And it costs coverage: LSPlt is the
+  fallback when YukiPLT or ByteHook fails, so a parser shared with the first engine would make
+  a parser-caused failure fail the fallback too. The two in-tree resolvers stay separate as
+  well: they differ in what they find (`ElfParser`: hash tables, then sized FUNC/OBJECT in
+  `.symtab`; ZN: every symbol, `.gnu_debugdata` included) and routing libc/linker lookups
+  through the ZN resolver would decompress libc's MiniDebugInfo in Zygote. Only their
+  libc++ hash tables went (above).
+- **lzma from the system `liblzma.so`: skipped, zero gain.** The built-in decoder is ≈6.5 K
+  (`xz_dec_lzma2.c` 4.3 K, `xz_dec_stream.c` 2.2 K). The fallback has to stay for devices or
+  namespaces without a usable `liblzma.so` (it is not an NDK library), so it stays in the
+  file; a separate lazily mapped piece would be one more ELF file (headers, dynamic section,
+  its own segments) and install more bytes, not fewer.
+- **One binary for monitor + daemon: rejected after a prototype.** argv[0]-dispatched
+  multi-call binary linked from the same LTO objects (arm64): 168,512 bytes against 169,168
+  for the two files, i.e. −0.7 K (−0.8 K with the release strip of `.comment`). Dynamic-linking metadata shrinks by 5.1 K (dynsym, dynstr,
+  PLT, GOT, relocations), but `.eh_frame` grows by 5.9 K (in one LTO module with the monitor's
+  unwind tables, the daemon's `-g` CFI is emitted to `.eh_frame`) and text by 2.2 K (the
+  monitor's link turns the machine outliner off; with it on, the file is 172,000, larger). For
+  that the daemon's `/proc/<pid>/exe` would become the monitor's file, which `stage.cpp`
+  matches (`zygisk-ptrace` in the exe path) to find old monitors, plus new paths in
+  customize.sh and the scripts.
+- Left as is: libc++abi/libunwind (≈25 K) are there for YukiPLT's exceptions (it rolls back
+  on `bad_alloc`); its `std::sort` instantiations (≈4 K) are vendored code. zygiskd could lose
+  ≈2 K on arm64 only (compiler-rt's CPU-feature constructor and outline-atomics helpers) with
+  `-mno-outline-atomics` and no `__thread` error buffer (emutls uses those helpers): a
+  refactor of the error path for 2 K, not done.
+
 ## Not to do (cost a feature or safety)
 `--icf=all` (hook code compares function pointers), dropping build-ids (crash protection uses
 them), removing a hook engine, `--pack-dyn-relocs=relr` while API 25 is supported, shell-script
@@ -110,3 +171,5 @@ minification without a quote-aware parser.
 
 **Verdict:** ~600 K is realistic with stage 1 + part of stage 2; ~500 K needs all three stages,
 i.e. the daemon in C and a shared ELF parser — months of careful slices, each tested on device.
+After stage 3 (614 K): the shared parser and the merged binary measured far below their
+estimates (see Stage 3 results), so ~500 K is not reachable this way without cutting a feature.
