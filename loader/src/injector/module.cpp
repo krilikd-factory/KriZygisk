@@ -525,6 +525,10 @@ void ZygiskContext::run_modules_pre() {
 
 void ZygiskContext::run_modules_post() {
     flags |= POST_SPECIALIZE;
+#ifndef ZYGISK_DEBUG
+    // From here the app process runs under the app's uid: nothing more goes to logcat.
+    if (flags & APP_SPECIALIZE) kz_log_quiet = 1;
+#endif
 
     size_t modules_unloaded = 0;
     for (const auto &m : modules) {

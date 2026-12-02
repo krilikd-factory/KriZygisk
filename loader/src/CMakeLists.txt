@@ -26,6 +26,8 @@ add_library(zygisk SHARED ${INJECTOR_SRC_LIST})
 target_compile_options(zygisk PRIVATE -Wno-invalid-offsetof -Wno-unused-private-field)
 target_include_directories(zygisk PRIVATE include external/lzma linker)
 target_link_libraries(zygisk log common modlinker lsplt_static lzma)
+# hygiene.cpp: freed heap of libzygisk is wiped before it goes back to the allocator.
+target_link_options(zygisk PRIVATE "-Wl,--wrap=free" "-Wl,--wrap=realloc")
 if(NOT ANDROID_ABI STREQUAL "riscv64")
     target_include_directories(zygisk PRIVATE external/dobby/include external/bhook/bytehook/src/main/cpp/include)
     target_link_libraries(zygisk dobby bytehook_static yukiplt_static)

@@ -292,3 +292,23 @@ parents and pre-exec candidates instead of only init. KriZygisk takes both, with
 - `monitor_status=detached` (`monitor_stop_reason=detached after boot`, `monitor_mode` file
   `ptrace_init_detached`) reads as a running monitor in the card, the WebUI, the Action screen
   and AutoSystemBoost. `zygisk-ptrace ctl detach` asks for the same checks by hand.
+
+## Logcat and heap hygiene (2026-12; heap part from ReZygisk bfa54ef)
+
+A detector (Duck Detector, "Logcat leaks") read `V/zygisk-core64: modules unloaded: 4/4` from
+its own process. After specialization an app process writes to logcat under the app's uid, and
+an app may read its own entries back.
+
+- **Release builds write nothing to logcat once an app process is specialized.** `logging.hpp`
+  wraps LOGI/LOGW/LOGE/LOGF (and PLOGE) in a check of the weak `kz_log_quiet`, which
+  `hygiene.cpp` defines and `run_modules_post()` sets for APP_SPECIALIZE. LOGV/LOGD were already
+  compiled out of release. Zygote, system_server, the monitor and the daemon log as before; debug
+  builds (`ZYGISK_DEBUG`) keep every line, so a debug build will still show this hit.
+- **Freed heap is wiped** (ReZygisk `bfa54ef`, "zero all heap allocation on realloc and free"):
+  libzygisk links with `-Wl,--wrap=free -Wl,--wrap=realloc`; `hygiene.cpp` clears
+  `malloc_usable_size()` bytes before the real `free()`, and `realloc()` either keeps the block
+  or moves it and wipes the old one. Only libzygisk's own calls (and its static libraries) are
+  wrapped. Module paths, names and config strings no longer stay readable in freed heap.
+- Not taken: ReZygisk `4aff785` (get_loaded_libraries EACCES) and `2c1d0df` (high-address VMAs
+  in the CSOLoader library collect) are about ReZygisk's own loader. NyaZygisk after `166423e`:
+  WebUI redesign (`7adc3d7`) and docs (`9150d9c`) only. BreZygisk: no public source.
