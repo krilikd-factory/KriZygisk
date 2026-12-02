@@ -14,7 +14,6 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
-#include <map>
 #include <mutex>
 #include <string>
 #include <tuple>
@@ -32,6 +31,7 @@
 #include <lsplt.hpp>
 
 #include "quiesce.hpp"
+#include "zn_chain.hpp"
 // LSPlt's ELF reader: the slot set LSPlt itself would patch for a symbol.
 #include "../external/lsplt/lsplt/src/main/jni/elf_util.hpp"
 
@@ -361,19 +361,6 @@ struct InlineNode {
     StubSlot next_slot;
 };
 
-// Chains keep the most recent hook at the front. Nodes are a few pointers, so a push_back
-// and one memmove do what vector::insert(begin(), node) does, without an out-of-line
-// insert instantiation per node type. Same order, same element values.
-template <typename T>
-void pushFront(std::vector<T>& v, const T& node) {
-    static_assert(std::is_trivially_copyable_v<T>);
-    v.push_back(node);
-    if (v.size() > 1) {
-        memmove(static_cast<void*>(v.data() + 1), v.data(), (v.size() - 1) * sizeof(T));
-        v[0] = node;
-    }
-}
-
 struct InlineChain {
     void* raw_target = nullptr;
     void* real_orig = nullptr;
@@ -384,7 +371,7 @@ struct InlineChain {
 };
 
 std::mutex g_inline_mutex;
-std::map<uintptr_t, InlineChain> g_inline_chains;
+ChainMap<uintptr_t, InlineChain> g_inline_chains;
 
 uintptr_t normalizeTargetKey(void* target) {
     uintptr_t key = reinterpret_cast<uintptr_t>(target);
@@ -662,7 +649,7 @@ struct PltChain {
 };
 
 std::mutex g_plt_mutex;
-std::map<PltKey, PltChain> g_plt_chains;
+ChainMap<PltKey, PltChain> g_plt_chains;
 
 // Load addresses where an LSPlt-installed chain went stale (its image was unloaded or
 // reloaded without an unhook). LSPlt keeps that load's backup state keyed by address
@@ -973,7 +960,7 @@ void dropStaleChain(const PltKey& key, PltChain& chain) {
 // Chains whose load is no longer mapped (dlclose without unhook) keep the process
 // resident through hasActiveHooks(); drop them without touching memory.
 void reapUnmappedChains(const std::vector<znn::MapEntry>& maps) {
-    for (auto it = g_plt_chains.begin(); it != g_plt_chains.end();) {
+    for (auto* it = g_plt_chains.first(); it != nullptr;) {
         const PltKey& k = it->first;
         bool mapped = false;
         for (const auto& m : maps) {
@@ -983,7 +970,7 @@ void reapUnmappedChains(const std::vector<znn::MapEntry>& maps) {
             }
         }
         if (mapped) {
-            ++it;
+            it = it->next;
             continue;
         }
         LOGW("ZN pltHook %s: image of an active chain was unloaded without unhook; dropping it",
@@ -996,8 +983,8 @@ void reapUnmappedChains(const std::vector<znn::MapEntry>& maps) {
 void trimYukiIfIdle(bool was_yuki) {
 #ifndef __riscv
     if (!was_yuki) return;
-    for (const auto& [_, remaining] : g_plt_chains) {
-        if (remaining.backend == PltEngine::kYukiPlt) return;
+    for (const auto* e = g_plt_chains.first(); e != nullptr; e = e->next) {
+        if (e->second.backend == PltEngine::kYukiPlt) return;
     }
     yukiplt_c_trim_idle_storage();
 #else
@@ -1104,8 +1091,8 @@ bool inlineHook(void* target, void* addr, void** original) {
     const uintptr_t key = normalizeTargetKey(target);
     std::lock_guard<std::mutex> lk(g_inline_mutex);
 
-    auto it = g_inline_chains.find(key);
-    if (it != g_inline_chains.end()) {
+    auto* it = g_inline_chains.find(key);
+    if (it != nullptr) {
         InlineChain& chain = it->second;
         if (addr == chain.head_slot.code || addr == chain.raw_target) {
             LOGW("ZN inlineHook %p: rejecting recursive handler %p", target, addr);
@@ -1176,8 +1163,8 @@ bool inlineUnhook(void* target, void* caller_addr) {
     const uintptr_t key = normalizeTargetKey(target);
     std::lock_guard<std::mutex> lk(g_inline_mutex);
 
-    auto it = g_inline_chains.find(key);
-    if (it == g_inline_chains.end()) {
+    auto* it = g_inline_chains.find(key);
+    if (it == nullptr) {
         return dobby_destroy_quiesced(target) == RT_SUCCESS;
     }
 
@@ -1242,14 +1229,14 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
     std::lock_guard<std::mutex> lk(g_plt_mutex);
     reapUnmappedChains(maps);
 
-    auto it = g_plt_chains.find(key);
-    if (it != g_plt_chains.end() && !chainInstalled(it->second, img)) {
+    auto* it = g_plt_chains.find(key);
+    if (it != nullptr && !chainInstalled(it->second, img)) {
         // Same file at the same address, but the slot no longer routes to this chain:
         // the library was reloaded (dlclose + dlopen) or someone else rewrote the slot.
         // Nothing of ours is reachable any more; forget the chain without writing.
         PltChain stale = std::move(it->second);
         g_plt_chains.erase(it);
-        it = g_plt_chains.end();
+        it = nullptr;
         bool unhook_request = false;
         for (const auto& node : stale.nodes) {
             if ((stale.uses_stub && node.next_slot.code == hook) ||
@@ -1268,7 +1255,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
         }
     }
 
-    if (it != g_plt_chains.end()) {
+    if (it != nullptr) {
         PltChain& chain = it->second;
 
         // 1. Check whether this call is an unhook request (hook == previously returned *original).
