@@ -1,5 +1,21 @@
 # KriZygisk
 
+## v2.8
+
+- 🧩 Modules read the right optional AppSpecializeArgs fields again (is_top_app was never true).
+- 🫥 Release builds write nothing to logcat after an app starts (KriZygisk and its hook libraries); freed heap is wiped; neutral memfd names; HyperOS hyos_spawner scrubbed.
+- 🍃 About 135 KB smaller installed on arm64, no feature removed.
+- 🔓 Optional: release init after boot (Zygote restarts still caught).
+- 🛠 packages.list watched; report explains an empty logcat.
+
+---
+
+- 🧩 Модули снова читают верные необязательные поля AppSpecializeArgs (is_top_app не был true).
+- 🫥 Release ничего не пишет в logcat после запуска приложения (KriZygisk и библиотеки перехвата); память обнуляется; нейтральные имена memfd; hyos_spawner на HyperOS чистится.
+- 🍃 Примерно на 135 КБ меньше на устройстве (arm64), без потери функций.
+- 🔓 По желанию: отпускать init после загрузки (перезапуск Zygote ловится).
+- 🛠 Отслеживается packages.list; отчёт объясняет пустой logcat.
+
 ## v2.7
 
 - 🛟 Boot guard: after two boots in a row that do not finish, the next one starts without Zygisk (safe mode) instead of the root manager disabling the module. WebUI → "Try again" or a reinstall brings it back.

@@ -2,17 +2,14 @@
 # Format: "@title ...", "## <emoji> Section", "- bullet", "@footer ...". Lines starting with # are skipped.
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk — новая версия!
-## 🛟 Надёжность
-- Защита от бутлупа: после двух незавершённых загрузок следующая идёт без Zygisk, в WebUI «Безопасный режим»
-- Android 16 QPR2 / 17: верная раскладка аргументов Zygote; ядра с 16 KB страницами
-- Без утечек дескрипторов; native/init-цели ZN честно помечены как неподдерживаемые
+@title 🧬 KriZygisk v2.8 — тише, чище, легче
+## 🧩 Модули
+- Снова получают верные аргументы: is_top_app и флаги mount_* больше не читаются со сдвигом
+## 🫥 Гигиена
+- В release после запуска приложения ничего не пишется в logcat
+- Память обнуляется, нейтральные имена memfd, чистка hyos_spawner на HyperOS
 ## 🍃 Легче
-- Меньше установка; в простое память возвращается системе
-- Сохранение настроек будит демон 3–4 раза вместо ~1900
-## 🎛 WebUI
-- «Устройство», «Диагностика» и «Модули» раскрываются по нажатию; логи в dmesg — в диагностике
-- Цвета и иконка в тон обложке, меню языка в шапке
-## 🔑 Любой root-менеджер
-- KernelSU и форки, APatch/FolkPatch, Magisk/Kitsune
-@footer ⚠️ Только один Zygisk: перед установкой KriZygisk удалите другие Zygisk-провайдеры (Zygisk Next, ReZygisk, BreZygisk, YukiZygisk и др.) и перезагрузитесь.
+- Примерно на 135 КБ меньше на устройстве, без потери функций
+## 🔓 По желанию
+- «Снимать трассировку после загрузки»: init без TracerPid, перезапуск Zygote ловится
+@footer ⚠️ Только один Zygisk: перед установкой удалите другие Zygisk-провайдеры и перезагрузитесь. С v2.7 обновляется поверх.
