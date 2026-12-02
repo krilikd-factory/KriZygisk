@@ -6,6 +6,10 @@ const fs = require('fs');
 const path = require('path');
 const WEB = path.resolve(process.argv[2] || path.join(__dirname, '../../src/webroot'));
 const SHOTS = process.argv[3] || '';
+// A release script.js is wrapped in one function scope (esbuild --format=iife): its internals
+// (I18N, shortVersion) are not globals there and are checked on the source run; everything the
+// page shows is checked on both.
+const WRAPPED = !/\bconst I18N\b|\bI18N *=/.test(fs.readFileSync(path.join(WEB, 'script.js'), 'utf8'));
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; } else { fail++; console.log('FAIL ' + m); } };
 
@@ -57,25 +61,27 @@ async function open(browser, opt) {
   // ---- static: parity, keys used, no polling, no foreign identity
   {
     const { p } = await open(browser);
-    const r = await p.evaluate(() => ({ langs: Object.keys(I18N), ru: Object.keys(I18N.ru), en: Object.keys(I18N.en),
+    const r = WRAPPED ? null : await p.evaluate(() => ({ langs: Object.keys(I18N), ru: Object.keys(I18N.ru), en: Object.keys(I18N.en),
       ph: Object.keys(I18N.ru).filter((k) => (String(I18N.ru[k]).match(/\{[a-z]\}/g) || []).sort().join() !== (String(I18N.en[k]).match(/\{[a-z]\}/g) || []).sort().join()) }));
     const set = (a) => new Set(a);
     const diff = (a, b) => a.filter((k) => !set(b).has(k));
-    ok(r.langs.join() === 'ru,en', 'exactly two languages, ru and en: ' + r.langs);
-    ok(!diff(r.ru, r.en).length && !diff(r.en, r.ru).length, 'RU/EN key parity: ' + diff(r.ru, r.en) + ' / ' + diff(r.en, r.ru));
-    ok(!r.ph.length, 'placeholders differ between languages: ' + r.ph);
+    if (r) ok(r.langs.join() === 'ru,en', 'exactly two languages, ru and en: ' + r.langs);
+    if (r) ok(!diff(r.ru, r.en).length && !diff(r.en, r.ru).length, 'RU/EN key parity: ' + diff(r.ru, r.en) + ' / ' + diff(r.en, r.ru));
+    if (r) ok(!r.ph.length, 'placeholders differ between languages: ' + r.ph);
     ok([...html.matchAll(/data-lang="?([a-zA-Z-]+)(?=["\s>])/g)].map((m) => m[1]).join() === 'ru,en', 'language selector RU, EN');
     // Chinese and Arabic are gone with everything that served them: no table, no menu entry, no
     // right-to-left rules, no bidi isolates, no CJK font, no Arabic or CJK text.
     ok(!/\brtl\b|\[dir|:dir\(|\bdir\s*=|\.dir\b|\bzh\b|zh-Han|\bar:|["']ar["']|-inline-|text-align:\s*(start|end)|Noto Sans [ST]C/i.test(html + css + src), 'no RTL, ar or zh left in the shipped files');
     ok(!/[\u0600-\u06ff\u2066-\u2069\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/.test(html + css + src), 'no Arabic, CJK or bidi isolate characters in the shipped files');
-    const used = new Set([...html.matchAll(/data-i18n(?:-placeholder|-aria)?="?([a-z_]+)(?=["\s>])/g)].map((m) => m[1]).concat([...src.matchAll(/\bt\("([a-z_]+)"/g)].map((m) => m[1])));
-    const missing = [...used].filter((k) => !r.ru.includes(k));
-    ok(!missing.length, 'keys used but not in ru: ' + missing);
-    const dyn = { wm_: ['inotify', 'degraded', 'error', 'starting', 'stopped', 'missing'], ws_: ['active', 'ancestor', 'lost'], wr_: ['initial', 'applied', 'unchanged', 'error', 'none'],
-      we_: ['io', 'permission', 'too_large', 'not_utf8', 'nul', 'malformed', 'bad_package', 'bad_value', 'packages_list', 'inotify_init', 'watch_add', 'poll', 'read'] };
-    const dmiss = Object.keys(dyn).flatMap((pre) => dyn[pre].map((c) => pre + c)).filter((k) => !r.ru.includes(k));
-    ok(!dmiss.length, 'dynamic status keys missing in ru: ' + dmiss);
+    if (r) {   // key coverage reads the source names; checked on the source run
+      const used = new Set([...html.matchAll(/data-i18n(?:-placeholder|-aria)?="?([a-z_]+)(?=["\s>])/g)].map((m) => m[1]).concat([...src.matchAll(/\bt\("([a-z_]+)"/g)].map((m) => m[1])));
+      const missing = [...used].filter((k) => !r.ru.includes(k));
+      ok(!missing.length, 'keys used but not in ru: ' + missing);
+      const dyn = { wm_: ['inotify', 'degraded', 'error', 'starting', 'stopped', 'missing'], ws_: ['active', 'ancestor', 'lost'], wr_: ['initial', 'applied', 'unchanged', 'error', 'none'],
+        we_: ['io', 'permission', 'too_large', 'not_utf8', 'nul', 'malformed', 'bad_package', 'bad_value', 'packages_list', 'inotify_init', 'watch_add', 'poll', 'read'] };
+      const dmiss = Object.keys(dyn).flatMap((pre) => dyn[pre].map((c) => pre + c)).filter((k) => !r.ru.includes(k));
+      ok(!dmiss.length, 'dynamic status keys missing in ru: ' + dmiss);
+    }
     ok(!/setInterval\s*\(/.test(src), 'setInterval in script.js');
     ok(!/NyaZygisk|nkbe\.top/i.test(html + css) && !/NyaZygisk|nkbe\.top/.test(src.replace(/nyazygisk\.lang/g, '')), 'foreign branding or URL in the WebUI');
     ok(/<html lang="?ru"?>/.test(html) && /<title>KriZygisk<\/title>/.test(html) && /content="?#000000"?/.test(html), 'lang/title/theme-color');
@@ -96,7 +102,7 @@ async function open(browser, opt) {
     ['saved ar, legacy en', { storage: { 'krizygisk.lang': 'ar', 'nyazygisk.lang': 'en' } }, 'en'],
     ['bogus saved value', { storage: { 'krizygisk.lang': '__proto__' }, navLang: 'en-GB' }, 'ru']]) {
     const { p, ctx, errs } = await open(browser, opt);
-    const r = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: getComputedStyle(document.documentElement).direction, cur: currentLang, pressed: document.querySelector('#lang-select [aria-pressed="true"]').dataset.lang,
+    const r = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: getComputedStyle(document.documentElement).direction, cur: typeof currentLang === "undefined" ? document.documentElement.lang : currentLang, pressed: document.querySelector('#lang-select [aria-pressed="true"]').dataset.lang,
       code: document.getElementById('v-lang-code').textContent, hero: document.getElementById('hero-title').textContent }));
     ok(r.lang === want && r.cur === want && r.pressed === want && r.code === want.toUpperCase() && r.dir === 'ltr' && !errs.length, `language ${name}: ${JSON.stringify(r)} ${errs}`);
     ok(r.hero === (want === 'en' ? 'All systems working' : 'Всё работает'), `language ${name}: hero text ${r.hero}`);
@@ -148,7 +154,7 @@ async function open(browser, opt) {
     for (const tab of ['overview', 'apps']) {
       const r = await p.evaluate(async ({ tab, fs }) => {
         if (fs !== 1) document.documentElement.style.fontSize = (15 * fs) + 'px', document.body.style.fontSize = (15 * fs) + 'px';
-        setTab(tab); await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        document.querySelector('.tabbar button[data-tab="' + tab + '"]').click(); await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
         const o = { overflow: document.documentElement.scrollWidth > innerWidth + 1, small: [], spill: [] };
         document.querySelectorAll('.view:not([hidden]) button, .tabbar button, .icon-button, .view:not([hidden]) .toggle-row').forEach((b) => { const r = b.getBoundingClientRect(); if (r.width && r.height < 43.5) o.small.push((b.id || b.dataset.lang || b.dataset.engine || b.dataset.filter || b.className) + ':' + r.height.toFixed(0)); });
         document.querySelectorAll('.view:not([hidden]) .card, .view:not([hidden]) .hero').forEach((c) => { const cr = c.getBoundingClientRect(); c.querySelectorAll('*').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width && (r.right > cr.right + 1 || r.left < cr.left - 1)) o.spill.push(e.className || e.tagName); }); });
@@ -160,14 +166,15 @@ async function open(browser, opt) {
     }
     ok(!errs.length, 'page errors ' + errs);
     if (SHOTS && fs === 1 && (width === 360 || width === 412)) {
-      await p.evaluate(() => setTab('overview'));
+      await p.click('.tabbar button[data-tab="overview"]');
       await p.screenshot({ path: `${SHOTS}/krz-${scheme}-${lang}-${width}-overview.png`, fullPage: true });
-      await p.evaluate(() => setTab('apps'));
+      await p.click('.tabbar button[data-tab="apps"]');
       await p.screenshot({ path: `${SHOTS}/krz-${scheme}-${lang}-${width}-apps.png`, fullPage: true });
     }
     await ctx.close();
   }
   console.log(`layout cases: ${cases} (x2 tabs)`);
+  if (WRAPPED) console.log('release script is wrapped: I18N/shortVersion internals are checked on the source run');
 
   // ---- AMOLED, reduced motion, focus, contrast
   {
@@ -253,7 +260,7 @@ async function open(browser, opt) {
   // ---- ASB module tile, no hiding disclaimer, ASB-style switches
   {
     ok(!/srp_not_hiding|не скрывает root|does not hide root/.test(html + src), 'hiding disclaimer removed from the WebUI');
-    ok(/---ASB---/.test(src) && /AutoSystemBoost\/module\.prop|ASB_MODULE_DIR/.test(src) && !/rm |touch |mv .*AutoSystemBoost/.test(src.split('---ASB---')[1].split('---CONFIG---')[0]), 'ASB probe is read-only');
+    ok(/---ASB---/.test(src) && /AutoSystemBoost\/module\.prop|ASB_MODULE_DIR|\$a\/module\.prop/.test(src) && !/rm |touch |mv .*AutoSystemBoost/.test(src.split('---ASB---')[1].split('---CONFIG---')[0]), 'ASB probe is read-only');
     const cases = [
       ['absent', '', /^Не установлен$/, /провайдером Zygisk/, false],
       ['enabled + zygisk', 'installed=1\nversion=V66-test31\nversion_code=660\nzygisk=present\n', /^AutoSystemBoost V66-test31 · Включён$/, /Zygisk-часть ASB установлена/, true],
@@ -420,7 +427,7 @@ async function open(browser, opt) {
     ok(await b.p.evaluate(() => /Не найден поддерживаемый мост/.test(document.getElementById('toast').textContent)), 'no bridge: error toast and neutral states');
     await b.ctx.close();
     const c = await open(browser, { apps: '---UIDS---\n', status: { modules: '', prop: PROP.replace(/modules_list=.*\n/, ''), watch: '' }, wait: 400 });
-    const e = await c.p.evaluate(() => { setTab('apps'); return { apps: document.getElementById('app-list').textContent.trim(), mods: document.getElementById('module-list').textContent.trim(), watch: document.getElementById('v-watch-mode').textContent }; });
+    const e = await c.p.evaluate(() => { document.querySelector('.tabbar button[data-tab="apps"]').click(); return { apps: document.getElementById('app-list').textContent.trim(), mods: document.getElementById('module-list').textContent.trim(), watch: document.getElementById('v-watch-mode').textContent }; });
     ok(e.apps === 'Нет пользовательских приложений' && e.mods === 'Нет активных модулей Zygisk' && /Статуса пока нет/.test(e.watch), 'empty states ' + JSON.stringify(e));
     await c.ctx.close();
   }
@@ -430,8 +437,10 @@ async function open(browser, opt) {
     let r = await p.evaluate(() => ({ sub: document.getElementById('v-subtitle').textContent, mem: document.getElementById('v-mem').textContent, memHidden: document.getElementById('v-mem').hidden }));
     ok(r.sub === 'v2.7 · KernelSU ksud 1.0.0', 'subtitle carries the short version: ' + r.sub);
     ok(!r.memHidden && r.mem === 'KriZygisk memory: 3.5 MB · monitor 1.2 · daemon 1.7 · companions 0.6', 'memory line sums only KriZygisk processes: ' + r.mem);
-    r = await p.evaluate(() => ({ s: shortVersion('v2.6-kri.1 (433-c58f29e-release)'), d: shortVersion('v2.7-debug'), e: shortVersion('') }));
-    ok(r.s === 'v2.6-kri.1' && r.d === 'v2.7-debug' && r.e === '', 'older long versions are shortened: ' + JSON.stringify(r));
+    if (!WRAPPED) {
+      r = await p.evaluate(() => ({ s: shortVersion('v2.6-kri.1 (433-c58f29e-release)'), d: shortVersion('v2.7-debug'), e: shortVersion('') }));
+      ok(r.s === 'v2.6-kri.1' && r.d === 'v2.7-debug' && r.e === '', 'older long versions are shortened: ' + JSON.stringify(r));
+    }
     r = await p.evaluate(() => [...document.querySelectorAll('#view-overview > section')].map((x) => x.id || x.getAttribute('aria-labelledby')));
     ok(r.join() === 'hero,h-settings,folds', 'overview order: status, settings, the device/modules/diagnostics row: ' + r);
     // Device and Diagnostics: two equal buttons in one row; Active modules: a full-width row of

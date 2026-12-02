@@ -151,14 +151,17 @@ androidComponents.onVariants { variant ->
             check(!page.readText().contains("kernelsu.js")) { "index.html still loads kernelsu.js" }
 
             if (buildTypeLowered == "release") {
-                // JavaScript and CSS go through esbuild (pinned; names at the top level stay, UTF-8
+                // JavaScript and CSS go through esbuild (pinned; UTF-8
                 // text stays as is). Without node/npx the line-based squeeze below is used instead:
                 // larger, same behaviour.
-                fun esbuild(f: File): Boolean = try {
+                // script.js is wrapped in one function scope (--format=iife) so its top-level names
+                // are shortened too: the page has no inline handlers and no other script reads them
+                // (the head script is self-contained; kernelsu.js is dropped from release).
+                fun esbuild(f: File, iife: Boolean = false): Boolean = try {
                     val out = File(f.path + ".min")
                     val r = providers.exec {
-                        commandLine("npx", "--yes", "esbuild@0.25.0", f.path, "--minify", "--charset=utf8",
-                            "--log-level=warning", "--outfile=${out.path}")
+                        commandLine(listOf("npx", "--yes", "esbuild@0.25.0", f.path, "--minify", "--charset=utf8",
+                            "--log-level=warning", "--outfile=${out.path}") + (if (iife) listOf("--format=iife") else emptyList()))
                         isIgnoreExitValue = true
                     }.result.get().exitValue
                     if (r == 0 && out.length() > 0) { out.copyTo(f, overwrite = true); out.delete(); true }
@@ -285,7 +288,7 @@ androidComponents.onVariants { variant ->
                     "esbuild unavailable: ${f.name} squeezed line by line")
                 webroot.listFiles()?.forEach { f ->
                     when (f.extension) {
-                        "js" -> if (!esbuild(f)) { noEsbuild(f); f.writeText(squeeze(f.readText(), true)) }
+                        "js" -> if (!esbuild(f, iife = f.name == "script.js")) { noEsbuild(f); f.writeText(squeeze(f.readText(), true)) }
                         "css" -> if (!esbuild(f)) { noEsbuild(f); f.writeText(squeeze(f.readText().replace(Regex("/\\*[\\s\\S]*?\\*/"), ""), false)) }
                         "html" -> {
                             // The inline <script> in the page head (theme before first paint) goes

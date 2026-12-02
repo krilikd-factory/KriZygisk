@@ -237,3 +237,11 @@ estimates (see Stage 3 results), so ~500 K is not reachable this way without cut
 After stage 4 (595 K, with the WebUI in two languages): what is left of libc++ in libzygisk
 belongs to the vendored engines; the largest measured option still open is the IIFE-wrapped
 WebUI script (−4.5 K, see Stage 4 results).
+
+### Stage 4b (owner's decision): release script.js wrapped in one function scope
+esbuild `--format=iife` for `script.js` only, so its top-level names are shortened too
+(no inline handlers in the page, the head script is self-contained, kernelsu.js is dropped
+from release). script.js 48,317 → 43,779 bytes (−4,538). The WebUI tests switch tabs by
+clicking like a user; the checks that read internals (I18N tables, key coverage,
+shortVersion) run on the source webroot and are skipped, with a note, on the wrapped
+release (346/346 there, 352/352 on the source).
