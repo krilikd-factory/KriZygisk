@@ -61,6 +61,19 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewB
       <stop offset="0" stop-color="#1FC995" stop-opacity=".55"/><stop offset=".5" stop-color="#5FF0C2"/><stop offset="1" stop-color="#1FC995" stop-opacity=".55"/>
     </linearGradient>
     <filter id="soft" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
+    <!-- Liquid Glass lettering, shared with the ASB and KRILIKD covers: a translucent body that
+         lets the helix through, a light rim, a top highlight, a soft shadow and an emerald glow. -->
+    <linearGradient id="glassBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".97"/><stop offset=".42" stop-color="#ECFFF8" stop-opacity=".86"/>
+      <stop offset=".72" stop-color="#A8FFE0" stop-opacity=".64"/><stop offset="1" stop-color="#3EE6B0" stop-opacity=".55"/>
+    </linearGradient>
+    <linearGradient id="glassHi" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".9"/><stop offset=".4" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glassShade" x="-10%" y="-30%" width="120%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#000" flood-opacity=".6"/>
+      <feDropShadow dx="0" dy="0" stdDeviation="22" flood-color="#3EE6B0" flood-opacity=".3"/>
+    </filter>
   </defs>
   <rect width="{W}" height="{H}" fill="url(#bg)"/>
   <rect width="{W}" height="{H}" fill="url(#glow)"/>
@@ -76,7 +89,11 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewB
     <path d="{strand(math.pi)}" stroke="#17A57A" stroke-width="8"/>
     <path d="{strand(0)}" stroke="url(#strandA)" stroke-width="9"/>
   </g>
-  <text id="name" transform="translate(0 {NAME_BOTTOM}) scale(1 {NAME_STRETCH}) translate(0 -{NAME_BOTTOM})" x="{NAME_X}" y="{NAME_BASE}" font-family="Inter Display, Inter, sans-serif" font-weight="900" font-size="{NAME_SIZE}" letter-spacing="{NAME_SPACING}" fill="url(#title)">KriZygisk</text>
+  <g transform="translate(0 {NAME_BOTTOM}) scale(1 {NAME_STRETCH}) translate(0 -{NAME_BOTTOM})" font-family="Inter Display, Inter, sans-serif" font-weight="900" font-size="{NAME_SIZE}" letter-spacing="{NAME_SPACING}">
+    <text x="{NAME_X}" y="{NAME_BASE}" fill="#0A2A1F" fill-opacity=".35" filter="url(#glassShade)">KriZygisk</text>
+    <text id="name" x="{NAME_X}" y="{NAME_BASE}" fill="url(#glassBody)" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="1.6">KriZygisk</text>
+    <text x="{NAME_X}" y="{NAME_BASE}" fill="url(#glassHi)">KriZygisk</text>
+  </g>
   <g id="icon" transform="translate({ICON_X} {ICON_Y})">
     <rect width="{ICON}" height="{ICON}" rx="56" fill="url(#icon)"/>
     <g transform="translate({ICON / 2} {ICON / 2}) scale({ICON / 120 * 1.66:.3f}) translate(-32 -32)" fill="none" stroke="#02130E" stroke-width="5" stroke-linecap="round">

@@ -10,12 +10,12 @@ and is lowered by `DY` = 140 px. The name keeps the first cover's width (x 538-1
 bottom edge just above the update URL on the owner's card (developer lines on, RU; measured
 from a screenshot, cover scale 0.824). On the owner's request it is twice as tall, not wider:
 the letters are stretched vertically (`NAME_STRETCH` = 2, around the bottom edge), so the top
-moved up from y 251 to y 105. The double helix is drawn brighter and with rungs.
+moved up from y 251 to y 105. The double helix is drawn brighter and with rungs. The name is lettered in Liquid Glass (a translucent body that lets the helix through, a light rim, a top highlight, a soft shadow and an emerald glow), the style shared with the ASB and KRILIKD covers.
 
 | | first cover | now |
 |---|---|---|
 | size | 1672x941 | 1672x941 |
-| bytes | 318452 | 264195 |
+| bytes | 318452 | 292833 |
 
 Safe zones: KernelSU Next draws the banner behind the whole card (`ContentScale.Crop`, alpha 0.18,
 fade to the bottom); the text column takes the left 80 %, the switch sits top right, buttons at the
