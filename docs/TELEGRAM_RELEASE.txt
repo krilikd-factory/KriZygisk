@@ -1,8 +1,9 @@
 # KriZygisk post for the Zygisk topic of the ASB group (sent only on the owner's command).
 # Format: "@title ...", "## <emoji> Section", "- bullet", "@footer ...". Lines starting with # are skipped.
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
+# The workflow adds the version after "KriZygisk" itself: do not write it in @title.
 # end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk v2.8 — тише, чище, легче
+@title 🧬 KriZygisk — тише, чище, легче
 ## 🧩 Модули
 - Снова получают верные аргументы: is_top_app и флаги mount_* больше не читаются со сдвигом
 ## 🫥 Гигиена
