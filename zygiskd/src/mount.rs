@@ -163,7 +163,8 @@ impl MountNamespaceManager {
         }
 
         // Unmount in reverse order of mnt_id to handle nested mounts correctly.
-        unmount_targets.sort_by_key(|a| std::cmp::Reverse(a.mnt_id));
+        // Mount ids are unique, so there are no ties for a stable sort to keep in order.
+        unmount_targets.sort_unstable_by_key(|a| std::cmp::Reverse(a.mnt_id));
 
         let mut cpaths = Vec::with_capacity(unmount_targets.len());
         for target in unmount_targets {

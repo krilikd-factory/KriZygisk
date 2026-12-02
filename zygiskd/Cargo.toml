@@ -6,7 +6,7 @@ edition = "2024"
 rust-version = "1.85"
 
 [dependencies]
-android_logger = "0.15"
+android_logger = { version = "0.15", default-features = false }
 anyhow = { version = "1.0", default-features = false }
 bitflags = { version = "2.13" }
 konst = "0.3"

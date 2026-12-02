@@ -1587,7 +1587,8 @@ fn write_zn_state_file(states: &HashMap<PathBuf, (u32, u32)>) {
             format!("{} {}", state, path.display())
         })
         .collect();
-    lines.sort();
+    // Equal strings are identical, so the unstable sort gives the same file (and is smaller).
+    lines.sort_unstable();
     let target = format!("{}/zn_modules_state", tmp);
     let staging = format!("{}.tmp", target);
     let result = fs::write(&staging, lines.join("\n") + "\n").and_then(|_| fs::rename(&staging, &target));

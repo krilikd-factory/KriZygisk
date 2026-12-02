@@ -461,7 +461,8 @@ pub fn pending_tombstones(dir: &Path, since: Option<u64>, state: &State) -> Vec<
             out.push((e.path(), key));
         }
     }
-    out.sort_by(|a, b| a.1.cmp(&b.1));
+    // Keys start with the file name, unique in one directory: no ties, same order as a stable sort.
+    out.sort_unstable_by(|a, b| a.1.cmp(&b.1));
     out
 }
 
