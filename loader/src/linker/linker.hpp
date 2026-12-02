@@ -170,6 +170,10 @@ bool HasLoadedImages();
 // Run fn(arg) while holding the image-registry lock, so no interposed
 // dl_iterate_phdr/dladdr/dlsym/dlclose can touch our data concurrently.
 void WithImagesLocked(void (*fn)(void *), void *arg);
+// pthread_atfork pair: hold the image-registry lock across fork() so a child never inherits
+// it locked by a thread that does not exist there. Call the unlock in parent and child.
+void LockImagesForFork();
+void UnlockImagesAfterFork();
 
 // Internal helpers shared with interpose.cpp. Not part of the module-facing API.
 std::shared_ptr<Image> FindImageByAddress(const void *addr);

@@ -3,7 +3,9 @@
 
 #include "elf_util.h"
 #include "logging.hpp"
+#include "module_loader.hpp"
 #include "zn_hook.hpp"
+#include "zygisk.hpp"
 
 #if defined(__riscv)
 #include <dobby_compat.h>
@@ -110,6 +112,7 @@ void api_forEachSymbols(ZnSymbolResolver* resolver,
 // ZN API v4 Runtime: the HyperOS Rust Runtime (HYOS)
 constexpr int kMaxHyosModules = 16;
 bool g_hyos_runtime = false;
+bool g_hyos_anon_mem = false;
 ZygiskNextHyosModule g_hyos_modules[kMaxHyosModules] = {};
 int g_hyos_module_count = 0;
 bool g_hyos_fired = false;
@@ -227,6 +230,20 @@ void hyosDeliverAppSpecialized(const char* pkg_name, const char* se_info) {
             g_hyos_modules[i].onAppSpecialized(&args);
         }
     }
+
+    // The spawner anonymized what its own SELinux domain allowed (entry.cpp); a range whose
+    // copy needed execmem there may succeed now that the child is in its app domain. Only
+    // ranges still file-backed match, so the ones done before are not copied again. The
+    // image lock cannot be inherited held: hyosAtFork* hold it across fork().
+    if (g_hyos_anon_mem) {
+        modloader::WithImagesLocked(
+            [](void*) {
+                spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
+                                   /*clear_write_permission=*/false);
+                spoof_module_maps(/*clear_write_permission=*/true);
+            },
+            nullptr);
+    }
 }
 
 int hyosSetcontextHook(uid_t uid, int is_system_server, const char* se_info,
@@ -261,9 +278,13 @@ void hyosAtForkPrepare() {
         hyosInstallHooks();
     }
     g_hyos_yuki_fork_armed = zn::hook::prepareFork();
+    // Last, and released first: the registry lock is a leaf lock held only for short
+    // lookups, never while module code runs.
+    modloader::LockImagesForFork();
 }
 
 void hyosAtForkParent() {
+    modloader::UnlockImagesAfterFork();
     if (g_hyos_yuki_fork_armed) {
         g_hyos_yuki_fork_armed = false;
         zn::hook::afterForkParent();
@@ -271,6 +292,7 @@ void hyosAtForkParent() {
 }
 
 void hyosAtForkChild() {
+    modloader::UnlockImagesAfterFork();
     if (g_hyos_yuki_fork_armed) {
         g_hyos_yuki_fork_armed = false;
         zn::hook::afterForkChild();
@@ -454,6 +476,7 @@ bool isHyosSpawner() {
 
 void initHyosRuntime() {
     g_hyos_runtime = true;
+    g_hyos_anon_mem = is_anonymous_memory_enabled();
     g_spawner_pid = static_cast<pid_t>(syscall(__NR_getpid));
     LOGI("ZN: HyperOS Runtime enabled in pid %d", getpid());
 }

@@ -32,4 +32,8 @@ bool HasLoadedImages();
 // Run fn(arg) with the custom linker's image registry locked.
 void WithImagesLocked(void (*fn)(void *), void *arg);
 
+// Hold the image-registry lock across fork() (pthread_atfork prepare / parent+child).
+void LockImagesForFork();
+void UnlockImagesAfterFork();
+
 }  // namespace modloader

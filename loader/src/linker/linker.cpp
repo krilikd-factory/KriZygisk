@@ -1047,6 +1047,12 @@ void WithImagesLocked(void (*fn)(void *), void *arg) {
     fn(arg);
 }
 
+void LockImagesForFork() { Registry().lock.lock(); }
+
+// In the child the forking thread is the only thread and the mutex is a plain (non
+// error-checking) one, so it can be released there even though the parent's thread took it.
+void UnlockImagesAfterFork() { Registry().lock.unlock(); }
+
 // Used by interpose.cpp's dladdr override.
 std::shared_ptr<Image> FindImageByAddress(const void *addr) {
     auto &reg = Registry();
