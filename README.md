@@ -223,7 +223,7 @@ Status interface (read-only, fixed codes only), in the work directory `/data/sys
 | File | Fields |
 |:---|:---|
 | `module.prop` | `name=KriZygisk`, `monitor_status`, `zygote_<abi>_status`, `daemon_<abi>_status` |
-| `watcher.status` | `watcher_mode`, `watcher_watch_state`, `last_result`, `last_error`, counters |
+| `watcher.status` | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `last_result`, `last_error`, counters |
 | `safe-resetprop.status` | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
 
 Recommended on OnePlus: **KernelSU Next** + KriZygisk + ASB. APatch, Magisk and other KernelSU builds remain supported.

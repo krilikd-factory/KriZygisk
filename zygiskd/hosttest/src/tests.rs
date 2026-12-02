@@ -3,7 +3,7 @@
 //! input is the `IN_Q_OVERFLOW` record, fed through the same parser as kernel events.
 
 use crate::cache_guard;
-use crate::config_watch::{self, Hooks, Mode, Trigger, WatchState, WatchStatus};
+use crate::config_watch::{self, Hooks, ListWatch, Mode, Trigger, WatchState, WatchStatus};
 use crate::exclude::{self, LoadError, Reconcile, Store};
 use std::collections::HashMap;
 use std::fs;
@@ -138,7 +138,13 @@ fn start_with(
             f2.store(true, Ordering::SeqCst);
         }),
     };
-    let watcher = config_watch::spawn_with(e.cfg.clone(), hooks, Arc::clone(&status), init);
+    let watcher = config_watch::spawn_with(
+        e.cfg.clone(),
+        Some(e.list.clone()),
+        hooks,
+        Arc::clone(&status),
+        init,
+    );
     Running {
         store,
         status,
@@ -895,4 +901,123 @@ fn debounce_wait_does_not_spin() {
     eprintln!("debounce_wait_does_not_spin: worst {worst} wakeups for one save");
     assert!(worst <= 8, "debounce wait spun: {worst} wakeups for one save");
     assert!(r.stop());
+}
+
+// ---------------------------------------------------------------- packages.list watch
+
+/// What PackageManagerService does: write packages.list.tmp, then rename it over the list.
+fn save_list_atomic(list: &Path, text: &str) {
+    let tmp = list.with_file_name("packages.list.tmp");
+    fs::write(&tmp, text).unwrap();
+    fs::rename(&tmp, list).unwrap();
+}
+
+/// From NyaZygisk 34d188f: a packages.list rewrite triggers a reconcile by itself, so an
+/// excluded package's new uid (or a peer joining its shared uid) is published at once rather
+/// than on the next lazy check; unrelated files in the same directory are ignored.
+#[test]
+fn packages_list_watch_reconciles_on_change() {
+    let e = env("pl");
+    fs::write(&e.cfg, "exclude_apps=com.example.beta\n").unwrap();
+    let r = start(&e);
+    assert!(r.wait_batches(1, 2000));
+    assert_eq!(r.status.list_watch(), ListWatch::Active);
+    let g0 = r.store.generation();
+
+    // Same directory, other names: no batch.
+    let dir = e.list.parent().unwrap();
+    fs::write(dir.join("packages.xml"), "<packages/>").unwrap();
+    fs::write(dir.join("packages.list.tmp"), "x").unwrap();
+    fs::remove_file(dir.join("packages.list.tmp")).unwrap();
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(r.batches(), 1, "an unrelated file triggered a reload");
+
+    // beta reinstalled under a new uid: the watcher publishes it with no lookup involved.
+    save_list_atomic(&e.list, &LIST.replace("com.example.beta 10002", "com.example.beta 10007"));
+    assert!(r.wait_batches(2, 2000), "packages.list change not seen by the watcher");
+    assert_eq!(r.last().unwrap(), (Trigger::Events, Reconcile::Applied));
+    assert!(r.store.generation() > g0);
+
+    // An in-place write (close after write) counts too.
+    fs::write(&e.list, LIST).unwrap();
+    assert!(r.wait_batches(3, 2000));
+    assert_eq!(r.store.lookup(10002).unmount, Some(true));
+    assert_eq!(r.store.lookup(10007).unmount, None);
+
+    let text = config_watch::render_status(&r.status, &r.store.stats(), r.store.generation());
+    assert!(text.contains("app_list_watch=active\n"), "{}", text);
+    assert!(r.stop());
+}
+
+/// The list watch is best effort: if it cannot be set up the config watch runs as before and
+/// the status says so.
+#[test]
+fn packages_list_watch_unavailable_keeps_config_watch() {
+    let e = env("plu");
+    let store = Arc::new(Store::new(e.cfg.clone(), e.list.clone()));
+    let status = Arc::new(WatchStatus::default());
+    let n = Arc::new(AtomicUsize::new(0));
+    let (s1, n1) = (Arc::clone(&store), Arc::clone(&n));
+    let hooks = Hooks {
+        on_batch: Box::new(move |_| {
+            s1.reconcile();
+            n1.fetch_add(1, Ordering::SeqCst);
+        }),
+        on_failure: Box::new(|| {}),
+    };
+    let missing = e.list.parent().unwrap().join("no-such-dir").join("packages.list");
+    let w = config_watch::spawn_with(
+        e.cfg.clone(),
+        Some(missing),
+        hooks,
+        Arc::clone(&status),
+        config_watch::inotify_init,
+    )
+    .unwrap();
+    assert!(wait(2000, || n.load(Ordering::SeqCst) >= 1));
+    assert_eq!(status.list_watch(), ListWatch::Unavailable);
+    assert_eq!(status.mode(), Mode::Inotify);
+    save_atomic(&e.cfg, "exclude_apps=com.example.alpha\n");
+    assert!(wait(2000, || n.load(Ordering::SeqCst) >= 2));
+    assert_eq!(store.lookup(10001).unmount, Some(true));
+    assert!(w.stop_and_join(Duration::from_secs(2)));
+}
+
+/// The list parser: only exact `packages.list` names on the list descriptor count, and the
+/// directory going away asks for a re-watch.
+#[test]
+fn classify_list_names_and_self_gone() {
+    fn rec(wd: i32, mask: u32, name: &[u8]) -> Vec<u8> {
+        let mut padded = name.to_vec();
+        padded.resize((name.len() + 1).div_ceil(8) * 8, 0);
+        let len = if name.is_empty() { 0 } else { padded.len() as u32 };
+        let ev = libc::inotify_event {
+            wd,
+            mask,
+            cookie: 0,
+            len,
+        };
+        let mut b = unsafe {
+            std::slice::from_raw_parts(
+                &ev as *const _ as *const u8,
+                std::mem::size_of::<libc::inotify_event>(),
+            )
+        }
+        .to_vec();
+        if !name.is_empty() {
+            b.extend_from_slice(&padded);
+        }
+        b
+    }
+    let n = b"packages.list";
+    assert_eq!(config_watch::classify_list(&rec(3, libc::IN_MOVED_TO, n), 3, n).relevant, 1);
+    assert_eq!(config_watch::classify_list(&rec(3, libc::IN_CLOSE_WRITE, n), 3, n).relevant, 1);
+    assert_eq!(config_watch::classify_list(&rec(4, libc::IN_MOVED_TO, n), 3, n).relevant, 0);
+    let a = config_watch::classify_list(&rec(3, libc::IN_MOVED_TO, b"packages.list.tmp"), 3, n);
+    assert_eq!((a.relevant, a.ignored), (0, 1));
+    assert!(config_watch::classify_list(&rec(3, libc::IN_DELETE_SELF, b""), 3, n).rewatch);
+    let mut buf = overflow_record();
+    buf.extend_from_slice(&[9, 9]);
+    let a = config_watch::classify_list(&buf, 3, n);
+    assert!(a.overflow && !a.rewatch);
 }

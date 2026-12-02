@@ -1794,9 +1794,11 @@ fn write_watcher_status(always: bool) {
     }
 }
 
-/// Starts the event-driven `config.prop` watcher once (config_watch.rs). The one-second
-/// polling thread it replaces is gone; if inotify is unavailable the daemon serves every
-/// exclusion lookup with a fresh read and stops using the shared cache instead.
+/// Starts the event-driven `config.prop` watcher once (config_watch.rs); it also watches
+/// `packages.list`, best effort, so app installs and uid changes refresh the exclusion app ids
+/// without waiting for a cache miss. The one-second polling thread it replaces is gone; if
+/// inotify is unavailable the daemon serves every exclusion lookup with a fresh read and stops
+/// using the shared cache instead.
 fn spawn_config_watcher() -> Option<config_watch::Watcher> {
     static STARTED: AtomicBool = AtomicBool::new(false);
     if STARTED.swap(true, Ordering::SeqCst) {
@@ -1814,7 +1816,7 @@ fn spawn_config_watcher() -> Option<config_watch::Watcher> {
             CACHE_ALLOWED.store(true, Ordering::SeqCst);
             reload_denylist_mode();
             write_watcher_status(true);
-            debug!("config.prop {:?}: {}", trigger, result.code());
+            debug!("config.prop/packages.list {:?}: {}", trigger, result.code());
         }),
         on_failure: Box::new(|| {
             CACHE_ALLOWED.store(false, Ordering::SeqCst);
@@ -1824,7 +1826,12 @@ fn spawn_config_watcher() -> Option<config_watch::Watcher> {
             warn!("config watcher unavailable: exclusion lookups now read config.prop per request");
         }),
     };
-    config_watch::spawn(PathBuf::from(exclude::CONFIG_PATH), hooks, status)
+    config_watch::spawn(
+        PathBuf::from(exclude::CONFIG_PATH),
+        Some(PathBuf::from(exclude::PACKAGES_LIST_PATH)),
+        hooks,
+        status,
+    )
 }
 
 fn cache_process_flags(uid: u32, flags: u32, computed_generation: u64) {

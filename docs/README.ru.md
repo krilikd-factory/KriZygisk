@@ -223,7 +223,7 @@ KriZygisk — Zygisk-провайдер, которого [AutoSystemBoost](http
 | Файл | Поля |
 |:---|:---|
 | `module.prop` | `name=KriZygisk`, `monitor_status`, `zygote_<abi>_status`, `daemon_<abi>_status` |
-| `watcher.status` | `watcher_mode`, `watcher_watch_state`, `last_result`, `last_error`, счётчики |
+| `watcher.status` | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `last_result`, `last_error`, счётчики |
 | `safe-resetprop.status` | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
 
 Рекомендуемая связка на OnePlus: **KernelSU Next** + KriZygisk + ASB. APatch, Magisk и другие сборки KernelSU по-прежнему поддерживаются.

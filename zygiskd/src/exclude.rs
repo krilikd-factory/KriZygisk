@@ -25,8 +25,10 @@
 //! - The generation rises only when the effective answer changes (the package set, the
 //!   unmount switch or the resolved app ids); rewriting the same content changes nothing.
 //!
-//! The lazy check in [`Store::lookup`] stays: it is what notices a changed `packages.list`
-//! (which is not watched), and it is the per-request fallback when the watcher is down.
+//! The lazy check in [`Store::lookup`] stays: the watcher also watches `packages.list` and
+//! reconciles on its changes, but that watch is best effort and debounced, so the lazy check
+//! still notices a changed `packages.list` on a cache miss when the watch is unavailable or
+//! its batch is not due yet, and it is the per-request fallback when the watcher is down.
 
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -38,7 +40,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 pub const CONFIG_PATH: &str = "/data/system_de/nyazygisk/config.prop";
-const PACKAGES_LIST_PATH: &str = "/data/system/packages.list";
+pub const PACKAGES_LIST_PATH: &str = "/data/system/packages.list";
 
 /// Upper bound for `config.prop`; a WebUI-written file is a few kilobytes.
 pub const MAX_CONFIG_BYTES: u64 = 512 * 1024;
