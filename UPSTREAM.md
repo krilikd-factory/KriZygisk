@@ -362,3 +362,13 @@ where `zygisk::AppSpecializeArgs` puts it.
   unavailable the lazy check covers it as before; `watcher.status` shows `app_list_watch`.
   Upstream's `magisk.rs` `MetadataExt` change is only for its in-crate host tests and is not
   needed by `zygiskd/hosttest`.
+
+## Updates without a full reboot (KernelSU family, 2026-12)
+
+An in-place update on a KernelSU-family manager with ksud hot install (KernelSU Next and forks)
+now asks for it (`MODULE_HOT_INSTALL_REQUEST`): ksud makes the new files live at once, and
+`hotinstall.sh` deliberately keeps the running monitor, daemon and Zygote injector (no version
+mixing) and leaves `.apply_pending`. The WebUI then shows "Apply": a userspace restart through
+`ksud soft-reboot` (~20 s, no kernel reboot), which runs `emulated-soft-reboot.sh` (old monitor
+stopped) and the boot stages (new one started; `post-fs-data.sh` clears the mark). Without
+`ksud soft-reboot` the card says to reboot. Managers without hot install install as before.

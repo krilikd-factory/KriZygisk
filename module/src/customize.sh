@@ -244,4 +244,14 @@ if [ "$KSU" ] && [ "$KSU_LATE_LOAD" = "1" ] && [ ! -d "/data/adb/modules/$MODID"
   ui_print "- Temp-root fresh install: applying without a reboot"
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
+elif [ "$KSU" ] && [ -d "/data/adb/modules/$MODID" ]; then
+  # Update without a full reboot (KernelSU family with ksud hot install): the new files go live
+  # now, the running monitor, daemon and the injector inside Zygote stay the old ones - nothing
+  # mixes versions. A userspace restart ("soft reboot", ~20 s, no kernel reboot) then starts
+  # the new ones: KriZygisk's WebUI offers it, or enable "Soft reboot after module flash" in
+  # KernelSU Next's developer settings. A manager without hot install installs as before.
+  ui_print "- Update: applies with a quick userspace restart (no full reboot needed)"
+  touch "$MODPATH/.hot_upgrade"
+  export MODULE_HOT_INSTALL_REQUEST=true
+  export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
 fi

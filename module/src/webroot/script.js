@@ -106,6 +106,11 @@ const I18N = {
     safe_title: "Безопасный режим",
     safe_hint: "Zygisk выключен: {n} загрузки подряд не завершились. Отчёт сохранит их следы.",
     safe_retry: "Попробовать снова",
+    apply_hint: "Обновление установлено, работает прежняя версия. Применить без перезагрузки: быстрый перезапуск Android (≈20 с, ядро не перезагружается).",
+    apply_hint_reboot: "Обновление установлено, работает прежняя версия. Перезагрузите устройство, чтобы применить.",
+    apply_now: "Применить",
+    apply_confirm: "Нажмите ещё раз",
+    apply_started: "Перезапуск Android…",
     safe_cleared: "После перезагрузки KriZygisk запустится снова",
     saved: "Сохранено",
     load_failed: "Не удалось прочитать состояние модуля",
@@ -256,6 +261,11 @@ const I18N = {
     safe_title: "Safe mode",
     safe_hint: "Zygisk is off: {n} boots in a row did not complete. A report keeps their evidence.",
     safe_retry: "Try again",
+    apply_hint: "Update installed; the previous version is still running. Apply without a reboot: a quick Android restart (~20 s, the kernel does not reboot).",
+    apply_hint_reboot: "Update installed; the previous version is still running. Reboot to apply it.",
+    apply_now: "Apply",
+    apply_confirm: "Tap again to confirm",
+    apply_started: "Restarting Android…",
     safe_cleared: "KriZygisk starts again after a reboot",
     saved: "Saved",
     load_failed: "Failed to read module status",
@@ -406,6 +416,11 @@ const I18N = {
     safe_title: "الوضع الآمن",
     safe_hint: "Zygisk متوقف: لم تكتمل {n} عمليات إقلاع متتالية. يحتفظ التقرير بآثارها.",
     safe_retry: "حاول مرة أخرى",
+    apply_hint: "تم تثبيت التحديث، والإصدار السابق ما زال يعمل. طبّقه دون إعادة تشغيل: إعادة تشغيل سريعة لأندرويد (≈20 ث، دون إعادة تشغيل النواة).",
+    apply_hint_reboot: "تم تثبيت التحديث، والإصدار السابق ما زال يعمل. أعد تشغيل الجهاز لتطبيقه.",
+    apply_now: "تطبيق",
+    apply_confirm: "اضغط مرة أخرى للتأكيد",
+    apply_started: "جارٍ إعادة تشغيل أندرويد…",
     safe_cleared: "سيعمل KriZygisk مجددًا بعد إعادة التشغيل",
     saved: "تم الحفظ",
     load_failed: "تعذّرت قراءة حالة الوحدة",
@@ -556,6 +571,11 @@ const I18N = {
     safe_title: "安全模式",
     safe_hint: "Zygisk 已关闭：连续 {n} 次启动未完成。报告会保留相关记录。",
     safe_retry: "重试",
+    apply_hint: "更新已安装，旧版本仍在运行。无需重启即可应用：快速重启 Android（约 20 秒，内核不重启）。",
+    apply_hint_reboot: "更新已安装，旧版本仍在运行。重启设备以应用。",
+    apply_now: "应用",
+    apply_confirm: "再点一次确认",
+    apply_started: "正在重启 Android…",
     safe_cleared: "重启后 KriZygisk 将再次启动",
     saved: "已保存",
     load_failed: "读取模块状态失败",
@@ -791,6 +811,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("btn-report").addEventListener("click", createReport);
   $("btn-safe-retry").addEventListener("click", clearSafeMode);
+  $("btn-apply").addEventListener("click", applyUpdate);
   $("exclude-unmount").addEventListener("change", (event) => {
     saveToggle(event.target, "exclude_unmount");
   });
@@ -1293,6 +1314,7 @@ function parseSectionOutput(stdout) {
     mem: decodeBase64Utf8(sections.MEM || ""),
     monitorMode: decodeBase64Utf8(sections.MM || "").trim(),
     guard: decodeBase64Utf8(sections.BG || ""),
+    apply: decodeBase64Utf8(sections.AP || ""),
   };
 }
 
@@ -1376,6 +1398,8 @@ function unifiedStatusCommand() {
     `  base64 < ${CONFIG_DIR}/modules.status 2>/dev/null`,
     '  echo "---BG---"',
     `  base64 < ${CONFIG_DIR}/boot_guard.status 2>/dev/null`,
+    '  echo "---AP---"',
+    `  { [ -f ${MODULE_DIR}/.apply_pending ] && echo pending=1; command -v ksud >/dev/null 2>&1 && ksud 2>&1 | grep -q soft-reboot && echo soft=1; } | base64`,
     '  echo "---MM---"',
     `  base64 < ${CONFIG_DIR}/monitor_mode 2>/dev/null`,
     '  echo "---MEM---"',
@@ -1456,6 +1480,7 @@ async function refresh(showSuccessToast) {
       mem: parseMemory(sections.mem),
       monitorMode: sections.monitorMode,
       guard: parseProp(sections.guard),
+      apply: parseProp(sections.apply),
     };
     renderOverview();
 
@@ -1537,6 +1562,7 @@ function renderOverview() {
   renderStatus("v-daemon", daemon.status);
   renderHero(overallTone(monitor, zygote.status, daemon.status));
   renderSafeMode(snapshot.guard || {});
+  renderApplyPending(snapshot.apply || {});
 
   renderModules(modules);
   renderWatch(snapshot.watch);
@@ -1588,6 +1614,31 @@ function renderSafeMode(g) {
   $("hero").className = "hero tone-warn";
   $("hero-title").textContent = t("safe_title");
   $("hero-sub").textContent = t("safe_hint", { n });
+}
+
+// An update installed live (hotinstall.sh): the old version runs until Android restarts.
+function renderApplyPending(a) {
+  const pending = a.pending === "1";
+  $("v-apply").hidden = !pending;
+  if (!pending) return;
+  const soft = a.soft === "1";
+  $("v-apply-text").textContent = t(soft ? "apply_hint" : "apply_hint_reboot");
+  $("btn-apply").hidden = !soft;
+}
+
+async function applyUpdate() {
+  const exec = getExec();
+  const button = $("btn-apply");
+  if (!exec || button.disabled) return;
+  if (button.dataset.armed !== "1") {
+    button.dataset.armed = "1";
+    button.textContent = t("apply_confirm");
+    setTimeout(() => { button.dataset.armed = ""; button.textContent = t("apply_now"); }, 4000);
+    return;
+  }
+  button.disabled = true;
+  showToast("apply_started");
+  try { await exec("ksud soft-reboot >/dev/null 2>&1 &"); } finally { button.disabled = false; }
 }
 
 async function clearSafeMode() {
