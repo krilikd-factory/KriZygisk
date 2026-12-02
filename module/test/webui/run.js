@@ -64,12 +64,12 @@ async function open(browser, opt) {
     ok(r.langs.join() === 'ru,en', 'exactly two languages, ru and en: ' + r.langs);
     ok(!diff(r.ru, r.en).length && !diff(r.en, r.ru).length, 'RU/EN key parity: ' + diff(r.ru, r.en) + ' / ' + diff(r.en, r.ru));
     ok(!r.ph.length, 'placeholders differ between languages: ' + r.ph);
-    ok([...html.matchAll(/data-lang="([a-zA-Z-]+)"/g)].map((m) => m[1]).join() === 'ru,en', 'language selector RU, EN');
+    ok([...html.matchAll(/data-lang="?([a-zA-Z-]+)(?=["\s>])/g)].map((m) => m[1]).join() === 'ru,en', 'language selector RU, EN');
     // Chinese and Arabic are gone with everything that served them: no table, no menu entry, no
     // right-to-left rules, no bidi isolates, no CJK font, no Arabic or CJK text.
     ok(!/\brtl\b|\[dir|:dir\(|\bdir\s*=|\.dir\b|\bzh\b|zh-Han|\bar:|["']ar["']|-inline-|text-align:\s*(start|end)|Noto Sans [ST]C/i.test(html + css + src), 'no RTL, ar or zh left in the shipped files');
     ok(!/[\u0600-\u06ff\u2066-\u2069\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/.test(html + css + src), 'no Arabic, CJK or bidi isolate characters in the shipped files');
-    const used = new Set([...html.matchAll(/data-i18n(?:-placeholder|-aria)?="([a-z_]+)"/g)].map((m) => m[1]).concat([...src.matchAll(/\bt\("([a-z_]+)"/g)].map((m) => m[1])));
+    const used = new Set([...html.matchAll(/data-i18n(?:-placeholder|-aria)?="?([a-z_]+)(?=["\s>])/g)].map((m) => m[1]).concat([...src.matchAll(/\bt\("([a-z_]+)"/g)].map((m) => m[1])));
     const missing = [...used].filter((k) => !r.ru.includes(k));
     ok(!missing.length, 'keys used but not in ru: ' + missing);
     const dyn = { wm_: ['inotify', 'degraded', 'error', 'starting', 'stopped', 'missing'], ws_: ['active', 'ancestor', 'lost'], wr_: ['initial', 'applied', 'unchanged', 'error', 'none'],
@@ -78,7 +78,7 @@ async function open(browser, opt) {
     ok(!dmiss.length, 'dynamic status keys missing in ru: ' + dmiss);
     ok(!/setInterval\s*\(/.test(src), 'setInterval in script.js');
     ok(!/NyaZygisk|nkbe\.top/i.test(html + css) && !/NyaZygisk|nkbe\.top/.test(src.replace(/nyazygisk\.lang/g, '')), 'foreign branding or URL in the WebUI');
-    ok(/<html lang="ru">/.test(html) && /<title>KriZygisk<\/title>/.test(html) && /content="#000000"/.test(html), 'lang/title/theme-color');
+    ok(/<html lang="?ru"?>/.test(html) && /<title>KriZygisk<\/title>/.test(html) && /content="?#000000"?/.test(html), 'lang/title/theme-color');
     await p.context().close();
   }
 
@@ -239,7 +239,7 @@ async function open(browser, opt) {
       return { main: getComputedStyle(document.querySelector('main')).paddingTop, tab: getComputedStyle(document.querySelector('.tabbar')).bottom, htmlBg: getComputedStyle(document.documentElement).backgroundImage };
     });
     ok(pad.main === '56px' && pad.tab === '34px', 'insets applied top/bottom ' + JSON.stringify(pad));
-    ok(/mui\.kernelsu\.org\/internal\/insets\.css/.test(html) && html.indexOf('insets.css') < html.indexOf('<link rel="stylesheet" href="style.css">'), 'insets stylesheet requested before style.css');
+    ok(/mui\.kernelsu\.org\/internal\/insets\.css/.test(html) && html.indexOf('insets.css') < html.search(/<link rel="?stylesheet"? href="?style\.css"?>/), 'insets stylesheet requested before style.css');
     await ctx.close();
     for (const w of [320, 360, 412]) {
       const c = await open(browser, { width: w, storage: { 'krizygisk.theme': 'glass' } });

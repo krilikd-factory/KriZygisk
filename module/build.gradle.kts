@@ -168,6 +168,118 @@ androidComponents.onVariants { variant ->
                     .map { it.trim() }
                     .filterNot { it.isEmpty() || (dropSlashComments && it.startsWith("//")) }
                     .joinToString(separator = "\n", postfix = "\n")
+                // index.html after the line squeeze: a tag-aware pass that changes only markup,
+                // never what the parser builds or the page renders.
+                // - Attribute values lose their quotes where HTML allows an unquoted value
+                //   (non-empty, none of whitespace " ' = < > `); a `/>` right after one gets
+                //   a space so the slash stays the self-closing mark.
+                // - A whitespace-only text node goes when it lies between two block-level tags
+                //   (or inside an <svg>), where it renders nothing; elsewhere (around span,
+                //   button, label, input, text) it stays as it is.
+                // - Text, comments, <!doctype> and the contents of script/style/pre/textarea are
+                //   copied unchanged.
+                fun minifyHtml(src: String): String {
+                    val raw = setOf("script", "style", "pre", "textarea")
+                    val block = setOf("html", "head", "body", "main", "header", "footer", "nav", "section", "article",
+                        "aside", "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "details", "summary",
+                        "title", "meta", "link", "script", "style", "form", "fieldset", "table", "thead", "tbody", "tr")
+                    val svgInner = setOf("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "g",
+                        "defs", "lineargradient", "radialgradient", "stop")
+                    val unsafe = " \t\n\r\u000c\"'=<>`"
+                    // Tokens: a tag (name, closing) or text; text = null name.
+                    data class Tok(val text: String, val name: String? = null, val closing: Boolean = false)
+                    val toks = ArrayList<Tok>()
+                    var i = 0
+                    val n = src.length
+                    while (i < n) {
+                        val c = src[i]
+                        val next = if (i + 1 < n) src[i + 1] else ' '
+                        if (c == '<' && next == '!') {
+                            val end = if (src.startsWith("<!--", i)) src.indexOf("-->", i).let { if (it < 0) n else it + 3 }
+                                      else src.indexOf('>', i).let { if (it < 0) n else it + 1 }
+                            toks.add(Tok(src.substring(i, end), "!"))
+                            i = end
+                        } else if (c == '<' && (next.isLetter() || (next == '/' && i + 2 < n && src[i + 2].isLetter()))) {
+                            val closing = next == '/'
+                            var j = i + (if (closing) 2 else 1)
+                            val ns = j
+                            while (j < n && !src[j].isWhitespace() && src[j] != '>' && src[j] != '/') j++
+                            val name = src.substring(ns, j)
+                            val out = StringBuilder("<").append(if (closing) "/" else "").append(name)
+                            var lastUnquoted = false
+                            var selfClosing = false
+                            while (true) {
+                                while (j < n && src[j].isWhitespace()) j++
+                                check(j < n) { "index.html: unterminated <$name" }
+                                if (src[j] == '>') { j++; break }
+                                if (src[j] == '/' && j + 1 < n && src[j + 1] == '>') { selfClosing = true; j += 2; break }
+                                val as0 = j
+                                while (j < n && !src[j].isWhitespace() && src[j] != '=' && src[j] != '>' &&
+                                       !(src[j] == '/' && j + 1 < n && src[j + 1] == '>')) j++
+                                check(j > as0) { "index.html: bad attribute in <$name" }
+                                out.append(' ').append(src, as0, j)
+                                var k = j
+                                while (k < n && src[k].isWhitespace()) k++
+                                lastUnquoted = false
+                                if (k < n && src[k] == '=') {
+                                    k++
+                                    while (k < n && src[k].isWhitespace()) k++
+                                    check(k < n) { "index.html: unterminated <$name" }
+                                    val q = src[k]
+                                    val value: String
+                                    if (q == '"' || q == '\'') {
+                                        val e = src.indexOf(q, k + 1)
+                                        check(e > 0) { "index.html: unterminated attribute value in <$name" }
+                                        value = src.substring(k + 1, e)
+                                        j = e + 1
+                                        if (value.isNotEmpty() && value.none { it in unsafe }) {
+                                            out.append('=').append(value); lastUnquoted = true
+                                        } else out.append('=').append(q).append(value).append(q)
+                                    } else {
+                                        val vs = k
+                                        while (k < n && !src[k].isWhitespace() && src[k] != '>') k++
+                                        value = src.substring(vs, k)
+                                        j = k
+                                        out.append('=').append(value); lastUnquoted = true
+                                    }
+                                }
+                            }
+                            if (selfClosing) out.append(if (lastUnquoted) " />" else "/>") else out.append('>')
+                            toks.add(Tok(out.toString(), name.lowercase(), closing))
+                            i = j
+                            val lname = name.lowercase()
+                            if (!closing && !selfClosing && lname in raw) {
+                                val e = src.indexOf("</$lname", i, ignoreCase = true)
+                                check(e >= 0) { "index.html: unterminated <$lname>" }
+                                if (e > i) toks.add(Tok(src.substring(i, e), "#raw"))
+                                i = e
+                            }
+                        } else {
+                            var j = src.indexOf('<', i + 1)
+                            while (j in 0 until n - 1 && !(src[j + 1].isLetter() || src[j + 1] == '/' || src[j + 1] == '!'))
+                                j = src.indexOf('<', j + 1)
+                            if (j < 0) j = n
+                            toks.add(Tok(src.substring(i, j)))
+                            i = j
+                        }
+                    }
+                    fun isTag(t: Tok?) = t?.name != null && t.name != "#raw"
+                    fun leftQuiet(t: Tok?) = isTag(t) && (t!!.name == "!" || t.name in block || t.name in svgInner ||
+                        (t.name == "svg" && !t.closing))
+                    fun rightQuiet(t: Tok?) = isTag(t) && (t!!.name in block || t.name in svgInner ||
+                        (t.name == "svg" && t.closing))
+                    val sb = StringBuilder()
+                    toks.forEachIndexed { idx, t ->
+                        val drop = t.name == null && t.text.isBlank() &&
+                            leftQuiet(toks.getOrNull(idx - 1)) && rightQuiet(toks.getOrNull(idx + 1))
+                        if (!drop) sb.append(t.text)
+                    }
+                    val result = sb.toString()
+                    // Same tags in the same order (names only), or the original stays.
+                    fun tags(s: String) = Regex("<(/?[A-Za-z][A-Za-z0-9-]*)").findAll(s).map { it.groupValues[1].lowercase() }.toList()
+                    check(tags(result) == tags(src)) { "index.html: the tag sequence changed while minifying" }
+                    return result
+                }
                 webroot.listFiles()?.forEach { f ->
                     when (f.extension) {
                         "js" -> if (!esbuild(f)) { logger.warn("esbuild unavailable: ${f.name} squeezed line by line"); f.writeText(squeeze(f.readText(), true)) }
@@ -183,7 +295,7 @@ androidComponents.onVariants { variant ->
                                 js.delete()
                                 "<script>$body</script>"
                             }
-                            f.writeText(squeeze(page, true))
+                            f.writeText(minifyHtml(squeeze(page, true)))
                         }
                     }
                 }
