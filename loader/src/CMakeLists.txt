@@ -52,3 +52,5 @@ target_include_directories(libzygisk_ptrace.so PRIVATE include)
 target_compile_options(libzygisk_ptrace.so PRIVATE -fno-threadsafe-statics -funwind-tables -fasynchronous-unwind-tables)
 target_link_options(libzygisk_ptrace.so PRIVATE "-Wl,-mllvm,-enable-machine-outliner=never")
 target_link_libraries(libzygisk_ptrace.so log common)
+
+add_subdirectory(daemon)

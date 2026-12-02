@@ -9,6 +9,10 @@ val verCode: Int by rootProject.extra
 val verName: String by rootProject.extra
 val commitHash: String by rootProject.extra
 val workDirectory: String by rootProject.extra
+val minAPatchVersion: Int by rootProject.extra
+val minKsuVersion: Int by rootProject.extra
+val maxKsuVersion: Int by rootProject.extra
+val minMagiskVersion: Int by rootProject.extra
 
 fun Project.findInPath(executable: String, property: String): String? {
     val pathEnv = System.getenv("PATH")
@@ -78,6 +82,11 @@ android {
             // PAGE_SIZE macro, so page sizes come from the running kernel. 4 KiB kernels load
             // 16 KiB-aligned files unchanged. Checked by module/test/elf_pages/check.py.
             arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+            // Root-implementation version gates of the daemon (zygiskd, loader/src/daemon).
+            arguments += "-DMIN_APATCH_VERSION=$minAPatchVersion"
+            arguments += "-DMIN_KSU_VERSION=$minKsuVersion"
+            arguments += "-DMAX_KSU_VERSION=$maxKsuVersion"
+            arguments += "-DMIN_MAGISK_VERSION=$minMagiskVersion"
         }
     }
 

@@ -5,7 +5,8 @@
 #
 #   run.sh [-j N] [name-substring...]      FAST=1 run.sh (skip the sanitizer build)
 #
-# Needs: clang (or CC), readelf (optional cross-check), /bin/sh. Linux only (inotify, memfd).
+# Needs: clang (or CC), readelf (optional cross-check), /bin/sh, the lsplt submodule (the
+# loader client includes its logging header, as in common_host). Linux only (inotify, memfd).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
