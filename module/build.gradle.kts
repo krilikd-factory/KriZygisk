@@ -137,7 +137,19 @@ androidComponents.onVariants { variant ->
                     when (f.extension) {
                         "js" -> if (!esbuild(f)) { logger.warn("esbuild unavailable: ${f.name} squeezed line by line"); f.writeText(squeeze(f.readText(), true)) }
                         "css" -> if (!esbuild(f)) f.writeText(squeeze(f.readText().replace(Regex("/\\*[\\s\\S]*?\\*/"), ""), false))
-                        "html" -> f.writeText(squeeze(f.readText().replace(Regex("<!--[\\s\\S]*?-->"), ""), true))
+                        "html" -> {
+                            // The inline <script> in the page head (theme before first paint) goes
+                            // through esbuild as well; it is two IIFEs, so no top-level name is
+                            // involved. Unchanged when esbuild is unavailable.
+                            val page = Regex("<script>([\\s\\S]*?)</script>").replace(f.readText().replace(Regex("<!--[\\s\\S]*?-->"), "")) { m ->
+                                val js = File(f.path + ".inline.js")
+                                js.writeText(m.groupValues[1])
+                                val body = if (esbuild(js)) js.readText().trim() else m.groupValues[1]
+                                js.delete()
+                                "<script>$body</script>"
+                            }
+                            f.writeText(squeeze(page, true))
+                        }
                     }
                 }
 

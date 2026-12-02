@@ -348,17 +348,6 @@ svg {
   color: var(--muted);
 }
 
-.card-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.card-title-row .card-title {
-  margin: 0;
-}
-
 .count {
   min-width: 24px;
   height: 24px;
