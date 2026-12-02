@@ -20,7 +20,7 @@
   --bad-bg: #FBE9E7;
   --toast: rgba(255, 255, 255, 0.92);
   --radius: 20px;
-  --font: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Noto Sans SC", sans-serif;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: ui-monospace, "Roboto Mono", "SFMono-Regular", Menlo, monospace;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -506,7 +506,7 @@ svg {
 }
 
 .setting-row > .segmented {
-  margin-inline-start: auto;
+  margin-left: auto;
 }
 
 .setting-row.stacked {
@@ -708,7 +708,7 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
   text-align: right;
   overflow-wrap: anywhere;
   min-width: 0;
-  margin-inline-start: auto;
+  margin-left: auto;
 }
 
 .kv-value[data-tone="good"],
@@ -1009,15 +1009,6 @@ html[data-theme="dark"] .tabbar {
   box-shadow: var(--cap-shadow);
 }
 
-/* Right to left (Arabic): mirror the switches, the theme thumb and the ASB tile marker;
- * code-like values keep their own direction. */
-html[dir="rtl"] .switch::after { left: auto; right: 2px; }
-html[dir="rtl"] .toggle-row input:checked ~ .switch::after { transform: translateX(-19px); }
-html[dir="rtl"] .theme-toggle::before { left: auto; right: 4px; }
-html[dir="rtl"][data-theme="light"] .theme-toggle::before { transform: translateX(-34px); }
-html[dir="rtl"][data-theme="glass"] .theme-toggle::before { transform: translateX(-68px); }
-html[dir="rtl"] .mono { direction: ltr; unicode-bidi: isolate; }
-
 /* Header actions: theme switch + reload */
 
 .header-actions {
@@ -1273,7 +1264,7 @@ html[data-theme="glass"] .theme-toggle::before {
 }
 .status-row + .status-row {
   border-top: 0;
-  border-inline-start: 1px solid var(--line);
+  border-left: 1px solid var(--line);
 }
 .status-row .label {
   font-size: 12px;
@@ -1281,7 +1272,7 @@ html[data-theme="glass"] .theme-toggle::before {
 }
 .status-row .value {
   font-size: 13px;
-  text-align: start;
+  text-align: left;
   gap: 6px;
 }
 .status-row .value::before { width: 7px; height: 7px; }
@@ -1314,14 +1305,14 @@ html[data-theme="glass"] .theme-toggle::before {
 .tile-label { font-size: 13px; flex: 0 0 auto; }
 .tile-value {
   font-size: 14px;
-  text-align: end;
-  margin-inline-start: auto;
+  text-align: right;
+  margin-left: auto;
   min-width: 0;
   word-break: normal;
   overflow-wrap: anywhere;
 }
 .tile-value.mono { font-size: 12.5px; }
-.tile-sub { flex: 1 0 100%; text-align: end; }
+.tile-sub { flex: 1 0 100%; text-align: right; }
 
 details.more { margin-top: 10px; }
 details.more > summary {
@@ -1378,7 +1369,7 @@ html[data-theme="glass"] details.more > summary {
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  text-align: start;
+  text-align: left;
   cursor: pointer;
 }
 .fold-btn[aria-expanded="true"] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -1397,18 +1388,18 @@ html[data-theme="glass"] details.more > summary {
   color: var(--accent-text);
 }
 .fold-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.fold-top .count { margin-inline-start: auto; }
+.fold-top .count { margin-left: auto; }
 .fold-chev {
   width: 8px;
   height: 8px;
-  margin-inline-start: auto;
+  margin-left: auto;
   border-right: 2px solid var(--muted);
   border-bottom: 2px solid var(--muted);
   transform: rotate(45deg);
   margin-top: -4px;
   flex: 0 0 auto;
 }
-.fold-top .count + .fold-chev { margin-inline-start: 6px; }
+.fold-top .count + .fold-chev { margin-left: 6px; }
 .fold-btn[aria-expanded="true"] .fold-chev { transform: rotate(-135deg); margin-top: 4px; }
 .fold-title {
   font-size: 12px;
@@ -1454,7 +1445,7 @@ html[data-theme="glass"] .fold-btn {
 .lang-menu {
   position: absolute;
   top: calc(100% + 6px);
-  inset-inline-end: 0;
+  right: 0;
   z-index: 30;
   min-width: 150px;
   padding: 6px;
@@ -1476,7 +1467,7 @@ html[data-theme="glass"] .fold-btn {
   color: var(--text);
   font: inherit;
   font-size: 14px;
-  text-align: start;
+  text-align: left;
   cursor: pointer;
 }
 .lang-menu button[aria-pressed="true"] { background: var(--pill-wash, var(--accent-soft)); box-shadow: var(--pill-edge, none); color: var(--accent-text); font-weight: 700; }
@@ -1499,9 +1490,6 @@ html[data-theme="glass"] .lang-menu { background: var(--glass-strong); border-co
   .theme-toggle::before { top: 3px; left: 3px; width: 30px; height: 32px; }
   html[data-theme="light"] .theme-toggle::before { transform: translateX(30px); }
   html[data-theme="glass"] .theme-toggle::before { transform: translateX(60px); }
-  html[dir="rtl"] .theme-toggle::before { left: auto; right: 3px; }
-  html[dir="rtl"][data-theme="light"] .theme-toggle::before { transform: translateX(-30px); }
-  html[dir="rtl"][data-theme="glass"] .theme-toggle::before { transform: translateX(-60px); }
 }
 @media (max-width: 380px) {
   /* The narrowest phones: the title needs the logo's room; the logo stays in the tab icon. */

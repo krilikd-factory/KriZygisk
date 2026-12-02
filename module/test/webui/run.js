@@ -57,16 +57,18 @@ async function open(browser, opt) {
   // ---- static: parity, keys used, no polling, no foreign identity
   {
     const { p } = await open(browser);
-    const r = await p.evaluate(() => ({ langs: Object.keys(I18N), ru: Object.keys(I18N.ru), en: Object.keys(I18N.en), zh: Object.keys(I18N.zh), ar: Object.keys(I18N.ar),
-      ph: Object.keys(I18N.ru).filter((k) => ['en', 'zh', 'ar'].some((l) => (String(I18N.ru[k]).match(/\{[a-z]\}/g) || []).sort().join() !== (String(I18N[l][k]).match(/\{[a-z]\}/g) || []).sort().join())) }));
+    const r = await p.evaluate(() => ({ langs: Object.keys(I18N), ru: Object.keys(I18N.ru), en: Object.keys(I18N.en),
+      ph: Object.keys(I18N.ru).filter((k) => (String(I18N.ru[k]).match(/\{[a-z]\}/g) || []).sort().join() !== (String(I18N.en[k]).match(/\{[a-z]\}/g) || []).sort().join()) }));
     const set = (a) => new Set(a);
     const diff = (a, b) => a.filter((k) => !set(b).has(k));
-    ok(r.langs.slice().sort().join() === 'ar,en,ru,zh', 'exactly four languages: ' + r.langs);
+    ok(r.langs.join() === 'ru,en', 'exactly two languages, ru and en: ' + r.langs);
     ok(!diff(r.ru, r.en).length && !diff(r.en, r.ru).length, 'RU/EN key parity: ' + diff(r.ru, r.en) + ' / ' + diff(r.en, r.ru));
-    ok(!diff(r.ru, r.zh).length && !diff(r.zh, r.ru).length, 'RU/ZH key parity: ' + diff(r.ru, r.zh) + ' / ' + diff(r.zh, r.ru));
-    ok(!diff(r.ru, r.ar).length && !diff(r.ar, r.ru).length, 'RU/AR key parity: ' + diff(r.ru, r.ar) + ' / ' + diff(r.ar, r.ru));
     ok(!r.ph.length, 'placeholders differ between languages: ' + r.ph);
-    ok([...html.matchAll(/data-lang="([a-zA-Z-]+)"/g)].map((m) => m[1]).join() === 'ru,en,zh,ar', 'language selector RU, EN, 中文, العربية');
+    ok([...html.matchAll(/data-lang="([a-zA-Z-]+)"/g)].map((m) => m[1]).join() === 'ru,en', 'language selector RU, EN');
+    // Chinese and Arabic are gone with everything that served them: no table, no menu entry, no
+    // right-to-left rules, no bidi isolates, no CJK font, no Arabic or CJK text.
+    ok(!/\brtl\b|\[dir|:dir\(|\bdir\s*=|\.dir\b|\bzh\b|zh-Han|\bar:|["']ar["']|-inline-|text-align:\s*(start|end)|Noto Sans [ST]C/i.test(html + css + src), 'no RTL, ar or zh left in the shipped files');
+    ok(!/[\u0600-\u06ff\u2066-\u2069\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/.test(html + css + src), 'no Arabic, CJK or bidi isolate characters in the shipped files');
     const used = new Set([...html.matchAll(/data-i18n(?:-placeholder|-aria)?="([a-z_]+)"/g)].map((m) => m[1]).concat([...src.matchAll(/\bt\("([a-z_]+)"/g)].map((m) => m[1])));
     const missing = [...used].filter((k) => !r.ru.includes(k));
     ok(!missing.length, 'keys used but not in ru: ' + missing);
@@ -83,31 +85,37 @@ async function open(browser, opt) {
   // ---- language choice
   for (const [name, opt, want] of [
     ['default (en-US system)', { navLang: 'en-US' }, 'ru'], ['ru-RU system', { navLang: 'ru-RU' }, 'ru'], ['ru system', { navLang: 'ru' }, 'ru'],
-    ['zh-CN system', { navLang: 'zh-CN' }, 'zh'], ['zh-TW system', { navLang: 'zh-TW' }, 'zh'], ['ar-SA system', { navLang: 'ar-SA' }, 'ar'],
+    ['zh-CN system', { navLang: 'zh-CN' }, 'ru'], ['ar-SA system', { navLang: 'ar-SA' }, 'ru'],
     ['saved en', { storage: { 'krizygisk.lang': 'en' }, navLang: 'ru-RU' }, 'en'],
-    ['saved zh-Hans (earlier build)', { storage: { 'krizygisk.lang': 'zh-Hans' } }, 'zh'],
-    ['legacy NyaZygisk choice', { storage: { 'nyazygisk.lang': 'zh-Hant' } }, 'zh'], ['saved wins over legacy', { storage: { 'krizygisk.lang': 'ar', 'nyazygisk.lang': 'en' } }, 'ar'],
+    ['legacy NyaZygisk choice', { storage: { 'nyazygisk.lang': 'en' } }, 'en'], ['saved wins over legacy', { storage: { 'krizygisk.lang': 'ru', 'nyazygisk.lang': 'en' } }, 'ru'],
+    // A Chinese or Arabic choice saved by an earlier build no longer exists: skipped, never an error.
+    ['saved ar (earlier build)', { storage: { 'krizygisk.lang': 'ar' }, navLang: 'ar-SA' }, 'ru'],
+    ['saved zh (earlier build)', { storage: { 'krizygisk.lang': 'zh' } }, 'ru'],
+    ['saved zh-Hans (earlier build)', { storage: { 'krizygisk.lang': 'zh-Hans' } }, 'ru'],
+    ['legacy zh-Hant', { storage: { 'nyazygisk.lang': 'zh-Hant' } }, 'ru'],
+    ['saved ar, legacy en', { storage: { 'krizygisk.lang': 'ar', 'nyazygisk.lang': 'en' } }, 'en'],
     ['bogus saved value', { storage: { 'krizygisk.lang': '__proto__' }, navLang: 'en-GB' }, 'ru']]) {
-    const { p, ctx } = await open(browser, opt);
-    const r = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, cur: currentLang, pressed: document.querySelector('#lang-select [aria-pressed="true"]').dataset.lang }));
-    ok(r.lang === want && r.cur === want && r.pressed === want && r.dir === (want === 'ar' ? 'rtl' : 'ltr'), `language ${name}: ${JSON.stringify(r)}`);
+    const { p, ctx, errs } = await open(browser, opt);
+    const r = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: getComputedStyle(document.documentElement).direction, cur: currentLang, pressed: document.querySelector('#lang-select [aria-pressed="true"]').dataset.lang,
+      code: document.getElementById('v-lang-code').textContent, hero: document.getElementById('hero-title').textContent }));
+    ok(r.lang === want && r.cur === want && r.pressed === want && r.code === want.toUpperCase() && r.dir === 'ltr' && !errs.length, `language ${name}: ${JSON.stringify(r)} ${errs}`);
+    ok(r.hero === (want === 'en' ? 'All systems working' : 'Всё работает'), `language ${name}: hero text ${r.hero}`);
     await ctx.close();
   }
   {
     const { p, ctx } = await open(browser);
-    await p.click('#btn-lang'); await p.click('#lang-select [data-lang="ar"]');
-    let r = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, saved: localStorage.getItem('krizygisk.lang'), hero: document.getElementById('hero-title').textContent, kernelDir: getComputedStyle(document.getElementById('v-kernel')).direction }));
-    ok(r.lang === 'ar' && r.dir === 'rtl' && r.saved === 'ar' && r.hero === 'كل شيء يعمل' && r.kernelDir === 'ltr', 'switch to AR: rtl, storage, text, code values ltr ' + JSON.stringify(r));
-    await p.click('#btn-lang'); await p.click('#lang-select [data-lang="zh"]');
-    r = await p.evaluate(() => ({ dir: document.documentElement.dir, hero: document.getElementById('hero-title').textContent }));
-    ok(r.dir === 'ltr' && r.hero === '运行正常', 'switch to ZH: back to ltr ' + JSON.stringify(r));
-    await p.click('#btn-lang'); await p.click('#lang-select [data-lang="en"]');
-    r = await p.evaluate(() => ({ dir: document.documentElement.dir, lang: document.documentElement.lang, saved: localStorage.getItem('krizygisk.lang'), hero: document.getElementById('hero-title').textContent }));
-    ok(r.dir === 'ltr' && r.lang === 'en' && r.saved === 'en' && r.hero === 'All systems working', 'switch to EN ' + JSON.stringify(r));
+    await p.click('#btn-lang');
+    ok(await p.evaluate(() => [...document.querySelectorAll('#lang-select button')].map((b) => b.dataset.lang + ':' + b.textContent).join()) === 'ru:Русский,en:English', 'the menu offers Русский and English');
+    await p.click('#lang-select [data-lang="en"]');
+    let r = await p.evaluate(() => ({ lang: document.documentElement.lang, saved: localStorage.getItem('krizygisk.lang'), hero: document.getElementById('hero-title').textContent, code: document.getElementById('v-lang-code').textContent }));
+    ok(r.lang === 'en' && r.saved === 'en' && r.hero === 'All systems working' && r.code === 'EN', 'switch to EN ' + JSON.stringify(r));
+    await p.click('#btn-lang'); await p.click('#lang-select [data-lang="ru"]');
+    r = await p.evaluate(() => ({ lang: document.documentElement.lang, saved: localStorage.getItem('krizygisk.lang'), hero: document.getElementById('hero-title').textContent, code: document.getElementById('v-lang-code').textContent }));
+    ok(r.lang === 'ru' && r.saved === 'ru' && r.hero === 'Всё работает' && r.code === 'RU', 'switch back to RU ' + JSON.stringify(r));
     await ctx.close();
   }
 
-  // ---- no stray English/Chinese in RU
+  // ---- no stray English in RU
   {
     const { p, ctx } = await open(browser, { wait: 500 });
     const allow = /^(bit|root|KriZygisk|Zygisk|Zygote|ZN|Root|KernelSU|ABI|SDK|Android|PLT|YukiPLT|ByteHook|LSPlt|Liquid|Glass|ASB|AutoSystemBoost|DenyList|system_server|dmesg|UID|inotify|resetprop|OnePlus|ColorOS|config\.prop|spoof\.prop|packages\.list|UTF|NUL|RU|EN|ro\.[a-z_.]+|ksud|LSPosed|ZN Module|Developers|someone|Riru|module|surfaceflinger|arm64|android15|gabcdef|kri|abc1234|release|com\.[a-z_.]+|org\.[a-z_.]+)$/;
@@ -119,7 +127,6 @@ async function open(browser, opt) {
         for (let n = w.nextNode(); n; n = w.nextNode()) {
           const el = n.parentElement; if (!el || el.closest('[hidden]') || el.closest('#lang-select') || el.closest('script,style') || el.closest('.mono,.module-name,.module-desc,.module-version,.app-pkg,.app-label,.subtitle,.tile-value,.fold-sub')) continue;
           (n.nodeValue.match(/[A-Za-z][A-Za-z0-9_.\-]{2,}/g) || []).map((wd) => wd.replace(/[.\-]+$/, '')).forEach((wd) => { if (!allowRe.test(wd)) out.push(wd); });
-          if (/[一-鿿]/.test(n.nodeValue)) out.push('CJK:' + n.nodeValue.trim());
         }
         document.querySelectorAll('[aria-label],[placeholder]').forEach((e) => { const v = (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('placeholder') || ''); (v.match(/[A-Za-z]{3,}/g) || []).forEach((wd) => { if (!allowRe.test(wd)) out.push('attr:' + wd); }); });
       };
@@ -134,7 +141,7 @@ async function open(browser, opt) {
 
   // ---- layout matrix
   let cases = 0;
-  for (const scheme of ['dark', 'light']) for (const lang of ['ru', 'en', 'ar']) for (const width of [320, 360, 390, 412, 560]) for (const fs of [1, 1.3]) {
+  for (const scheme of ['dark', 'light']) for (const lang of ['ru', 'en']) for (const width of [320, 360, 390, 412, 560]) for (const fs of [1, 1.3]) {
     if (scheme === 'light' && (fs !== 1 || width === 390)) continue;
     const { p, ctx, errs } = await open(browser, { scheme, width, height: 800, storage: { 'krizygisk.lang': lang }, wait: 400 });
     cases++;
@@ -322,14 +329,14 @@ async function open(browser, opt) {
     const read = (p) => p.evaluate(() => ({ hidden: document.getElementById('t-hiding').hidden, v: document.getElementById('v-hiding').textContent,
       sub: document.getElementById('v-hiding-sub').textContent, tone: document.getElementById('v-hiding').dataset.tone || '' }));
     for (const [name, kh, lang, check] of [
-      ['kernel ru', KH_KERNEL, 'ru', (r) => !r.hidden && r.v === 'Ядро · ⁦SUSFS v1.5.9⁩' && /не дублирует/.test(r.sub) && r.tone === 'good'],
-      ['kernel en', KH_KERNEL, 'en', (r) => !r.hidden && r.v === 'Kernel · ⁦SUSFS v1.5.9⁩' && /does not repeat/.test(r.sub)],
+      ['kernel ru', KH_KERNEL, 'ru', (r) => !r.hidden && r.v === 'Ядро · SUSFS v1.5.9' && /не дублирует/.test(r.sub) && r.tone === 'good'],
+      ['kernel en', KH_KERNEL, 'en', (r) => !r.hidden && r.v === 'Kernel · SUSFS v1.5.9' && /does not repeat/.test(r.sub)],
       ['kernel forced, no susfs', KH_KERNEL.replace('susfs=detected', 'susfs=no_answer').replace('v1.5.9', ''), 'ru', (r) => !r.hidden && r.v === 'Ядро'],
       ['own', KH_OWN, 'ru', (r) => !r.hidden && r.v === 'KriZygisk' && r.sub === 'Размонтирует KriZygisk' && r.tone === ''],
-      ['own zh', KH_OWN, 'zh', (r) => !r.hidden && r.sub === '由 KriZygisk 卸载'],
+      ['own en', KH_OWN, 'en', (r) => !r.hidden && r.v === 'KriZygisk' && r.sub === 'KriZygisk unmounts'],
       ['missing file', '', 'ru', (r) => r.hidden],
       ['unknown owner', 'unmount_owner=magisk\n', 'ru', (r) => r.hidden],
-      ['hostile version', KH_KERNEL.replace('v1.5.9', '<img src=x onerror=alert(1)>'), 'ru', (r) => !r.hidden && r.v === 'Ядро · ⁦SUSFS⁩' && !/[<>]/.test(r.v)],
+      ['hostile version', KH_KERNEL.replace('v1.5.9', '<img src=x onerror=alert(1)>'), 'ru', (r) => !r.hidden && r.v === 'Ядро · SUSFS' && !/[<>]/.test(r.v)],
     ]) {
       const { p, ctx } = await open(browser, { status: { kh }, storage: { 'krizygisk.lang': lang }, wait: 400 });
       const r = await read(p);
