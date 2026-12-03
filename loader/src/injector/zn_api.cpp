@@ -251,20 +251,12 @@ void hyosDeliverAppSpecialized(const char* pkg_name, const char* se_info) {
 
     hyosCleanupChildHooks();
 
-    ZnHyosAppSpecializeArgs args = {process_name, package_name, se_info_buf};
-    LOGI("HYOS app specialized: process=%s package=%s se_info=%s", process_name,
-         package_name, se_info_buf);
-
-    for (int i = 0; i < g_hyos_module_count; ++i) {
-        if (g_hyos_modules[i].onAppSpecialized) {
-            g_hyos_modules[i].onAppSpecialized(&args);
-        }
-    }
-
     // The spawner anonymized what its own SELinux domain allowed (entry.cpp); a range whose
     // copy needed execmem there may succeed now that the child is in its app domain. Only
     // ranges still file-backed match, so the ones done before are not copied again. The
-    // image lock cannot be inherited held: hyosAtFork* hold it across fork().
+    // image lock cannot be inherited held: hyosAtFork* hold it across fork(). Done before
+    // the module callbacks: a thread one of them starts must not be writing to .data/.bss
+    // while those pages are being moved.
     if (g_hyos_anon_mem) {
         modloader::WithImagesLocked(
             [](void*) {
@@ -273,6 +265,16 @@ void hyosDeliverAppSpecialized(const char* pkg_name, const char* se_info) {
                 spoof_module_maps(/*clear_write_permission=*/true);
             },
             nullptr);
+    }
+
+    ZnHyosAppSpecializeArgs args = {process_name, package_name, se_info_buf};
+    LOGI("HYOS app specialized: process=%s package=%s se_info=%s", process_name,
+         package_name, se_info_buf);
+
+    for (int i = 0; i < g_hyos_module_count; ++i) {
+        if (g_hyos_modules[i].onAppSpecialized) {
+            g_hyos_modules[i].onAppSpecialized(&args);
+        }
     }
 }
 

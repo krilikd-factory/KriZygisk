@@ -377,7 +377,7 @@ where `zygisk::AppSpecializeArgs` puts it.
   check that a real `/memfd:jit-cache` RWX mapping is left alone.
 - **hyos_spawner scrub (`a0f25b0`), taken.** `entry()` drops our solist record, scrubs libc's
   atexit table and anonymizes `libzygisk.so` in the spawner; the forked child repeats the maps
-  pass (plus the module memfds) after `onAppSpecialized`. Ours also holds the custom linker's
+  pass (plus the module memfds) before `onAppSpecialized` (after it until `5ae11b5`, below). Ours also holds the custom linker's
   image lock across `fork()` in the HYOS `pthread_atfork` handlers, because the child pass takes
   that lock and must not inherit it held by a thread that is not there.
 - **TracerPid PLT hooks (`6372f53`), removed as upstream.** The open/openat/close/read hooks on
@@ -400,6 +400,7 @@ where `zygisk::AppSpecializeArgs` puts it.
 | Upstream commit | Taken | Left out, and why |
 |---|---|---|
 | `aeac50d` fix(hyos): restore spawner specialization hooks in forked app children | The forked app child takes the two spawner hooks (`selinux_android_setcontext`, `pthread_setname_np`) out before `onAppSpecialized`, the way each went in: LSPlt back to the original value (LSPlt then returns the image's own GOT pages), or `inlineUnhook`. Dobby's code write is replaced by ours (`quiesce::patch_code`, still under the thread freeze): a refused `mprotect` writes nothing and fails the hook instead of faulting, `inlineHook` rolls a half-made hook back, `inlineUnhook` reports a refused restore and leaves the target routed to the relocated original. After the last unhook the chain's two stubs point at the function itself. | The `MADV_DONTNEED` restore of the patched page. It drops the whole private page, so anything else written to that page (another hooker's patch, a relocation) would be lost with it, and telling that apart needs a compare against the file from inside the patch path. A refused restore is reported as failed instead. riscv64 (rv64hook, no Dobby) keeps its own patching. |
+| `5ae11b5` fix(zn,hyos,zygiskd): keep PLT backend ownership on multi-hook upgrade, harden COW discard, and fix hyos/inotify races | The HyperOS app child anonymizes its maps before the `onAppSpecialized` callbacks instead of after them, so a thread a module starts there cannot be writing to pages that are being moved. | The `memcmp` after `MADV_DONTNEED`: we do not have that restore (see `aeac50d`). `zygiskd.rs` flushing the flag cache on the watcher's first pass: our C daemon caches no answer before the watcher has delivered its first batch (`g_cache_allowed`). `g_direct_inline_targets` in `hasActiveHooks()`: an inline hook can only be made by a loaded ZN module, and loading one already keeps `libzygisk.so` resident (`g_zn_resident`), so nothing here depends on it. |
 
 Paid for in the same binaries: `config.prop` has one reader (`config_prop.hpp`) instead of three,
 Dobby's own `DobbyCodePatch` is no longer linked, and riscv64 does not read the engine choice it
