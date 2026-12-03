@@ -267,12 +267,13 @@ async function open(browser, opt) {
     ok(!/srp_not_hiding|не скрывает root|does not hide root/.test(html + src), 'hiding disclaimer removed from the WebUI');
     ok(/---ASB---/.test(src) && /AutoSystemBoost\/module\.prop|ASB_MODULE_DIR|\$a\/module\.prop/.test(src) && !/rm |touch |mv .*AutoSystemBoost/.test(src.split('---ASB---')[1].split('---CONFIG---')[0]), 'ASB probe is read-only');
     const cases = [
-      ['absent', '', /^Не установлен$/, /провайдером Zygisk/, false],
-      ['enabled + zygisk', 'installed=1\nversion=V66-test31\nversion_code=660\nzygisk=present\n', /^AutoSystemBoost V66-test31 · Включён$/, /Zygisk-часть ASB установлена/, true],
-      ['parked', 'installed=1\nversion=V66\nzygisk=parked\n', /Включён$/, /отложена \(zygisk\.off\)/, true],
-      ['disabled', 'installed=1\nversion=V66\ndisabled=1\nzygisk=absent\n', /Выключен$/, /не установлена/, false],
-      ['remove', 'installed=1\nversion=V66\nremove=1\n', /Будет удалён после перезагрузки$/, /^$/, false],
-      ['hostile', 'installed=1\nversion=<img src=x onerror=alert(1)>$(reboot)\nzygisk=present\n', /^AutoSystemBoost img srcx onerroralert\(1\)\(reboot\) · Включён$/, /установлена/, true],
+      ['absent', '', /^Не установлен$/, /^Модуль оптимизации$/, false],
+      ['enabled + zygisk', 'installed=1\nversion=V66-test31\nversion_code=660\nzygisk=present\n', /^V66-test31$/, /^Включён · Zygisk: есть$/, true],
+      ['parked', 'installed=1\nversion=V66\nzygisk=parked\n', /^V66$/, /^Включён · Zygisk: отложен$/, true],
+      ['disabled', 'installed=1\nversion=V66\ndisabled=1\nzygisk=absent\n', /^V66$/, /^Выключен · Zygisk: нет$/, false],
+      ['remove', 'installed=1\nversion=V66\nremove=1\n', /^V66$/, /^Будет удалён после перезагрузки$/, false],
+      ['no version', 'installed=1\nzygisk=present\n', /^AutoSystemBoost$/, /^Включён/, true],
+      ['hostile', 'installed=1\nversion=<img src=x onerror=alert(1)>$(reboot)\nzygisk=present\n', /^img srcx onerroralert\(1\)\(reboot\)$/, /есть/, true],
     ];
     for (const [name, asb, main, sub, on] of cases) {
       const c = await open(browser, { status: { asb } });
@@ -342,14 +343,14 @@ async function open(browser, opt) {
     const read = (p) => p.evaluate(() => ({ hidden: document.getElementById('t-hiding').hidden, v: document.getElementById('v-hiding').textContent,
       sub: document.getElementById('v-hiding-sub').textContent, tone: document.getElementById('v-hiding').dataset.tone || '' }));
     for (const [name, kh, lang, check] of [
-      ['kernel ru', KH_KERNEL, 'ru', (r) => !r.hidden && r.v === 'Ядро · SUSFS v1.5.9' && /не дублирует/.test(r.sub) && r.tone === 'good'],
-      ['kernel en', KH_KERNEL, 'en', (r) => !r.hidden && r.v === 'Kernel · SUSFS v1.5.9' && /does not repeat/.test(r.sub)],
-      ['kernel forced, no susfs', KH_KERNEL.replace('susfs=detected', 'susfs=no_answer').replace('v1.5.9', ''), 'ru', (r) => !r.hidden && r.v === 'Ядро'],
-      ['own', KH_OWN, 'ru', (r) => !r.hidden && r.v === 'KriZygisk' && r.sub === 'Размонтирует KriZygisk' && r.tone === ''],
-      ['own en', KH_OWN, 'en', (r) => !r.hidden && r.v === 'KriZygisk' && r.sub === 'KriZygisk unmounts'],
+      ['kernel ru', KH_KERNEL, 'ru', (r) => !r.hidden && r.v === 'Ядро' && r.sub === 'SUSFS v1.5.9' && r.tone === 'good'],
+      ['kernel en', KH_KERNEL, 'en', (r) => !r.hidden && r.v === 'Kernel' && r.sub === 'SUSFS v1.5.9'],
+      ['kernel forced, no susfs', KH_KERNEL.replace('susfs=detected', 'susfs=no_answer').replace('v1.5.9', ''), 'ru', (r) => !r.hidden && r.v === 'Ядро' && r.sub === 'KriZygisk не дублирует'],
+      ['own', KH_OWN, 'ru', (r) => !r.hidden && r.v === 'KriZygisk' && r.sub === 'Размонтирует сам' && r.tone === ''],
+      ['own en', KH_OWN, 'en', (r) => !r.hidden && r.v === 'KriZygisk' && r.sub === 'Unmounts by itself'],
       ['missing file', '', 'ru', (r) => r.hidden],
       ['unknown owner', 'unmount_owner=magisk\n', 'ru', (r) => r.hidden],
-      ['hostile version', KH_KERNEL.replace('v1.5.9', '<img src=x onerror=alert(1)>'), 'ru', (r) => !r.hidden && r.v === 'Ядро · SUSFS' && !/[<>]/.test(r.v)],
+      ['hostile version', KH_KERNEL.replace('v1.5.9', '<img src=x onerror=alert(1)>'), 'ru', (r) => !r.hidden && r.v === 'Ядро' && r.sub === 'SUSFS' && !/[<>]/.test(r.sub)],
     ]) {
       const { p, ctx } = await open(browser, { status: { kh }, storage: { 'krizygisk.lang': lang }, wait: 400 });
       const r = await read(p);

@@ -39,10 +39,10 @@ const I18N = {
     asb_enabled: "Включён",
     asb_disabled: "Выключен",
     asb_remove: "Будет удалён после перезагрузки",
-    asb_zy_present: "Zygisk-часть ASB установлена; статус связи — в самом ASB",
-    asb_zy_parked: "Zygisk-часть ASB отложена (zygisk.off)",
-    asb_zy_absent: "Zygisk-часть ASB не установлена",
-    asb_hint_absent: "AutoSystemBoost — модуль оптимизации; KriZygisk служит для него провайдером Zygisk",
+    asb_zy_present: "Zygisk: есть",
+    asb_zy_parked: "Zygisk: отложен",
+    asb_zy_absent: "Zygisk: нет",
+    asb_hint_absent: "Модуль оптимизации",
     kernel: "Ядро",
     crash_protection: "Защита от падений",
     denylist_mode: "Приложения из DenyList",
@@ -65,8 +65,8 @@ const I18N = {
     report_failed: "Не удалось собрать отчёт",
     hiding: "Скрытие",
     hiding_kernel: "Ядро",
-    hiding_sub_kernel: "Размонтирует ядро, KriZygisk не дублирует",
-    hiding_sub_own: "Размонтирует KriZygisk",
+    hiding_sub_kernel: "KriZygisk не дублирует",
+    hiding_sub_own: "Размонтирует сам",
     mem: "Память KriZygisk: {m} МБ",
     mem_parts: "монитор {a} · демон {b}",
     mem_comp: "компаньоны {c}",
@@ -96,7 +96,6 @@ const I18N = {
     theme_glass: "Liquid Glass",
     modules_none: "Нет активных модулей Zygisk",
     target: "Цель",
-    by_author: "Автор:",
     reloaded: "Обновлено",
     safe_title: "Безопасный режим",
     safe_hint: "Zygisk выключен: {n} загрузки подряд не завершились. Отчёт сохранит их следы.",
@@ -145,7 +144,7 @@ const I18N = {
     wm_starting: "Запускается",
     wm_stopped: "Остановлен",
     wm_missing: "Статуса пока нет (демон его ещё не записал)",
-    ws_active: "Каталог отслеживается",
+    ws_active: "Активно",
     ws_ancestor: "Ожидание появления каталога",
     ws_lost: "Не отслеживается",
     wr_initial: "Первая загрузка",
@@ -184,10 +183,10 @@ const I18N = {
     asb_enabled: "Enabled",
     asb_disabled: "Disabled",
     asb_remove: "Will be removed after reboot",
-    asb_zy_present: "ASB's Zygisk part is installed; its link status is shown in ASB",
-    asb_zy_parked: "ASB's Zygisk part is parked (zygisk.off)",
-    asb_zy_absent: "ASB's Zygisk part is not installed",
-    asb_hint_absent: "AutoSystemBoost is a tuning module; KriZygisk is its Zygisk provider",
+    asb_zy_present: "Zygisk: yes",
+    asb_zy_parked: "Zygisk: parked",
+    asb_zy_absent: "Zygisk: no",
+    asb_hint_absent: "Tuning module",
     kernel: "Kernel",
     crash_protection: "Crash protection",
     denylist_mode: "DenyList apps",
@@ -210,8 +209,8 @@ const I18N = {
     report_failed: "Could not create the report",
     hiding: "Hiding",
     hiding_kernel: "Kernel",
-    hiding_sub_kernel: "The kernel unmounts; KriZygisk does not repeat it",
-    hiding_sub_own: "KriZygisk unmounts",
+    hiding_sub_kernel: "KriZygisk does not repeat it",
+    hiding_sub_own: "Unmounts by itself",
     mem: "KriZygisk memory: {m} MB",
     mem_parts: "monitor {a} · daemon {b}",
     mem_comp: "companions {c}",
@@ -241,7 +240,6 @@ const I18N = {
     theme_glass: "Liquid Glass",
     modules_none: "No active Zygisk modules",
     target: "Target",
-    by_author: "by",
     reloaded: "Reloaded",
     safe_title: "Safe mode",
     safe_hint: "Zygisk is off: {n} boots in a row did not complete. A report keeps their evidence.",
@@ -290,7 +288,7 @@ const I18N = {
     wm_starting: "Starting",
     wm_stopped: "Stopped",
     wm_missing: "No status yet (the daemon has not written it)",
-    ws_active: "Directory watched",
+    ws_active: "Active",
     ws_ancestor: "Waiting for the directory to appear",
     ws_lost: "Not watched",
     wr_initial: "First load",
@@ -725,9 +723,9 @@ function renderAsb(asb) {
   }
   const version = String(asb.version || "").replace(/[^\w .()+-]/g, "").slice(0, 32);
   const state = asb.remove === "1" ? t("asb_remove") : asb.disabled === "1" ? t("asb_disabled") : t("asb_enabled");
-  $("v-asb").textContent = [version ? `AutoSystemBoost ${version}` : "AutoSystemBoost", state].join(" · ");
+  $("v-asb").textContent = version || "AutoSystemBoost";
   const zy = { present: "asb_zy_present", parked: "asb_zy_parked", absent: "asb_zy_absent" }[asb.zygisk];
-  $("v-asb-sub").textContent = zy ? t(zy) : "";
+  $("v-asb-sub").textContent = zy ? `${state} · ${t(zy)}` : state;
 }
 
 // Vendor skins report their version through their own properties; show whichever is set.
@@ -804,13 +802,11 @@ function parseModuleScan(rawText) {
       id: m.id,
       name: props.name || m.id,
       version: props.version || "",
-      author: props.author || "",
-      description: props.description || "",
     };
   });
 }
 
-// Merges the filesystem scan (names, versions, descriptions) with the daemon's view
+// Merges the filesystem scan (names, versions) with the daemon's view
 // (ZN type, targets, companions) keyed by module id.
 function mergeModules(scanned, reported) {
   const byId = new Map(reported.map((m) => [m.id, m]));
@@ -825,7 +821,7 @@ function mergeModules(scanned, reported) {
     };
   });
   byId.forEach((info) => {
-    merged.push({ id: info.id, name: info.id, version: "", author: "", description: "", ...info });
+    merged.push({ id: info.id, name: info.id, version: "", ...info });
   });
   return merged;
 }
@@ -875,24 +871,10 @@ function renderModules(modules) {
     }
     const stateBadge = moduleStateBadge(states.get(mod.id));
     if (stateBadge) badges.push(stateBadge);
-    const meta = [];
     if (isNext && mod.target && mod.target !== "zygote") {
-      meta.push(`<span>${escapeHtml(t("target"))}: <span class="mono">${escapeHtml(mod.target)}</span></span>`);
+      badges.push(`<span class="badge badge-next mono">${escapeHtml(mod.target)}</span>`);
     }
-    if (mod.author) {
-      meta.push(`<span>${escapeHtml(t("by_author"))} ${escapeHtml(mod.author)}</span>`);
-    }
-
-    return `
-      <article class="module">
-        <div class="module-head">
-          <h3 class="module-name">${escapeHtml(mod.name)}</h3>
-          ${mod.version ? `<span class="module-version">${escapeHtml(mod.version)}</span>` : ""}
-        </div>
-        ${mod.description ? `<p class="module-desc">${escapeHtml(mod.description)}</p>` : ""}
-        <div class="module-meta">${badges.join("")}${meta.join(" · ")}</div>
-      </article>
-    `;
+    return `<article class="module"><h3 class="module-name">${escapeHtml(mod.name)}</h3>${badges.join("")}${mod.version ? `<span class="module-version">${escapeHtml(mod.version)}</span>` : ""}</article>`;
   }).join("");
 }
 
@@ -1166,11 +1148,17 @@ function renderOverview() {
   const { data, root, rom, modules } = snapshot;
 
   const rootText = formatRootInfo(root, data.root_implementation);
-  $("v-root").textContent = rootText;
+  // Device tiles: the name large, the version on one small line under it.
+  const rootName = normalizeRootName(root.root);
+  const split = rootName && rootName !== "Unknown" && rootText.startsWith(rootName + " ");
+  $("v-root").textContent = split ? rootName : rootText;
+  $("v-root-sub").textContent = split ? rootText.slice(rootName.length + 1) : "";
   const romText = formatRomInfo(rom);
   $("v-rom").textContent = romText || "Android";
   renderAsb(snapshot.asb || {});
-  $("v-kernel").textContent = data.device_kernel || "-";
+  const kernel = String(data.device_kernel || "-"), dash = kernel.indexOf("-");
+  $("v-kernel").textContent = dash > 0 ? kernel.slice(0, dash) : kernel;
+  $("v-kernel-sub").textContent = dash > 0 ? kernel.slice(dash + 1) : "";
   $("v-sdk").textContent = data.device_sdk || "-";
   $("v-abi").textContent = data.device_abi || "-";
   $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? rootText : ""]
@@ -1295,6 +1283,7 @@ function renderFailure() {
   $("v-subtitle").textContent = "-";
   $("v-root").textContent = "-";
   $("v-kernel").textContent = "-";
+  $("v-root-sub").textContent = $("v-kernel-sub").textContent = "";
   $("v-asb").textContent = "-";
   $("v-asb-sub").textContent = "";
   $("t-asb").classList.remove("is-on");
@@ -1322,10 +1311,10 @@ function renderHiding(h) {
   }
   const kernel = owner === "kernel";
   const version = /^[A-Za-z0-9._-]{1,32}$/.test(String(h.susfs_version || "")) ? h.susfs_version : "";
-  const susfs = code(h.susfs) === "detected" ? ` · SUSFS${version ? ` ${version}` : ""}` : "";
-  $("v-hiding").textContent = kernel ? `${t("hiding_kernel")}${susfs}` : "KriZygisk";
+  const susfs = kernel && code(h.susfs) === "detected" ? `SUSFS${version ? ` ${version}` : ""}` : "";
+  $("v-hiding").textContent = kernel ? t("hiding_kernel") : "KriZygisk";
   $("v-hiding").dataset.tone = kernel ? "good" : "";
-  $("v-hiding-sub").textContent = t(kernel ? "hiding_sub_kernel" : "hiding_sub_own");
+  $("v-hiding-sub").textContent = susfs || t(kernel ? "hiding_sub_kernel" : "hiding_sub_own");
 }
 
 // ---------------------------------------------------------------------------
