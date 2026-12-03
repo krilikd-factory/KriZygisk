@@ -28,14 +28,12 @@ const I18N = {
     tab_overview: "Обзор",
     tab_apps: "Приложения",
     tab_device: "Устройство",
-    info: "Устройство и окружение",
     modules: "Активные модули",
     settings: "Настройки",
     monitor: "Монитор",
     zygote: "Zygote",
     daemon: "Демон",
     root: "Root",
-    rom: "Система",
     asb_module: "Модуль ASB",
     asb_absent: "Не установлен",
     asb_enabled: "Включён",
@@ -62,7 +60,6 @@ const I18N = {
     ms_rejected: "Отклонён",
     ms_suspended: "Отключён до перезагрузки",
     suspended_banner: "{names}: уронил Zygote или system_server, отключён до перезагрузки",
-    diagnostics: "Диагностика",
     report_button: "Сохранить отчёт в «Загрузки»",
     report_saved: "Отчёт сохранён в «Загрузки»",
     report_failed: "Не удалось собрать отчёт",
@@ -176,14 +173,12 @@ const I18N = {
     tab_overview: "Overview",
     tab_apps: "Apps",
     tab_device: "Device",
-    info: "Device & environment",
     modules: "Active modules",
     settings: "Settings",
     monitor: "Monitor",
     zygote: "Zygote",
     daemon: "Daemon",
     root: "Root",
-    rom: "System",
     asb_module: "ASB module",
     asb_absent: "Not installed",
     asb_enabled: "Enabled",
@@ -210,7 +205,6 @@ const I18N = {
     ms_rejected: "Rejected",
     ms_suspended: "Off until reboot",
     suspended_banner: "{names}: crashed Zygote or system_server, off until reboot",
-    diagnostics: "Diagnostics",
     report_button: "Save report to Downloads",
     report_saved: "Report saved to Downloads",
     report_failed: "Could not create the report",
@@ -1174,8 +1168,7 @@ function renderOverview() {
   const rootText = formatRootInfo(root, data.root_implementation);
   $("v-root").textContent = rootText;
   const romText = formatRomInfo(rom);
-  $("v-rom").textContent = romText || "-";
-  $("t-rom").hidden = !romText;
+  $("v-rom").textContent = romText || "Android";
   renderAsb(snapshot.asb || {});
   $("v-kernel").textContent = data.device_kernel || "-";
   $("v-sdk").textContent = data.device_sdk || "-";

@@ -122,8 +122,13 @@
     </div>
 
     <div id="view-settings" class="view" hidden>
+      <div class="hero page-hero">
+        <div class="hero-head">
+          <div class="hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-set"/></svg></div>
+          <h2 class="hero-title" id="h-settings" data-i18n="settings">Settings</h2>
+        </div>
+      </div>
       <section class="card" aria-labelledby="h-settings">
-        <h2 class="sec" id="h-settings" data-i18n="settings">Settings</h2>
         <div class="setting-row stacked">
           <span class="strong" id="plt-engine-label" data-i18n="plt_engine">PLT hook engine</span>
           <div class="segmented wide-3" id="plt-engine-select" role="group" aria-labelledby="plt-engine-label">
@@ -167,16 +172,20 @@
     </div>
 
     <div id="view-device" class="view" hidden>
-      <section class="card" aria-labelledby="h-env">
-        <h2 class="sec" id="h-env" data-i18n="info">Device &amp; environment</h2>
+      <div class="hero page-hero">
+        <div class="hero-head">
+          <div class="hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-dev"/></svg></div>
+          <div>
+            <h2 class="hero-title" id="v-rom">Android</h2>
+            <span class="hero-sub"><span data-i18n="sdk">SDK</span> <span id="v-sdk">-</span> · <span class="mono" id="v-abi">-</span></span>
+          </div>
+        </div>
+      </div>
+      <section class="card" aria-labelledby="v-rom">
         <div class="tiles">
           <div class="tile">
             <span class="tile-label" data-i18n="root">Root</span>
             <span class="tile-value" id="v-root">-</span>
-          </div>
-          <div class="tile" id="t-rom" hidden>
-            <span class="tile-label" data-i18n="rom">System</span>
-            <span class="tile-value" id="v-rom">-</span>
           </div>
           <div class="tile tile-asb" id="t-asb">
             <span class="tile-label" data-i18n="asb_module">ASB module</span>
@@ -192,14 +201,9 @@
             <span class="tile-value" id="v-hiding">-</span>
             <span class="tile-sub" id="v-hiding-sub"></span>
           </div>
-          <div class="tile">
-            <span class="tile-label">Android</span>
-            <span class="tile-value"><span data-i18n="sdk">SDK</span> <span id="v-sdk">-</span> · <span class="mono" id="v-abi">-</span></span>
-          </div>
         </div>
       </section>
-      <section class="card" aria-labelledby="h-diag">
-        <h2 class="sec" id="h-diag" data-i18n="diagnostics">Diagnostics</h2>
+      <section class="card">
         <label class="toggle-row" for="dmesg-log">
           <span class="toggle-text">
             <span class="strong" data-i18n="dmesg_log">Log to dmesg</span>
@@ -266,11 +270,11 @@
       <span class="tab-label" data-i18n="tab_overview">Overview</span>
     </button>
     <button type="button" data-tab="settings">
-      <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
+      <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><g id="i-set"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></g></svg></span>
       <span class="tab-label" data-i18n="settings">Settings</span>
     </button>
     <button type="button" data-tab="device">
-      <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18h3"/></svg></span>
+      <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><g id="i-dev"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18h3"/></g></svg></span>
       <span class="tab-label" data-i18n="tab_device">Device</span>
     </button>
     <button type="button" data-tab="apps">

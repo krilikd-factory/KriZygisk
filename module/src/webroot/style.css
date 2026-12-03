@@ -1221,6 +1221,11 @@ html[data-theme="glass"] .theme-toggle::before {
 .hero { gap: min(14px, 1.2vh); padding: min(28px, 2.4vh) 14px 10px; flex: 1 0 auto; align-items: center; justify-content: center; text-align: center; }
 .hero-rows,
 .hero-safe { align-self: stretch; }
+/* Settings and Device open with the same kind of hero; their controls sit under it, near the
+ * tab bar and the thumb. */
+.page-hero { --tone: var(--accent); }
+.page-hero svg { display: block; }
+@media (max-height: 860px) { #view-device .hero-icon { display: none; } }
 .hero-rows {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1372,7 +1377,7 @@ html[data-theme="glass"] .lang-menu { background: var(--glass-strong); border-co
 /* The header has four controls since the language moved up: the brand gives way (the title
  * ellipsizes instead of running under the controls), and narrow phones get compact controls. */
 .header { gap: 8px; }
-.brand { flex: 1 1 auto; overflow: hidden; }
+.brand { flex: 1 1 auto; }
 .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 420px) {
   .header-actions { gap: 6px; }

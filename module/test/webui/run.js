@@ -453,9 +453,10 @@ async function open(browser, opt) {
       st: [...document.querySelectorAll('#view-settings > section, #view-device > section')].map((x) => x.parentNode.id.slice(5) + ':' + x.getAttribute('aria-labelledby')).join(),
       tabs: [...document.querySelectorAll('.tabbar button')].map((b) => b.dataset.tab).join(), folds: document.querySelectorAll('.fold-btn,.fold-panel,[aria-expanded="false"]:not(#btn-lang)').length,
       mods: document.getElementById('module-list').getBoundingClientRect().height > 0, n: document.getElementById('v-modules-count').textContent,
-      names: [...document.querySelectorAll('#module-list .module-name')].map((e) => e.textContent).join() }));
-    ok(r.ov === 'hero,h-modules' && r.st === 'settings:h-settings,device:h-env,device:h-diag' && r.tabs === 'overview,settings,device,apps' && !r.folds && r.mods && r.n === '2' && r.names === 'LSPosed,ZN Module',
-      'overview shows status and modules, then settings, then device and diagnostics: ' + JSON.stringify(r));
+      names: [...document.querySelectorAll('#module-list .module-name')].map((e) => e.textContent).join(),
+      heroes: [...document.querySelectorAll('.page-hero .hero-title')].map((e) => e.id).join(), brand: getComputedStyle(document.querySelector('.brand')).overflow }));
+    ok(r.ov === 'hero,h-modules' && r.st === 'settings:h-settings,device:v-rom,device:null' && r.heroes === 'h-settings,v-rom' && r.brand === 'visible' && r.tabs === 'overview,settings,device,apps' && !r.folds && r.mods && r.n === '2' && r.names === 'LSPosed,ZN Module',
+      'overview shows status and modules; settings and device open with a hero above their controls; the logo glow is not clipped: ' + JSON.stringify(r));
     await p.click('.tabbar button[data-tab="device"]');
     r = await p.evaluate(() => ({ dev: !document.getElementById('view-device').hidden, st: document.getElementById('view-settings').hidden, cur: document.querySelector('.tabbar [aria-current="page"]').dataset.tab,
       dmesg: document.getElementById('dmesg-log').closest('label').getBoundingClientRect().height > 0, kernel: document.getElementById('v-kernel').getBoundingClientRect().height > 0,

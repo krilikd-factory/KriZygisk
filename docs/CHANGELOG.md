@@ -4,7 +4,7 @@
 
 - ⚙️ First install starts with anonymous memory, the custom linker and init release after boot switched on, next to crash protection; updates keep saved settings.
 - 🪶 Settings: the four switches without descriptions, compact rows (WebUI ≈2 KB smaller after minification).
-- 🗂 New WebUI layout, no folds, four tabs, each on one screen without scrolling on a 6.7" phone: **Overview** is a centred status screen with the active modules under it (one-line description and author per module; a very long list scrolls inside its card, never the page); **Settings** holds the hook engine and the switches; **Device** holds device and environment and diagnostics; **Apps** keeps its list, the number of excluded apps is a badge on its tab. Sizes follow the screen height. WebUI ≈5 KB smaller after minification.
+- 🗂 New WebUI layout, no folds, four tabs, each on one screen without scrolling on a 6.7" phone: **Overview** is a centred status screen with the active modules under it (one-line description and author per module; a very long list scrolls inside its card, never the page); **Settings** and **Device** open with the same kind of hero (Device shows the system name, SDK and ABI there) and keep their switches and buttons under it, near the tab bar and the thumb; **Settings** holds the hook engine and the switches; **Device** holds the environment and diagnostics; **Apps** keeps its list, the number of excluded apps is a badge on its tab. Sizes follow the screen height. The header logo's glow is no longer cut into a square. WebUI ≈5 KB smaller after minification.
 - 🧹 Action shows the result, the checks and the modules only, without the technical log tail (the report still carries logcat and the kernel-log lines).
 
 ---
