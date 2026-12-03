@@ -545,6 +545,19 @@ async function open(browser, opt) {
     }
   }
 
+  // ---- owner 03.12: the top cards of Overview, Settings and Device are one size (the Settings
+  // card's height on the owner's screen), in both languages and on taller phones too.
+  for (const [w, h] of [[412, 830], [393, 850], [412, 915]]) for (const lang of ['ru', 'en']) {
+    const { p, ctx, errs } = await open(browser, { width: w, height: h, storage: { 'krizygisk.lang': lang }, wait: 400 });
+    const hs = [];
+    for (const tab of ['overview', 'settings', 'device']) {
+      await p.click(`.tabbar button[data-tab="${tab}"]`); await p.waitForTimeout(120);
+      hs.push(await p.evaluate((t) => document.querySelector(`#view-${t} .hero`).getBoundingClientRect().height, tab));
+    }
+    ok(Math.max(...hs) - Math.min(...hs) <= 1.5 && !errs.length, `top cards one size ${w}x${h} ${lang}: ${hs.map(Math.round)} ${errs}`);
+    await ctx.close();
+  }
+
   // ---- pages fill the screen at any height and density: the overview tiles and the app list end
   // just above the tab bar (no empty band below them), and a short screen still scrolls instead of
   // squeezing. Phones from 640 to 1100 CSS px tall, density 1 to 3.5.

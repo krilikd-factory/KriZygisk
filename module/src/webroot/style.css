@@ -248,12 +248,12 @@ svg {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: min(20px, 1.9vh);
+  gap: min(10px, 1vh);
 }
 
 .hero-icon {
-  width: min(58px, 5.6vh);
-  height: min(58px, 5.6vh);
+  width: min(54px, 5vh);
+  height: min(54px, 5vh);
   box-shadow: 0 0 0 7px color-mix(in srgb, var(--tone) 16%, transparent), 0 0 0 15px color-mix(in srgb, var(--tone) 7%, transparent);
   border-radius: 50%;
   background: var(--tone);
@@ -281,12 +281,15 @@ svg {
 .hero-title {
   margin: 0 0 2px;
   font-size: 22px;
+  line-height: 1.2;
   font-weight: 700;
   color: var(--tone);
 }
 
 .hero-sub {
+  display: block;
   font-size: 13px;
+  line-height: 1.3;
 }
 
 .hero-rows {
@@ -444,7 +447,7 @@ svg {
   align-items: stretch;
   justify-content: center;
   gap: 8px;
-  padding: 6px 0 10px;
+  padding: 4px 0 8px;
 }
 
 .toggle-row {
@@ -1195,14 +1198,24 @@ html[data-theme="glass"] .theme-toggle::before {
  * visible. Colours and contrast are the theme's; nothing here animates.
  * The hero is a centred status screen that takes the height the module list leaves, so the
  * overview always reaches the tab bar without empty cards. */
-.hero { gap: min(14px, 1.2vh); padding: min(28px, 2.4vh) 14px 10px; flex: 1 0 auto; align-items: center; justify-content: center; text-align: center; }
+.hero { gap: min(8px, .8vh); padding: min(18px, 1.8vh) 14px 8px; flex: 0 0 auto; min-height: clamp(176px, 25vh, 240px); align-items: center; justify-content: center; text-align: center; }
+/* Owner 03.12: the top cards of Overview, Settings and Device are one size, the Settings card's
+ * height on the owner's 6.7" screen (25vh: 207 px at 830). The spare height goes to the module
+ * list on Overview; on Settings and Device the controls follow the card. */
+/* The pages under those cards look filled: on Settings and Device the cards grow to the tab bar
+ * and the spare height goes into their rows, tiles and buttons (Overview gives it to the module
+ * list). A screen too short for the content still scrolls instead of squeezing. */
+.page-hero ~ .card { flex: 1; display: flex; flex-direction: column; }
+#view-settings .card > * { flex: 1; }
+#view-device .tiles { flex: 1; grid-auto-rows: 1fr; }
+#view-device .tile { justify-content: center; }
+.page-hero ~ .card + .card { justify-content: space-evenly; }
 .hero-rows,
 .hero-safe { align-self: stretch; }
 /* Settings and Device open with the same kind of hero; their controls sit under it, near the
  * tab bar and the thumb. */
 .page-hero { --tone: var(--accent); }
 .page-hero svg { display: block; }
-@media (max-height: 860px) { #view-device .hero-icon { display: none; } }
 .hero-rows {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1212,8 +1225,8 @@ html[data-theme="glass"] .theme-toggle::before {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 8px 10px;
+  gap: 2px;
+  padding: 5px 6px;
   min-width: 0;
 }
 .status-row + .status-row { border-left: 1px solid var(--line); }
@@ -1221,6 +1234,8 @@ html[data-theme="glass"] .theme-toggle::before {
   font-size: 12px;
   line-height: 1.25;
 }
+/* One line where it fits, so the top card keeps its height in English too; a narrow phone wraps. */
+@media (min-width: 380px) { .status-row .label { white-space: nowrap; } }
 .status-row .value {
   font-size: 13px;
   gap: 6px;
@@ -1228,7 +1243,8 @@ html[data-theme="glass"] .theme-toggle::before {
 .status-row .value::before { width: 7px; height: 7px; }
 .hero-foot {
   margin: 0;
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.3;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -1304,7 +1320,7 @@ html[data-theme="glass"] details.more > summary {
 /* The overview is exactly one screen: the hero takes the spare height, a long module list
  * scrolls inside its card instead of pushing the page under the tab bar. */
 main:has(> #view-overview:not([hidden])) { height: 100vh; }
-.mods { min-height: 0; overflow-y: auto; padding-block: 12px 10px; }
+.mods { flex: 1; min-height: 0; overflow-y: auto; padding-block: 12px 10px; }
 
 /* Section heading inside a card: small caps, with the module count on the right. */
 .sec {
