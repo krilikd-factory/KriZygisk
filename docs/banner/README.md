@@ -41,3 +41,13 @@ for the top edge to go up); the card draws the cover at alpha 0.18, so the text 
 `preview/PREVIEW_card_ru_360.png` is a **preview** (HTML mock of the card in Chromium: the real
 0.18 opacity, then full opacity, then full opacity with developer lines and font x1.3), not a
 device screenshot. Fonts and spacing on a phone differ.
+
+## GitHub banner (README)
+
+The README does not show the module card cover. `python3 docs/banner/build_svg.py --github >
+docs/banner/github.svg` writes a separate, symmetric banner in the layout of the ASB and KRILIKD
+banners (name and subtitle centred at the top, the icon in the middle of the helix);
+`node docs/banner/render.js docs/banner/github.svg docs/assets/banner-github.png` renders it (then the
+same 192-colour step as `render.sh`). The animated README cover `docs/assets/cover.svg` is built
+from it by AutoSystemBoost `docs/assets/brand/build_covers.py`, with the "one system" strip
+shared by the three projects. `banner.png` (the card cover) is not changed by either.

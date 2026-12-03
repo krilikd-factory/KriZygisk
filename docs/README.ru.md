@@ -4,6 +4,10 @@
 </p>
 
 <p align="center">
+  <img src="https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/docs/assets/cover.svg" alt="KriZygisk — одна система с ядром KRILIKD и AutoSystemBoost" width="100%">
+</p>
+
+<p align="center">
   <img src="https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/module/src/webroot/icon.svg" alt="KriZygisk" width="96">
 </p>
 

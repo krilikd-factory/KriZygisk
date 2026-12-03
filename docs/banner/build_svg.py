@@ -3,8 +3,16 @@
 horizontal place they had on the first cover (1672x941: name x 538-1218, icon 1272-1521, 250 px);
 DY moves the icon down, DY_NAME the name. The double helix is generated here: two strands half a turn apart,
 rungs between them, the strand in front drawn brighter.
-usage: python3 docs/banner/build_svg.py [DY [DY_NAME]] > docs/banner/banner.svg"""
+usage: python3 docs/banner/build_svg.py [DY [DY_NAME]] > docs/banner/banner.svg
+
+--github writes the GitHub README banner instead (docs/banner/github.svg, rendered to
+docs/assets/banner-github.png): not the module card, so nothing has to clear card text. It is
+laid out like the ASB and KRILIKD banners: the name centred at the top with a subtitle under it,
+the icon in the middle of the helix, on a crossing of the strands.
+usage: python3 docs/banner/build_svg.py --github > docs/banner/github.svg"""
 import math, sys
+GITHUB = "--github" in sys.argv
+sys.argv = [a for a in sys.argv if a != "--github"]
 W, H = 1672, 941
 DY = int(sys.argv[1]) if len(sys.argv) > 1 else 140          # icon offset
 DY_NAME = int(sys.argv[2]) if len(sys.argv) > 2 else 55      # name offset
@@ -89,7 +97,10 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewB
     <path d="{strand(math.pi)}" stroke="#17A57A" stroke-width="8"/>
     <path d="{strand(0)}" stroke="url(#strandA)" stroke-width="9"/>
   </g>
-  <g transform="translate(0 {NAME_BOTTOM}) scale(1 {NAME_STRETCH}) translate(0 -{NAME_BOTTOM})" font-family="Inter Display, Inter, sans-serif" font-weight="900" font-size="{NAME_SIZE}" letter-spacing="{NAME_SPACING}">
+  {{PARTS}}
+</svg>
+'''
+CARD_PARTS = f'''<g transform="translate(0 {NAME_BOTTOM}) scale(1 {NAME_STRETCH}) translate(0 -{NAME_BOTTOM})" font-family="Inter Display, Inter, sans-serif" font-weight="900" font-size="{NAME_SIZE}" letter-spacing="{NAME_SPACING}">
     <text x="{NAME_X}" y="{NAME_BASE}" fill="#0A2A1F" fill-opacity=".35" filter="url(#glassShade)">KriZygisk</text>
     <text id="name" x="{NAME_X}" y="{NAME_BASE}" fill="url(#glassBody)" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="1.6">KriZygisk</text>
     <text x="{NAME_X}" y="{NAME_BASE}" fill="url(#glassHi)">KriZygisk</text>
@@ -99,7 +110,32 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewB
     <g transform="translate({ICON / 2} {ICON / 2}) scale({ICON / 120 * 1.66:.3f}) translate(-32 -32)" fill="none" stroke="#02130E" stroke-width="5" stroke-linecap="round">
       <path d="M21 10c0 14 22 11 22 22s-22 8-22 22"/><path d="M43 10c0 14-22 11-22 22s22 8 22 22"/><path d="M26 19.5h12"/><path d="M26 44.5h12"/>
     </g>
+  </g>'''
+
+# GitHub banner: name and subtitle centred on the vertical axis, icon on the helix crossing at x 840.
+GI, GX, GY = 236, 840, HY
+GITHUB_PARTS = f'''<defs>
+    <radialGradient id="halo"><stop offset="0" stop-color="#0E6B4D" stop-opacity=".75"/><stop offset=".6" stop-color="#05170F" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#05170F" stop-opacity="0"/></radialGradient>
+    <filter id="iconGlow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="22"/></filter>
+  </defs>
+  <g font-family="Inter Display, Inter, sans-serif" font-weight="900" text-anchor="middle">
+    <g font-size="200" letter-spacing="-5">
+      <text x="{W / 2}" y="262" fill="#0A2A1F" fill-opacity=".35" filter="url(#glassShade)">KriZygisk</text>
+      <text x="{W / 2}" y="262" fill="url(#glassBody)" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="1.8">KriZygisk</text>
+      <text x="{W / 2}" y="262" fill="url(#glassHi)">KriZygisk</text>
+    </g>
+    <text x="{W / 2}" y="352" font-size="46" font-weight="800" letter-spacing="6" fill="#D9FBEF" fill-opacity=".92">ZYGISK · for every root</text>
   </g>
-</svg>
-'''
-sys.stdout.write(svg)
+  <circle cx="{GX}" cy="{GY}" r="{GI * .95:.0f}" fill="url(#halo)"/>
+  <circle cx="{GX}" cy="{GY}" r="{GI * .78:.0f}" fill="none" stroke="#3EE6B0" stroke-opacity=".28" stroke-width="2"/>
+  <circle cx="{GX}" cy="{GY}" r="{GI * .9:.0f}" fill="none" stroke="#3EE6B0" stroke-opacity=".14" stroke-width="2" stroke-dasharray="4 10"/>
+  <g transform="translate({GX - GI / 2} {GY - GI / 2})">
+    <rect width="{GI}" height="{GI}" rx="54" fill="#3EE6B0" opacity=".45" filter="url(#iconGlow)"/>
+    <rect width="{GI}" height="{GI}" rx="54" fill="url(#icon)" stroke="#B9FBE3" stroke-opacity=".55" stroke-width="2"/>
+    <rect x="8" y="6" width="{GI - 16}" height="{GI * .42:.0f}" rx="46" fill="url(#glassHi)" opacity=".5"/>
+    <g transform="translate({GI / 2} {GI / 2}) scale({GI / 120 * 1.66:.3f}) translate(-32 -32)" fill="none" stroke="#02130E" stroke-width="5" stroke-linecap="round">
+      <path d="M21 10c0 14 22 11 22 22s-22 8-22 22"/><path d="M43 10c0 14-22 11-22 22s22 8 22 22"/><path d="M26 19.5h12"/><path d="M26 44.5h12"/>
+    </g>
+  </g>'''
+sys.stdout.write(svg.replace("{PARTS}", GITHUB_PARTS if GITHUB else CARD_PARTS))
