@@ -1,5 +1,23 @@
 # KriZygisk
 
+## v2.9
+
+- 🍃 About 590 KB installed on arm64 (v2.8: ≈780 KB), no feature removed; release ZIP under 1 MB.
+- ⚙️ The daemon is plain C (230 → 82 KB): same requests, companions, ZN broker, crash guard and status files; 85 host cases incl. ASan + UBSan.
+- 🪶 Loader without heavy libc++ containers; release binaries without the compiler banner; build ids and unwind tables kept.
+- 🔄 KernelSU family: updates go live through hot install, WebUI "Apply" restarts userspace (~20 s) instead of rebooting.
+- 🛡 The daemon backs off accept() on fd/memory exhaustion.
+- 🌐 WebUI in Russian and English.
+
+---
+
+- 🍃 Около 590 КБ на устройстве (arm64; в v2.8 ≈780 КБ), ни одна функция не убрана; release-ZIP меньше 1 МБ.
+- ⚙️ Демон на чистом C (230 → 82 КБ): те же запросы, компаньоны, брокер ZN, защита от падений и файлы статуса; 85 хост-тестов, в том числе ASan + UBSan.
+- 🪶 Загрузчик без тяжёлых контейнеров libc++; в release-бинарниках нет строки компилятора; ID сборки и таблицы раскрутки сохранены.
+- 🔄 Семейство KernelSU: обновление включается горячей установкой, «Применить» в WebUI перезапускает userspace (~20 с) вместо перезагрузки.
+- 🛡 Демон не крутится на accept(), когда кончаются дескрипторы или память.
+- 🌐 WebUI на русском и английском.
+
 ## v2.8
 
 - 🧩 Modules read the right optional AppSpecializeArgs fields again (is_top_app was never true).
