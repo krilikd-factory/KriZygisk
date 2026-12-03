@@ -85,9 +85,9 @@ healthy; st
 ok "S1 healthy: version and one result in the first two lines" '[ "$(sed -n 1p <<<"$out")" = "KriZygisk v9.9-test" ] && [ "$(sed -n 2p <<<"$out")" = "Result: working" ] && [ "$rc" = 0 ]'
 ok "S1 every fact from its source" 'grep -qx "+ Zygote caught by exec_gate" <<<"$out" && grep -qx "+ Unmounting       kernel (SUSFS v1.5.9)" <<<"$out" && grep -qx "+ Crash protection on" <<<"$out" && grep -qx "+ Zygote 64-bit    injected" <<<"$out" && grep -qx "+ Zygote 32-bit    injected" <<<"$out" && grep -qx "+ Monitor          running" <<<"$out"'
 ok "S1 modules counted, one per line" 'grep -qx "Modules system_server: 2" <<<"$out" && [ "$(grep -c "^+ loaded     mod[AB]$" <<<"$out")" = 2 ]'
-ok "S1 summary and modules before the log, result also last" '[ "$(grep -n "^Modules" <<<"$out" | cut -d: -f1)" -lt "$(grep -n "^Technical log" <<<"$out" | cut -d: -f1)" ] && [ "$(tail -n 1 <<<"$out")" = "Result: working" ]'
+ok "S1 result also last" '[ "$(tail -n 1 <<<"$out")" = "Result: working" ]'
 ok "S1 no notes without a problem" '! grep -q "^Notes:" <<<"$out"'
-ok "S1 the log is filtered and separated" 'flat "$out" | grep -q "Welcome to KriZygisk" && ! grep -q unrelated <<<"$out" && [ "$(grep -c "^-----" <<<"$out")" = 3 ]'
+ok "S1 no log in the Action output, two separators" '! flat "$out" | grep -q "Welcome to KriZygisk" && ! grep -qi "technical log" <<<"$out" && [ "$(grep -c "^-----" <<<"$out")" = 2 ]'
 ok "S1 at most 44 characters a line" '[ "$(cw "$out")" -le 44 ]'
 healthy; rt detached zygote_64_status=injected daemon_64_status=running zygote_32_status=injected daemon_32_status=running; printf "ptrace_init_detached\n" > "$T/work/monitor_mode"; st
 ok "D1 init released after boot reads as a running monitor" 'grep -qx "+ Monitor          running, init released" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ] && [ "$(cw "$out")" -le 44 ]'
@@ -132,12 +132,12 @@ healthy; rt stopped zygote_64_status=unknown daemon_64_status=running monitor_st
 ok "E1 monitor stopped: error and exit 1" 'grep -qx "x Monitor          stopped (ptrace_failed)" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: error" ] && [ "$rc" = 1 ]'
 healthy; rt tracing zygote_64_status=not_injected daemon_64_status=crashed daemon_64_error=SIGSEGV; st
 ok "E2 not injected and a crashed daemon" 'grep -q "^x Zygote 64-bit    not injected, daemon" <<<"$out" && grep -q "SIGSEGV" <<<"$out" && [ "$rc" = 1 ]'
-# The log: partial lines and stderr, empty, very long.
+# The Action output carries no log: status reads neither logcat nor dmesg (the report has both).
 healthy
-printf '#!/bin/sh\necho "E/zygisk-ptrace64( 7): partial line without newline" >&2\nprintf "I/zygiskd64( 9): cut"\n' > "$T/bin/logcat"; st
-ok "L1 partial stdout and stderr: structure intact, stderr not mixed in" 'grep -q "cut" <<<"$out" && ! grep -q "partial line without newline" <<<"$out" && grep -qx "Result: working" <<<"$out"'
-printf '#!/bin/sh\ni=0; while [ $i -lt 4000 ]; do echo "I/zygiskd64( 1): line $i /data/adb/modules/x/zygisk/arm64-v8a.so {\\"k\\":\\"v\\"} https://example.invalid/a/b/c"; i=$((i+1)); done\n' > "$T/bin/logcat"; st
-ok "L2 a very long log: only its tail, under a marked header" 'grep -q "line 3999 " <<<"$out" && ! grep -q "line 3987 " <<<"$out" && grep -q "line 3988 " <<<"$out" && grep -q "^Technical log (tail" <<<"$out" && [ "$(cw "$out")" -le 44 ]'
+printf '#!/bin/sh\ntouch "%s/logcat_called"\n' "$T" > "$T/bin/logcat"
+printf '#!/bin/sh\ntouch "%s/dmesg_called"\n' "$T" > "$T/bin/dmesg2"; mv "$T/bin/dmesg" "$T/bin/dmesg.keep"; mv "$T/bin/dmesg2" "$T/bin/dmesg"; chmod +x "$T/bin/dmesg"; st
+ok "L1 status reads no log" '[ ! -e "$T/logcat_called" ] && [ ! -e "$T/dmesg_called" ] && grep -qx "Result: working" <<<"$out"'
+mv "$T/bin/dmesg.keep" "$T/bin/dmesg"
 printf '#!/bin/sh\necho "11-30 10:00:00.000 I/zygiskd64( 1): Welcome to KriZygisk"\necho "11-30 10:00:00.000 I/other( 2): unrelated"\n' > "$T/bin/logcat"
 # Safe resetprop: the last boot pass from its status file.
 healthy; st
@@ -169,12 +169,11 @@ ok "report lists zygisk modules only" 'grep -qx "modA enabled" "$T"/x/report-*/z
 ok "report work dir cleaned" '[ -z "$(ls -d "$D"/report-* 2>/dev/null)" ]'
 ok "no dmesg file when the kernel log has no KriZygisk lines" '[ ! -e "$T"/x/report-*/dmesg.txt ]'
 
-# A log buffer that turned over since boot: say so, and use the kernel-log mirror when present.
+# Kernel-log mirror: in the report only, never in the Action output.
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/logcat"
 printf '[ 5.1] krizygisk: daemon v2.7 started, root KernelSU, denylist_mode 2\n[ 5.2] other: noise\n' > "$T/dmesg_out"
 st
-ok "status explains an empty log" 'grep -q "no KriZygisk lines left in the log buffer" <<<"$out"'
-ok "status shows kernel-log key events only" 'grep -q "krizygisk: daemon v2.7 started" <<<"$out" && ! grep -q "other: noise" <<<"$out"'
+ok "status shows no kernel-log lines" '! grep -q "krizygisk: daemon" <<<"$out" && ! grep -q "other: noise" <<<"$out"'
 rm -rf "$T/x"; arc=$(run export); mkdir -p "$T/x" && tar -xzf "$arc" -C "$T/x"
 ok "report keeps the kernel-log key events" 'grep -q "krizygisk: daemon v2.7 started" "$T"/x/report-*/dmesg.txt && ! grep -q noise "$T"/x/report-*/dmesg.txt'
 ok "usage error" '! run bogus 2>/dev/null'

@@ -49,7 +49,7 @@ What sets it apart:
 >
 > 💤 **Quiet when idle.** The daemon does not wake up: changes come through inotify, with no polling and no timers. Extra threads leave on their own and the daemon starts no helper tools.
 >
-> 🔎 **Transparent.** The WebUI shows whether every module loaded. The Action button prints one result, a short status summary, the modules and a separate log tail, and a crash report takes one tap.
+> 🔎 **Transparent.** The WebUI shows whether every module loaded. The Action button prints one result, a short status summary and the modules (no log lines), and a crash report takes one tap.
 >
 > 🧾 **Honest.** A bad config never wipes your exclusion list, and system properties are never changed without your consent.
 >
@@ -171,7 +171,7 @@ APatch and Magisk always keep KriZygisk's own unmounting. The setting applies af
 - **Crash protection** (on by default, `crash_protection=0` turns it off). When Zygote or system_server crashes inside a module, the daemon reads the tombstone, finds the module by the ELF build id of its library and turns **only that module** off until the next reboot. Every other module keeps working, and the WebUI shows a banner. Strict on purpose: only Zygote and system_server, only the crashing frame (or the first frame past libc for an abort).
 - **Module results.** The WebUI marks each module *Loaded*, *Failed to load*, *No entry point*, *Rejected* or *Off until reboot*. Results come from the first process that loads modules after a start or a refresh, so ordinary app launches make no extra request.
 - **DenyList apps** (`denylist_mode`): *Ignore*, *No modules* (unmount, load nothing) or *With modules* (unmount, load modules; the default, as before).
-- **Action button and report.** The module's Action button prints one result line, a summary with a marker per row (`+` ok, `!` warning, `x` error, `?` unknown, `-` not applicable), the `system_server` modules and, after a separator, the last log lines; the result repeats as the last line because KernelSU Next scrolls to the end. It exits 1 when something is broken. *Create report* in the WebUI saves an archive to Downloads only when you tap; it holds the status, the KriZygisk log and the previous boot's Zygote and system_server crashes, without the exclusion list. When a boot does not complete, the next one keeps that boot's console log from pstore (local, root only).
+- **Action button and report.** The module's Action button prints one result line, a summary with a marker per row (`+` ok, `!` warning, `x` error, `?` unknown, `-` not applicable), and the `system_server` modules, with no log lines (the log goes into the report); the result repeats as the last line because KernelSU Next scrolls to the end. It exits 1 when something is broken. *Create report* in the WebUI saves an archive to Downloads only when you tap; it holds the status, the KriZygisk log and the previous boot's Zygote and system_server crashes, without the exclusion list. When a boot does not complete, the next one keeps that boot's console log from pstore (local, root only).
 - **Log to dmesg** (`dmesg_log=1`, off by default) copies key daemon events into the kernel log, so they survive a crash.
 
 ## 🚪 KRILIKD exec gate

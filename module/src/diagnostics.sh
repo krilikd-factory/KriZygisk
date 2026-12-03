@@ -357,21 +357,6 @@ status() {
     fi
     echo
     rule
-    echo "$(L 'Технический журнал (хвост; полный — экспорт отчёта)' 'Technical log (tail; full log: export a report)')" | wrap '  '
-    recent=$(logcat -d -v brief -t 3000 2>/dev/null | grep -iE 'zygisk' | tail -n 12)
-    if [ -n "$recent" ]; then
-      printf '%s\n' "$recent" | wrap '    '
-    else
-      # KriZygisk logs at boot and on events only, so a log buffer that has turned over since
-      # boot holds none of its lines.
-      echo "  $(L 'строк KriZygisk в буфере журнала уже нет (буфер перезаписан с момента загрузки); «Log to dmesg» сохраняет ключевые события в журнале ядра.' "no KriZygisk lines left in the log buffer; it has turned over since boot. 'Log to dmesg' keeps the key events in the kernel log.")" | wrap '  '
-    fi
-    kernel=$(dmesg 2>/dev/null | grep 'krizygisk: ' | tail -n 5)
-    if [ -n "$kernel" ]; then
-      echo "$(L 'Журнал ядра (ключевые события):' 'Kernel log (key events):')"
-      printf '%s\n' "$kernel" | wrap '    '
-    fi
-    rule
     echo "$(L 'Итог' 'Result'): $RES"
   } | render
   [ "$ERR" = 1 ] && return 1

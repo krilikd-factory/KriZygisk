@@ -27,7 +27,7 @@ function statusOut(o) {
 
 async function open(browser, opt) {
   opt = opt || {};
-  const ctx = await browser.newContext({ viewport: { width: opt.width || 360, height: opt.height || 780 }, colorScheme: opt.scheme || 'dark', reducedMotion: opt.motion || 'no-preference', locale: opt.locale || 'en-US' });
+  const ctx = await browser.newContext({ viewport: { width: opt.width || 360, height: opt.height || 780 }, colorScheme: opt.scheme || 'dark', reducedMotion: opt.motion || 'no-preference', locale: opt.locale || 'en-US', deviceScaleFactor: opt.scale || 1 });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(String(e)));
   await p.addInitScript((o) => {
@@ -518,6 +518,24 @@ async function open(browser, opt) {
     const n = await open(browser, { status: { mem: '' } });
     ok(await n.p.evaluate(() => document.getElementById('v-mem').hidden), 'no memory line without readings');
     await n.ctx.close();
+  }
+
+  // ---- pages fill the screen at any height and density: the overview tiles and the app list end
+  // just above the tab bar (no empty band below them), and a short screen still scrolls instead of
+  // squeezing. Phones from 640 to 1100 CSS px tall, density 1 to 3.5.
+  for (const [w, h, dpr] of [[360, 640, 3], [360, 780, 2], [412, 915, 2.625], [412, 1100, 3.5], [480, 1000, 1]]) {
+    const { p, ctx, errs } = await open(browser, { width: w, height: h, scale: dpr, wait: 400 });
+    // Scrolled to the end (a no-op when the page fits): the last tile or the list ends 0-40 px above the bar.
+    const fill = () => p.evaluate(() => { scrollTo(0, 1e6); const nav = document.querySelector('.tabbar').getBoundingClientRect().top;
+      const v = document.querySelector('.view:not([hidden])'), last = v.id === 'view-apps' ? document.querySelector('.list-card') : document.getElementById('btn-fold-modules');
+      const r = { gap: Math.round(nav - last.getBoundingClientRect().bottom), page: document.documentElement.scrollHeight, h: innerHeight }; scrollTo(0, 0); return r; });
+    let r = await fill();
+    ok(r.gap >= 0 && r.gap <= 40 && !errs.length, `overview fills ${w}x${h}@${dpr}: ${JSON.stringify(r)}`);
+    ok(r.page <= r.h + 1 || h < 700, `overview needs no scrolling on ${w}x${h}: ${JSON.stringify(r)}`);
+    await p.click('.tabbar button[data-tab="apps"]'); await p.waitForTimeout(150);
+    r = await fill();
+    ok(r.gap >= 0 && r.gap <= 40, `app list reaches the tab bar ${w}x${h}@${dpr}: ${JSON.stringify(r)}`);
+    await ctx.close();
   }
 
   await browser.close();
