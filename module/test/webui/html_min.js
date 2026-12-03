@@ -15,6 +15,8 @@ const path = require('path');
 const SRC = path.join(__dirname, '../../src/webroot');
 const REL = path.resolve(process.argv[2] || '');
 const SHOTS = process.argv[3] || '';
+// KZ_HTML_MIN_CPU_THROTTLE=<rate>: slow the page's CPU down, to try the test as a loaded runner sees it.
+const THROTTLE = Number(process.env.KZ_HTML_MIN_CPU_THROTTLE) || 1;
 if (!process.argv[2] || !fs.existsSync(path.join(REL, 'index.html'))) {
   console.log('usage: html_min.js <release webroot> [screenshot prefix]');
   process.exit(2);
@@ -62,10 +64,55 @@ async function open(browser, dir, opt) {
       } };
     }, { storage: opt.storage, apps: APPS, status: STATUS });
   }
+  if (THROTTLE > 1) await (await ctx.newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
   await p.goto('file://' + path.join(dir, 'index.html'));
   await p.waitForTimeout(opt.js === false ? 50 : 400);
   return { p, ctx, errs };
 }
+
+// The page once it has stopped filling itself: the refresh that every load starts is over (the
+// reload button is enabled again), whatever the state asked for is there (`ready`, a selector),
+// and two screenshots in a row are the same picture. Gives up after ~10 s per step.
+const pageIdle = () => { const b = document.getElementById('btn-reload'); return !!b && !b.disabled && !b.classList.contains('loading'); };
+async function settled(p, ready) {
+  await p.waitForFunction(pageIdle, null, { timeout: 10000 }).catch(() => {});
+  if (ready) await p.waitForSelector(ready, { state: 'attached', timeout: 10000 }).catch(() => {});
+  let prev = await p.screenshot({ fullPage: true, animations: 'disabled' });
+  for (let i = 0; i < 40; i++) {
+    await p.waitForTimeout(250);
+    const cur = await p.screenshot({ fullPage: true, animations: 'disabled' });
+    if (Buffer.compare(prev, cur) === 0) return cur;
+    prev = cur;
+  }
+  return prev;
+}
+
+// Two screenshots, pixel by pixel. Chromium does not raster the same page to the same bytes
+// every time: on a loaded runner a few dozen pixels of a blurred or shadowed surface come out
+// some levels apart (measured under CPU throttling: up to 188 of 280800 pixels, up to 35 of 255 levels), and a
+// byte compare failed on that. Markup that lays out differently moves glyph edges, which is
+// thousands of pixels at high contrast. So: the same size, no pixel further apart than
+// NOISE_LEVEL in any channel, and at most NOISE_SHARE of the pixels different at all.
+const NOISE_LEVEL = 48, NOISE_SHARE = 0.001;
+async function pixelDiff(page, a, b) {
+  return page.evaluate(async ([ua, ub]) => {
+    const load = async (u) => {
+      const img = new Image(); img.src = u; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+      return g.getImageData(0, 0, c.width, c.height);
+    };
+    const A = await load(ua), B = await load(ub);
+    if (A.width !== B.width || A.height !== B.height) return { size: false, pixels: A.width * A.height, differ: -1, max: 255 };
+    let differ = 0, max = 0;
+    for (let i = 0; i < A.data.length; i += 4) {
+      const d = Math.max(Math.abs(A.data[i] - B.data[i]), Math.abs(A.data[i + 1] - B.data[i + 1]), Math.abs(A.data[i + 2] - B.data[i + 2]), Math.abs(A.data[i + 3] - B.data[i + 3]));
+      if (d) { differ++; if (d > max) max = d; }
+    }
+    return { size: true, pixels: A.width * A.height, differ, max };
+  }, [a, b].map((x) => 'data:image/png;base64,' + x.toString('base64')));
+}
+const samePicture = (d) => d.size && d.max <= NOISE_LEVEL && d.differ <= d.pixels * NOISE_SHARE;
 
 // Elements in document order: tag, attributes (sorted), and the text of each child text node
 // that is not whitespace only. Inline scripts are compared by their attributes: the release
@@ -115,19 +162,23 @@ function domList() {
       await p.click('[data-tab="settings"]');
       await p.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
     }]),
-    ['ru-apps', {}, async (p) => { await p.click('[data-tab="apps"]'); }],
+    ['ru-apps', {}, async (p) => { await p.click('[data-tab="apps"]'); }, '#app-list > :not(.empty)'],
   ];
-  for (const [name, opt, act] of states) {
+  const cmp = await browser.newPage();
+  for (const [name, opt, act, ready] of states) {
     const shots = [];
     for (const dir of [S, M]) {
       const c = await open(browser, dir, opt);
-      if (act) { await act(c.p); await c.p.waitForTimeout(300); }
-      shots.push(await c.p.screenshot({ fullPage: true, animations: 'disabled' }));
+      if (act) { await c.p.waitForFunction(pageIdle, null, { timeout: 10000 }).catch(() => {}); await act(c.p); }
+      shots.push(await settled(c.p, ready));
       ok(!c.errs.length, `${name}: no page errors ${c.errs}`);
       await c.ctx.close();
     }
-    ok(Buffer.compare(shots[0], shots[1]) === 0, `${name}: source and minified page render the same pixels`);
+    const d = await pixelDiff(cmp, shots[0], shots[1]);
+    ok(samePicture(d), `${name}: source and minified page render the same pixels (${d.differ} of ${d.pixels} differ, up to ${d.max} levels)`);
+    if (process.env.KZ_HTML_MIN_VERBOSE && d.differ) console.log(`  ${name}: ${d.differ} px differ, up to ${d.max} levels`);
   }
+  await cmp.close();
 
   // The release webroot as shipped, in both languages.
   for (const lang of ['ru', 'en']) {
