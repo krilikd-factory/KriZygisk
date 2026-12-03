@@ -1,14 +1,30 @@
 # KriZygisk
 
-## Next
+## v3.0
 
 - ⚙️ First install starts with anonymous memory, the custom linker and init release after boot switched on, next to crash protection; updates keep saved settings.
 - 🪶 Settings: the four switches without descriptions, compact rows (WebUI ≈2 KB smaller after minification).
-- 🗂 New WebUI layout, no folds, four tabs, each on one screen without scrolling on a 6.7" phone: **Overview** is a centred status screen with the active modules under it (one-line description and author per module; a very long list scrolls inside its card, never the page); **Settings** and **Device** open with the same kind of hero (Device shows the system name, SDK and ABI there) and keep their switches and buttons under it, near the tab bar and the thumb; **Settings** holds the hook engine and the switches; **Device** holds the environment and diagnostics; **Apps** keeps its list, the number of excluded apps is a badge on its tab. Sizes follow the screen height. The header logo's glow is no longer cut into a square. WebUI ≈5 KB smaller after minification.
+- 🗂 New WebUI layout, no folds, four tabs, each on one screen without scrolling on a 6.7" phone: **Overview** is a centred status screen with the active modules under it (a very long list scrolls inside its card, never the page); **Settings** and **Device** open with the same kind of hero (Device shows the system name, SDK and ABI there) and keep their switches and buttons under it, near the tab bar and the thumb; **Settings** holds the hook engine and the switches; **Device** holds the environment and diagnostics; **Apps** keeps its list, the number of excluded apps is a badge on its tab. Sizes follow the screen height. The header logo's glow is no longer cut into a square. WebUI ≈5 KB smaller after minification.
 - 🧹 Action shows the result, the checks and the modules only, without the technical log tail (the report still carries logcat and the kernel-log lines).
 - 🛡 Crash protection: a library that two modules ship with the same Build ID no longer gets one of them suspended for a crash that could be either's; nobody is suspended then.
 - 🍃 Daemon smaller: arm64 −2,792 bytes (no emulated TLS, atomics inline), armeabi-v7a −568, x86_64 −792, riscv64 −16 installed.
 - ✅ CI checks the installed size per ABI against a pinned baseline and runs the host tests (daemon, hooks, ELF, scripts, Safe mode) and the WebUI tests on the minified release.
+- 📱 HyperOS: the spawner hooks leave the app child, inline patches fail closed; the app child's maps are anonymized before the module callbacks (ported from NyaZygisk).
+- 🔗 ZN pltHook: a hook alone on its slot no longer allocates a stub slab.
+- 🧾 WebUI: one-line module rows without author or description, short Device tiles, every card one shade (AMOLED and Liquid Glass), "Restart app" only on an app whose exclusion changed.
+
+---
+
+- ⚙️ Первая установка включает анонимную память, собственный линкер и освобождение init после загрузки вместе с защитой от падений; обновление сохраняет настройки.
+- 🪶 Настройки: четыре переключателя без описаний, компактные строки.
+- 🗂 Новый WebUI: без свёрток, четыре вкладки (Обзор, Настройки, Устройство, Приложения), каждая на одном экране.
+- 🧹 Action показывает итог, проверки и модули без технического хвоста лога.
+- 🛡 Защита от падений: общая библиотека с одинаковым Build ID у двух модулей больше никого не отключает.
+- 🍃 Демон меньше: arm64 −2 792 байта, armeabi-v7a −568, x86_64 −792, riscv64 −16.
+- ✅ CI сверяет установленный размер по каждому ABI с закреплённой базой и прогоняет хост-тесты и тесты WebUI.
+- 📱 HyperOS: хуки spawner покидают дочерний процесс приложения, inline-патчи при сбое не применяются; карты памяти анонимизируются до обратных вызовов модулей (из NyaZygisk).
+- 🔗 ZN pltHook: одиночный хук в слоте не выделяет страницу заглушек.
+- 🧾 WebUI: строка модуля в одну линию без автора и описания, короткие плитки Устройства, все карточки одного оттенка, «Перезапустите приложение» только у изменённых приложений.
 
 ---
 

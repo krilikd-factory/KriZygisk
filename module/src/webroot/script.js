@@ -338,6 +338,8 @@ let initialExcluded = null;
 let configWrite = Promise.resolve();
 
 const $ = (id) => document.getElementById(id);
+// The small line under the Root and Kernel tiles, made on first use: keeps index.html in its 4 KiB block.
+const tileSub = (id) => $(id + "-sub") || $(id).insertAdjacentElement("afterend", Object.assign(document.createElement("span"), { className: "tile-sub mono", id: id + "-sub" }));
 
 // Theme: dark (AMOLED), light or Liquid Glass. index.html applies the stored choice before the
 // first paint; this keeps the switch, the browser chrome colour and the stored value in step.
@@ -1152,13 +1154,13 @@ function renderOverview() {
   const rootName = normalizeRootName(root.root);
   const split = rootName && rootName !== "Unknown" && rootText.startsWith(rootName + " ");
   $("v-root").textContent = split ? rootName : rootText;
-  $("v-root-sub").textContent = split ? rootText.slice(rootName.length + 1) : "";
+  tileSub("v-root").textContent = split ? rootText.slice(rootName.length + 1) : "";
   const romText = formatRomInfo(rom);
   $("v-rom").textContent = romText || "Android";
   renderAsb(snapshot.asb || {});
   const kernel = String(data.device_kernel || "-"), dash = kernel.indexOf("-");
   $("v-kernel").textContent = dash > 0 ? kernel.slice(0, dash) : kernel;
-  $("v-kernel-sub").textContent = dash > 0 ? kernel.slice(dash + 1) : "";
+  tileSub("v-kernel").textContent = dash > 0 ? kernel.slice(dash + 1) : "";
   $("v-sdk").textContent = data.device_sdk || "-";
   $("v-abi").textContent = data.device_abi || "-";
   $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? rootText : ""]
@@ -1283,7 +1285,7 @@ function renderFailure() {
   $("v-subtitle").textContent = "-";
   $("v-root").textContent = "-";
   $("v-kernel").textContent = "-";
-  $("v-root-sub").textContent = $("v-kernel-sub").textContent = "";
+  tileSub("v-root").textContent = tileSub("v-kernel").textContent = "";
   $("v-asb").textContent = "-";
   $("v-asb-sub").textContent = "";
   $("t-asb").classList.remove("is-on");
