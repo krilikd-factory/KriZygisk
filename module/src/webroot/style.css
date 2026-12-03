@@ -1089,7 +1089,7 @@ html[data-theme="dark"] .card {
   border-color: rgba(255, 255, 255, 0.07);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 1px 4px rgba(0, 0, 0, 0.22);
 }
-html[data-theme="dark"] .tiles,
+html[data-theme="dark"] .tile,
 html[data-theme="dark"] .hero-rows {
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015)), #0C0F13;
 }
@@ -1114,11 +1114,15 @@ html[data-theme="dark"] .theme-toggle {
 
 /* ASB module tile: one line of version/state, one muted line about its Zygisk part. */
 .tile-sub {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 .tile-sub:empty {
   display: none;
+}
+/* An active ASB module lights its well with an accent edge and value, in every theme. */
+.tiles .tile-asb.is-on {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .tile-asb.is-on .tile-value {
   color: var(--accent-text);
@@ -1169,7 +1173,7 @@ html[data-theme="glass"] .hero.tone-ok {
 html[data-theme="glass"] .hero.tone-warn { background: var(--glass-wash), color-mix(in srgb, var(--warn) 16%, rgba(18, 14, 8, 0.5)); }
 html[data-theme="glass"] .hero.tone-down { background: var(--glass-wash), color-mix(in srgb, var(--bad) 16%, rgba(18, 10, 10, 0.5)); }
 html[data-theme="glass"] .hero-rows,
-html[data-theme="glass"] .tiles,
+html[data-theme="glass"] .tile,
 html[data-theme="glass"] .segmented,
 html[data-theme="glass"] .search,
 html[data-theme="glass"] .kv,
@@ -1249,33 +1253,36 @@ html[data-theme="glass"] .theme-toggle::before {
 }
 .hero-foot[hidden] { display: none; }
 
+/* A compact stat grid: each item is its own rounded well on the card, with a small
+ * uppercase label over a prominent value; the surface is themed on .tile below. */
 .tiles {
-  border-radius: 14px;
-  background: var(--sunk);
-  padding: 0 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
+.tile-asb, #t-hiding { grid-column: 1 / -1; }
 .tile {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  column-gap: 12px;
-  row-gap: 2px;
-  padding: 6px 0;
+  flex-direction: column;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--sunk);
+  line-height: 1.35;
 }
 .tile[hidden] { display: none; }
-.tile + .tile { border-top: 1px solid var(--line); }
-.tile-label { font-size: 13px; color: var(--muted); flex: 0 0 auto; }
-.tile-value {
-  font-size: 14px;
+.tile-label {
+  font-size: 11px;
   font-weight: 600;
-  text-align: right;
-  margin-left: auto;
-  min-width: 0;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.tile-value {
+  font-size: 15px;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
-.tile-value.mono { font-size: 12.5px; font-weight: 500; }
-.tile-sub { flex: 1 0 100%; text-align: right; }
+.tile-value.mono { font-size: 12.5px; font-weight: 600; }
 
 details.more { margin-top: 8px; }
 details.more > summary {
