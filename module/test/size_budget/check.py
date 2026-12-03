@@ -14,6 +14,7 @@ Bytes are the file sizes; blocks are each file rounded up to 4 KiB, which is wha
 f2fs on a phone usually allocate (the space a manager reports can differ by filesystem).
 Per-file growth that is paid for elsewhere in the same ABI is reported, not refused.
 """
+import hashlib
 import json
 import os
 import re
@@ -85,6 +86,32 @@ def installed(zip_path, rules):
     return out
 
 
+IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.webp')
+
+
+def image_mismatches(zip_path):
+    """Images under src/ that the ZIP does not carry byte for byte (a text filter in the
+    build once turned webroot/icon.png into undecodable bytes)."""
+    src = os.path.normpath(os.path.join(HERE, '..', '..', 'src'))
+    bad = []
+    for root, _, names in os.walk(src):
+        for n in names:
+            if not n.lower().endswith(IMAGE_EXT):
+                continue
+            rel = os.path.relpath(os.path.join(root, n), src).replace(os.sep, '/')
+            with open(os.path.join(root, n), 'rb') as f:
+                want = hashlib.sha256(f.read()).hexdigest()
+            if os.path.isdir(zip_path):
+                full = os.path.join(zip_path, rel)
+                got = hashlib.sha256(open(full, 'rb').read()).hexdigest() if os.path.isfile(full) else None
+            else:
+                with zipfile.ZipFile(zip_path) as z:
+                    got = hashlib.sha256(z.read(rel)).hexdigest() if rel in z.namelist() else None
+            if got != want:
+                bad.append(rel + (' missing' if got is None else ' differs from its source'))
+    return bad
+
+
 def totals(files):
     return sum(files.values()), sum((s + BLOCK - 1) // BLOCK for s in files.values())
 
@@ -97,6 +124,10 @@ def main(argv):
     with open(CUSTOMIZE, encoding='utf-8') as f:
         rules = installer_rules(f.read())
     now = installed(zip_path, rules)
+    broken = image_mismatches(zip_path)
+    if broken:
+        print('::error::images not shipped as they are: ' + ', '.join(broken))
+        return 1
     base = {}
     if os.path.exists(BASELINE):
         with open(BASELINE, encoding='utf-8') as f:

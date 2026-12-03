@@ -92,7 +92,14 @@ androidComponents.onVariants { variant ->
         from("${rootProject.projectDir}/README.md")
         from("$projectDir/src") {
             exclude("module.prop", "customize.sh", "spoof-props.sh", "safe-resetprop.sh", "uninstall.sh", "diagnostics.sh", "webroot/icon.svg", "webroot/kernelsu.js")
+            // Images are copied as they are (below): the line-ending filter reads a file as text
+            // and turned every non-UTF-8 byte of webroot/icon.png into U+FFFD, so no app could
+            // decode the module-list icon.
+            exclude("**/*.png", "**/*.jpg", "**/*.webp")
             filter<FixCrLfFilter>("eol" to FixCrLfFilter.CrLf.newInstance("lf"))
+        }
+        from("$projectDir/src") {
+            include("**/*.png", "**/*.jpg", "**/*.webp")
         }
         from("$projectDir/src") {
             include("module.prop")
