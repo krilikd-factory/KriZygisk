@@ -1320,7 +1320,11 @@ html[data-theme="glass"] details.more > summary {
 /* The overview is exactly one screen: the hero takes the spare height, a long module list
  * scrolls inside its card instead of pushing the page under the tab bar. */
 main:has(> #view-overview:not([hidden])) { height: 100vh; }
-.mods { flex: 1; min-height: 0; overflow-y: auto; padding-block: 12px 10px; }
+/* Owner 03.12: the rows share the card's height down to the tab bar, so a short list does not
+ * leave the card empty (96 px a row at most); a long list keeps its natural rows and scrolls. */
+.mods, .mods .list { flex: 1; display: flex; flex-direction: column; }
+.mods { min-height: 0; overflow-y: auto; padding-block: 12px 10px; }
+.mods .module { flex: 1 1 auto; max-height: 96px; }
 
 /* Section heading inside a card: small caps, with the module count on the right. */
 .sec {
