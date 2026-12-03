@@ -164,27 +164,30 @@
           </div>
         </div>
       </section>
+    </div>
+
+    <div id="view-device" class="view" hidden>
       <section class="card" aria-labelledby="h-env">
         <h2 class="sec" id="h-env" data-i18n="info">Device &amp; environment</h2>
         <div class="tiles">
-          <div class="tile wide">
+          <div class="tile">
             <span class="tile-label" data-i18n="root">Root</span>
             <span class="tile-value" id="v-root">-</span>
           </div>
-          <div class="tile wide" id="t-rom" hidden>
+          <div class="tile" id="t-rom" hidden>
             <span class="tile-label" data-i18n="rom">System</span>
             <span class="tile-value" id="v-rom">-</span>
           </div>
-          <div class="tile wide tile-asb" id="t-asb">
+          <div class="tile tile-asb" id="t-asb">
             <span class="tile-label" data-i18n="asb_module">ASB module</span>
             <span class="tile-value" id="v-asb">-</span>
             <span class="tile-sub" id="v-asb-sub"></span>
           </div>
-          <div class="tile wide">
+          <div class="tile">
             <span class="tile-label" data-i18n="kernel">Kernel</span>
             <span class="tile-value mono" id="v-kernel">-</span>
           </div>
-          <div class="tile wide" id="t-hiding" hidden>
+          <div class="tile" id="t-hiding" hidden>
             <span class="tile-label" data-i18n="hiding">Hiding</span>
             <span class="tile-value" id="v-hiding">-</span>
             <span class="tile-sub" id="v-hiding-sub"></span>
@@ -200,14 +203,13 @@
         <label class="toggle-row" for="dmesg-log">
           <span class="toggle-text">
             <span class="strong" data-i18n="dmesg_log">Log to dmesg</span>
-            <span class="hint" data-i18n="dmesg_log_hint">Key events are copied to the kernel log and survive a crash</span>
+            <span class="hint" data-i18n="dmesg_log_hint">Key events are kept in the kernel log</span>
           </span>
           <input id="dmesg-log" type="checkbox" role="switch">
           <span class="switch" aria-hidden="true"></span>
         </label>
-        <p class="hint" data-i18n="report_hint">The report is saved to Downloads only when you tap.</p>
         <div class="actions">
-          <button type="button" class="button" id="btn-report" data-i18n="report_button">Create report</button>
+          <button type="button" class="button" id="btn-report" data-i18n="report_button">Save report to Downloads</button>
         </div>
         <p class="hint note mono" id="v-report"></p>
         <details class="more">
@@ -267,9 +269,13 @@
       <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
       <span class="tab-label" data-i18n="settings">Settings</span>
     </button>
+    <button type="button" data-tab="device">
+      <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18h3"/></svg></span>
+      <span class="tab-label" data-i18n="tab_device">Device</span>
+    </button>
     <button type="button" data-tab="apps">
-      <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M14 17.5h7"/></svg></span>
-      <span class="tab-label"><span data-i18n="tab_apps">Apps</span> · <span id="v-excluded-count">0</span></span>
+      <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M14 17.5h7"/></svg><span class="tab-badge" id="v-excluded-count"></span></span>
+      <span class="tab-label" data-i18n="tab_apps">Apps</span>
     </button>
   </nav>
 

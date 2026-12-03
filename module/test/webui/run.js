@@ -139,6 +139,8 @@ async function open(browser, opt) {
       walk(document.body);
       document.querySelector('[data-tab="settings"]').click();
       walk(document.body);
+      document.querySelector('[data-tab="device"]').click();
+      walk(document.body);
       document.querySelector('[data-tab="apps"]').click();
       walk(document.body);
       return out;
@@ -147,19 +149,20 @@ async function open(browser, opt) {
     await ctx.close();
   }
 
-  // ---- layout matrix
+  // ---- layout matrix (a module's meta line is one line by design: what does not fit is clipped
+  // with an ellipsis, so only its own box is checked, not the clipped spans inside it)
   let cases = 0;
   for (const scheme of ['dark', 'light']) for (const lang of ['ru', 'en']) for (const width of [320, 360, 390, 412, 560]) for (const fs of [1, 1.3]) {
     if (scheme === 'light' && (fs !== 1 || width === 390)) continue;
     const { p, ctx, errs } = await open(browser, { scheme, width, height: 800, storage: { 'krizygisk.lang': lang }, wait: 400 });
     cases++;
-    for (const tab of ['overview', 'settings', 'apps']) {
+    for (const tab of ['overview', 'settings', 'device', 'apps']) {
       const r = await p.evaluate(async ({ tab, fs }) => {
         if (fs !== 1) document.documentElement.style.fontSize = (15 * fs) + 'px', document.body.style.fontSize = (15 * fs) + 'px';
         document.querySelector('.tabbar button[data-tab="' + tab + '"]').click(); await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
         const o = { overflow: document.documentElement.scrollWidth > innerWidth + 1, small: [], spill: [] };
         document.querySelectorAll('.view:not([hidden]) button, .tabbar button, .icon-button, .view:not([hidden]) .toggle-row').forEach((b) => { const r = b.getBoundingClientRect(); if (r.width && r.height < 43.5) o.small.push((b.id || b.dataset.lang || b.dataset.engine || b.dataset.filter || b.className) + ':' + r.height.toFixed(0)); });
-        document.querySelectorAll('.view:not([hidden]) .card, .view:not([hidden]) .hero').forEach((c) => { const cr = c.getBoundingClientRect(); c.querySelectorAll('*').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width && (r.right > cr.right + 1 || r.left < cr.left - 1)) o.spill.push(e.className || e.tagName); }); });
+        document.querySelectorAll('.view:not([hidden]) .card, .view:not([hidden]) .hero').forEach((c) => { const cr = c.getBoundingClientRect(); c.querySelectorAll('*').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width && !e.parentNode.closest('.module-meta') && (r.right > cr.right + 1 || r.left < cr.left - 1)) o.spill.push(e.className || e.tagName); }); });
         return o;
       }, { tab, fs });
       ok(!r.overflow, `page overflow ${scheme} ${lang} ${width} fs${fs} ${tab}`);
@@ -175,7 +178,7 @@ async function open(browser, opt) {
     }
     await ctx.close();
   }
-  console.log(`layout cases: ${cases} (x3 tabs)`);
+  console.log(`layout cases: ${cases} (x4 tabs)`);
   if (WRAPPED) console.log('release script is wrapped: I18N/shortVersion internals are checked on the source run');
 
   // ---- AMOLED, reduced motion, focus, contrast
@@ -390,11 +393,11 @@ async function open(browser, opt) {
         pressed: [...document.querySelectorAll('#denylist-mode-select button')].map((b) => b.getAttribute('aria-pressed')).join(','),
         hint: document.getElementById('denylist-mode-hint').textContent }));
       ok(!r.cp && r.dm && r.pressed === 'false,true,false' && r.hint === 'Размонтировать и не загружать модули', 'settings read from config.prop ' + JSON.stringify(r));
-      // The switches and "Log to dmesg" live on the Settings page: open it, then tap.
+      // The switches live on the Settings page, "Log to dmesg" on the Device page: open, then tap.
       await p.click('.tabbar button[data-tab="settings"]'); await p.waitForTimeout(100);
       await p.click('#denylist-mode-select button[data-mode="0"]'); await p.waitForTimeout(200);
       await p.click('label[for="crash-protection"]'); await p.waitForTimeout(200);
-      await p.click('label[for="dmesg-log"]'); await p.waitForTimeout(200);
+      await p.click('.tabbar button[data-tab="device"]'); await p.click('label[for="dmesg-log"]'); await p.waitForTimeout(200);
       const cmds = await p.evaluate(() => window.__cmds.filter((c) => /config\.prop\.tmp/.test(c)).map((c) => (c.match(/printf '([a-z_]+=[0-9])/) || [])[1]));
       ok(cmds.join(',') === 'denylist_mode=0,crash_protection=1,dmesg_log=0', 'settings written ' + cmds.join(','));
       r = await p.evaluate(() => document.getElementById('denylist-mode-hint').textContent);
@@ -408,14 +411,14 @@ async function open(browser, opt) {
       ok(def.cp && !def.dm && def.mode === '2', 'defaults: protection on, dmesg off, mode 2 ' + JSON.stringify(def));
       const before = await p.evaluate(() => window.__cmds.filter((c) => /diagnostics/.test(c)).length);
       ok(before === 0, 'no report is built without a tap');
-      await p.click('.tabbar button[data-tab="settings"]'); await p.click('#btn-report'); await p.waitForTimeout(300);
+      await p.click('.tabbar button[data-tab="device"]'); await p.click('#btn-report'); await p.waitForTimeout(300);
       const r = await p.evaluate(() => ({ cmds: window.__cmds.filter((c) => /diagnostics/.test(c)), out: document.getElementById('v-report').textContent }));
       ok(r.cmds.length === 1 && r.cmds[0] === 'sh /data/adb/modules/zygisksu/diagnostics.sh export' && r.out === '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz', 'report on tap ' + JSON.stringify(r));
       await ctx.close();
     }
     for (const [name, report] of [['failed', { code: 1, stdout: '' }], ['odd path', { code: 0, stdout: '<b>x</b>; rm -rf /\n' }]]) {
       const { p, ctx } = await open(browser, { report, wait: 400 });
-      await p.click('.tabbar button[data-tab="settings"]'); await p.click('#btn-report'); await p.waitForTimeout(300);
+      await p.click('.tabbar button[data-tab="device"]'); await p.click('#btn-report'); await p.waitForTimeout(300);
       const r = await p.evaluate(() => ({ out: document.getElementById('v-report').textContent, toast: document.getElementById('toast').className }));
       ok(r.out === '' && /error/.test(r.toast), `report ${name}: no path shown, error toast ` + JSON.stringify(r));
       await ctx.close();
@@ -444,20 +447,24 @@ async function open(browser, opt) {
       r = await p.evaluate(() => ({ s: shortVersion('v2.6-kri.1 (433-c58f29e-release)'), d: shortVersion('v2.7-debug'), e: shortVersion('') }));
       ok(r.s === 'v2.6-kri.1' && r.d === 'v2.7-debug' && r.e === '', 'older long versions are shortened: ' + JSON.stringify(r));
     }
-    // Three pages, no folds: Overview (status, then the active modules), Settings (settings,
-    // device, diagnostics), Apps. Nothing on the overview needs a tap to be seen.
+    // Four pages, no folds: Overview (status, then the active modules), Settings, Device (device
+    // and diagnostics), Apps. Nothing on the overview needs a tap to be seen.
     r = await p.evaluate(() => ({ ov: [...document.querySelectorAll('#view-overview > section')].map((x) => x.id || x.getAttribute('aria-labelledby')).join(),
-      st: [...document.querySelectorAll('#view-settings > section')].map((x) => x.getAttribute('aria-labelledby')).join(),
+      st: [...document.querySelectorAll('#view-settings > section, #view-device > section')].map((x) => x.parentNode.id.slice(5) + ':' + x.getAttribute('aria-labelledby')).join(),
       tabs: [...document.querySelectorAll('.tabbar button')].map((b) => b.dataset.tab).join(), folds: document.querySelectorAll('.fold-btn,.fold-panel,[aria-expanded="false"]:not(#btn-lang)').length,
       mods: document.getElementById('module-list').getBoundingClientRect().height > 0, n: document.getElementById('v-modules-count').textContent,
       names: [...document.querySelectorAll('#module-list .module-name')].map((e) => e.textContent).join() }));
-    ok(r.ov === 'hero,h-modules' && r.st === 'h-settings,h-env,h-diag' && r.tabs === 'overview,settings,apps' && !r.folds && r.mods && r.n === '2' && r.names === 'LSPosed,ZN Module',
-      'overview shows status and modules, settings page holds settings, device and diagnostics: ' + JSON.stringify(r));
+    ok(r.ov === 'hero,h-modules' && r.st === 'settings:h-settings,device:h-env,device:h-diag' && r.tabs === 'overview,settings,device,apps' && !r.folds && r.mods && r.n === '2' && r.names === 'LSPosed,ZN Module',
+      'overview shows status and modules, then settings, then device and diagnostics: ' + JSON.stringify(r));
+    await p.click('.tabbar button[data-tab="device"]');
+    r = await p.evaluate(() => ({ dev: !document.getElementById('view-device').hidden, st: document.getElementById('view-settings').hidden, cur: document.querySelector('.tabbar [aria-current="page"]').dataset.tab,
+      dmesg: document.getElementById('dmesg-log').closest('label').getBoundingClientRect().height > 0, kernel: document.getElementById('v-kernel').getBoundingClientRect().height > 0,
+      report: !!document.querySelector('#view-device #btn-report') }));
+    ok(r.dev && r.st && r.cur === 'device' && r.dmesg && r.kernel && r.report, 'the Device tab shows device facts and diagnostics: ' + JSON.stringify(r));
     await p.click('.tabbar button[data-tab="settings"]');
     r = await p.evaluate(() => ({ ov: document.getElementById('view-overview').hidden, st: !document.getElementById('view-settings').hidden, apps: document.getElementById('view-apps').hidden,
-      cur: document.querySelector('.tabbar [aria-current="page"]').dataset.tab, dmesg: document.getElementById('dmesg-log').closest('label').getBoundingClientRect().height > 0,
-      kernel: document.getElementById('v-kernel').getBoundingClientRect().height > 0, report: !!document.querySelector('#view-settings #btn-report'), hints: document.querySelectorAll('[aria-labelledby="h-settings"] .hint').length }));
-    ok(r.ov && r.st && r.apps && r.cur === 'settings' && r.dmesg && r.kernel && r.report && r.hints === 1, 'the Settings tab opens settings, device and diagnostics at once: ' + JSON.stringify(r));
+      dev: document.getElementById('view-device').hidden, cur: document.querySelector('.tabbar [aria-current="page"]').dataset.tab, hints: document.querySelectorAll('[aria-labelledby="h-settings"] .hint').length }));
+    ok(r.ov && r.st && r.apps && r.dev && r.cur === 'settings' && r.hints === 1, 'the Settings tab shows only the settings: ' + JSON.stringify(r));
     await p.click('label[for="custom-linker"] .switch'); await p.waitForTimeout(200);
     ok(await p.evaluate(() => window.__cmds.some((c) => /custom_linker=1/.test(c))), 'a settings switch writes at once');
     await p.click('.tabbar button[data-tab="overview"]');
@@ -470,7 +477,8 @@ async function open(browser, opt) {
     await p.mouse.click(5, 700);
     ok(await p.evaluate(() => document.getElementById('lang-select').hidden), 'a tap elsewhere closes the language menu');
     ok(await p.evaluate(() => !document.querySelector('[aria-labelledby="h-settings"] #lang-select')), 'no language row in the settings any more');
-    ok(await p.evaluate(() => document.querySelector('[data-tab="apps"] .tab-label').textContent.trim().startsWith('Apps · ')), 'nav bar says Apps');
+    r = await p.evaluate(() => ({ l: document.querySelector('[data-tab="apps"] .tab-label').textContent.trim(), b: document.getElementById('v-excluded-count').textContent }));
+    ok(r.l === 'Apps' && r.b === '1', 'nav bar says Apps with a badge of excluded apps: ' + JSON.stringify(r));
     r = await p.evaluate(() => ({ watch: document.getElementById('v-watch-state').closest('summary') !== null, open: document.querySelectorAll('details.more[open]').length }));
     ok(r.watch && r.open === 0, 'the watcher summary stays closed: ' + JSON.stringify(r));
     await ctx.close();
@@ -496,6 +504,26 @@ async function open(browser, opt) {
     const n = await open(browser, { status: { mem: '' } });
     ok(await n.p.evaluate(() => document.getElementById('v-mem').hidden), 'no memory line without readings');
     await n.ctx.close();
+  }
+
+  // ---- one screen, no scrolling: four modules with long names, versions and descriptions, a long
+  // root version, ASB installed and SUSFS hiding, at 412x830 and 393x850 (a 6.7" phone less the
+  // status bar). Overview, Settings, Device and Apps show everything without a scroll, and the
+  // module card shows all four modules whole.
+  {
+    const mods = [1, 2, 3, 4].map((i) => `@@NZMOD@@ m${i}\nname=Module number ${i} with a long name\nversion=v${i}.0 (3119-9d1b1ceb-some-long-build-tag)\nauthor=Author ${i} & co @ forum-developers\ndescription=A long description that would wrap to two or three lines on a phone screen, ${i}\n`).join('');
+    const status = { prop: PROP.replace(/modules_list=.*\n/, 'modules_list=[' + [1, 2, 3, 4].map((i) => `{"name":"m${i}","type":"zygisk"}`).join() + ']\n'), modules: mods,
+      asb: 'installed=1\nversion=V66-test39\nzygisk=present\n', root: 'root=KernelSU\nversion_text=ksud 3.4.2-402-g4db69eac (uapi: 6)\n', kh: 'schema=1\nsusfs=present\nsusfs_version=v2.4.0\nunmount_owner=kernel\n' };
+    for (const [w, h] of [[412, 830], [393, 850]]) for (const lang of ['ru', 'en']) {
+      const { p, ctx, errs } = await open(browser, { width: w, height: h, status, storage: { 'krizygisk.lang': lang }, wait: 400 });
+      const over = {};
+      for (const tab of ['overview', 'settings', 'device', 'apps']) {
+        await p.click(`.tabbar button[data-tab="${tab}"]`); await p.waitForTimeout(120);
+        over[tab] = await p.evaluate(() => { const c = document.querySelector('.view:not([hidden]) .mods'); return Math.max(0, document.documentElement.scrollHeight - innerHeight) + (c ? c.scrollHeight - c.clientHeight : 0); });
+      }
+      ok(Object.values(over).every((v) => v <= 1) && !errs.length, `one screen, no scrolling ${w}x${h} ${lang}: ${JSON.stringify(over)} ${errs}`);
+      await ctx.close();
+    }
   }
 
   // ---- pages fill the screen at any height and density: the overview tiles and the app list end

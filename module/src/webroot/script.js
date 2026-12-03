@@ -27,6 +27,7 @@ const I18N = {
     tabs: "Разделы",
     tab_overview: "Обзор",
     tab_apps: "Приложения",
+    tab_device: "Устройство",
     info: "Устройство и окружение",
     modules: "Активные модули",
     settings: "Настройки",
@@ -54,7 +55,7 @@ const I18N = {
     denylist_hint_1: "Размонтировать и не загружать модули",
     denylist_hint_2: "Размонтировать и загружать модули",
     dmesg_log: "Логи в dmesg",
-    dmesg_log_hint: "Важные события дублируются в журнал ядра и переживают сбой",
+    dmesg_log_hint: "Ключевые события сохраняются в журнале ядра",
     ms_loaded: "Загружен",
     ms_dlopen_failed: "Не загрузился",
     ms_no_entry: "Нет точки входа",
@@ -62,8 +63,7 @@ const I18N = {
     ms_suspended: "Отключён до перезагрузки",
     suspended_banner: "{names}: уронил Zygote или system_server, отключён до перезагрузки",
     diagnostics: "Диагностика",
-    report_hint: "Отчёт сохраняется в «Загрузки» только по нажатию: статус, журнал KriZygisk и сбои Zygote и system_server прошлой загрузки. Список исключений в него не попадает.",
-    report_button: "Собрать отчёт",
+    report_button: "Сохранить отчёт в «Загрузки»",
     report_saved: "Отчёт сохранён в «Загрузки»",
     report_failed: "Не удалось собрать отчёт",
     hiding: "Скрытие",
@@ -175,6 +175,7 @@ const I18N = {
     tabs: "Tabs",
     tab_overview: "Overview",
     tab_apps: "Apps",
+    tab_device: "Device",
     info: "Device & environment",
     modules: "Active modules",
     settings: "Settings",
@@ -202,7 +203,7 @@ const I18N = {
     denylist_hint_1: "Unmount and load no modules",
     denylist_hint_2: "Unmount and load modules",
     dmesg_log: "Log to dmesg",
-    dmesg_log_hint: "Key events are copied to the kernel log and survive a crash",
+    dmesg_log_hint: "Key events are kept in the kernel log",
     ms_loaded: "Loaded",
     ms_dlopen_failed: "Failed to load",
     ms_no_entry: "No entry point",
@@ -210,8 +211,7 @@ const I18N = {
     ms_suspended: "Off until reboot",
     suspended_banner: "{names}: crashed Zygote or system_server, off until reboot",
     diagnostics: "Diagnostics",
-    report_hint: "The report is saved to Downloads only when you tap: status, the KriZygisk log and the previous boot's Zygote and system_server crashes. The exclusion list is not included.",
-    report_button: "Create report",
+    report_button: "Save report to Downloads",
     report_saved: "Report saved to Downloads",
     report_failed: "Could not create the report",
     hiding: "Hiding",
@@ -591,7 +591,7 @@ function updatePltEngineButtons() {
 
 function setTab(tab) {
   currentTab = tab;
-  ["overview", "settings", "apps"].forEach((v) => { $(`view-${v}`).hidden = tab !== v; });
+  ["overview", "settings", "device", "apps"].forEach((v) => { $(`view-${v}`).hidden = tab !== v; });
   document.querySelectorAll(".tabbar button").forEach((button) => {
     if (button.dataset.tab === tab) {
       button.setAttribute("aria-current", "page");
@@ -1510,7 +1510,7 @@ function isPending(pkg) {
 
 function renderAppCounts() {
   const excluded = excludedUserCount();
-  $("v-excluded-count").textContent = String(excluded);
+  $("v-excluded-count").textContent = excluded || "";
   const filterButtons = $("app-filter").querySelectorAll("button");
   filterButtons[0].textContent = `${t("filter_all")} ${appsState === "ready" ? userApps.length : ""}`.trim();
   filterButtons[1].textContent = `${t("filter_excluded")} ${excluded}`;

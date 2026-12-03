@@ -135,6 +135,7 @@ svg {
 
 .view {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -252,12 +253,12 @@ svg {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 22px;
+  gap: min(20px, 1.9vh);
 }
 
 .hero-icon {
-  width: 60px;
-  height: 60px;
+  width: min(58px, 5.6vh);
+  height: min(58px, 5.6vh);
   box-shadow: 0 0 0 7px color-mix(in srgb, var(--tone) 16%, transparent), 0 0 0 15px color-mix(in srgb, var(--tone) 7%, transparent);
   border-radius: 50%;
   background: var(--tone);
@@ -299,18 +300,6 @@ svg {
   padding: 2px 14px;
 }
 
-.status-row {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.status-row + .status-row {
-  border-top: 1px solid var(--line);
-}
-
 .label {
   color: var(--muted);
   font-size: 14px;
@@ -345,7 +334,7 @@ svg {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 18px;
+  padding: 16px;
 }
 
 .count {
@@ -360,45 +349,6 @@ svg {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.tile {
-  border-radius: 12px;
-  background: var(--sunk);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.tile.wide {
-  grid-column: span 2;
-}
-
-.tile[hidden] {
-  display: none;
-}
-
-.tile-label {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.tile-value {
-  font-weight: 600;
-  word-break: break-all;
-}
-
-.tile-value.mono {
-  font-size: 13px;
-  font-weight: 500;
 }
 
 /* Lists */
@@ -418,13 +368,12 @@ svg {
 .module {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 0;
+  gap: 3px;
+  padding: 7px 0;
 }
 
-.module:last-child {
-  padding-bottom: 0;
-}
+.module:first-child { padding-top: 2px; }
+.module:last-child { padding-bottom: 0; }
 
 .module-head {
   display: flex;
@@ -437,30 +386,39 @@ svg {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  word-break: break-word;
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.module-version,
+.module-desc,
+.module-meta {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
 }
 
 .module-version {
+  flex-shrink: 9;
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
 }
 
 .module-desc {
   margin: 0;
   font-size: 13px;
-  color: var(--muted);
-  word-break: break-word;
 }
 
 .module-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
   font-size: 12px;
-  color: var(--muted);
+}
+
+.module-meta .badge {
+  display: inline-block;
+  margin-right: 6px;
 }
 
 .badge {
@@ -926,6 +884,22 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
   transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease;
 }
 
+.tab-ico { position: relative; }
+.tab-badge {
+  position: absolute;
+  top: -2px;
+  right: 10px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.tab-badge:empty { display: none; }
+
 .tab-label {
   max-width: 100%;
   line-height: 14px;
@@ -1244,7 +1218,7 @@ html[data-theme="glass"] .theme-toggle::before {
  * visible. Colours and contrast are the theme's; nothing here animates.
  * The hero is a centred status screen that takes the height the module list leaves, so the
  * overview always reaches the tab bar without empty cards. */
-.hero { gap: 16px; padding: 30px 16px 16px; flex: 1 0 auto; align-items: center; justify-content: center; text-align: center; }
+.hero { gap: min(14px, 1.2vh); padding: min(28px, 2.4vh) 14px 10px; flex: 1 0 auto; align-items: center; justify-content: center; text-align: center; }
 .hero-rows,
 .hero-safe { align-self: stretch; }
 .hero-rows {
@@ -1253,18 +1227,14 @@ html[data-theme="glass"] .theme-toggle::before {
   padding: 0;
 }
 .status-row {
-  min-height: 0;
+  display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
   gap: 3px;
-  padding: 10px 12px;
+  padding: 8px 10px;
   min-width: 0;
 }
-.status-row + .status-row {
-  border-top: 0;
-  border-left: 1px solid var(--line);
-}
+.status-row + .status-row { border-left: 1px solid var(--line); }
 .status-row .label {
   font-size: 12px;
   line-height: 1.25;
@@ -1283,36 +1253,34 @@ html[data-theme="glass"] .theme-toggle::before {
 .hero-foot[hidden] { display: none; }
 
 .tiles {
-  display: block;
   border-radius: 14px;
   background: var(--sunk);
-  padding: 2px 14px;
+  padding: 0 14px;
 }
 .tile {
-  flex-direction: row;
+  display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   column-gap: 12px;
   row-gap: 2px;
-  background: none;
-  border-radius: 0;
-  padding: 11px 0;
+  padding: 6px 0;
 }
+.tile[hidden] { display: none; }
 .tile + .tile { border-top: 1px solid var(--line); }
-.tile-label { font-size: 13px; flex: 0 0 auto; }
+.tile-label { font-size: 13px; color: var(--muted); flex: 0 0 auto; }
 .tile-value {
   font-size: 14px;
+  font-weight: 600;
   text-align: right;
   margin-left: auto;
   min-width: 0;
-  word-break: normal;
   overflow-wrap: anywhere;
 }
-.tile-value.mono { font-size: 12.5px; }
+.tile-value.mono { font-size: 12.5px; font-weight: 500; }
 .tile-sub { flex: 1 0 100%; text-align: right; }
 
-details.more { margin-top: 10px; }
+details.more { margin-top: 8px; }
 details.more > summary {
   list-style: none;
   display: flex;
@@ -1347,6 +1315,11 @@ html[data-theme="glass"] details.more > summary {
 }
 .hero-safe { margin-top: 0; }
 .hero-safe[hidden] { display: none; }
+
+/* The overview is exactly one screen: the hero takes the spare height, a long module list
+ * scrolls inside its card instead of pushing the page under the tab bar. */
+main:has(> #view-overview:not([hidden])) { height: 100vh; }
+.mods { min-height: 0; overflow-y: auto; padding-block: 12px 10px; }
 
 /* Section heading inside a card: small caps, with the module count on the right. */
 .sec {
