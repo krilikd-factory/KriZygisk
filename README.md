@@ -7,10 +7,6 @@
   <img src="https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/docs/assets/cover.svg" alt="KriZygisk — one system with KRILIKD Kernel and AutoSystemBoost" width="100%">
 </p>
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/module/src/webroot/icon.svg" alt="KriZygisk" width="96">
-</p>
-
 <h1 align="center">KriZygisk</h1>
 
 <p align="center"><strong>One Zygisk for both module APIs — quiet when idle, honest about its state.</strong></p>
