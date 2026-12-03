@@ -181,9 +181,9 @@ static bool is_system_server(const struct zd_tombstone *t) {
 
 static const char *map_lookup(const struct zd_frame *f, const struct zd_bid_map *m) {
     if (!f->has_bid) return NULL;
-    for (size_t i = 0; i < m->bid.n; i++)
-        if (strcmp(m->bid.v[i], f->bid) == 0) return m->module.v[i];
-    return NULL;
+    size_t i = strv_find(&m->bid, f->bid);
+    // An emptied entry is a library two modules share: it names neither.
+    return i < m->bid.n && m->module.v[i][0] ? m->module.v[i] : NULL;
 }
 
 const char *zd_cg_attribute(const struct zd_tombstone *t, const struct zd_bid_map *map) {
@@ -599,9 +599,15 @@ void zd_cg_index_map(struct zd_bid_index *idx, const struct zd_libs *libs, struc
             c->mtime = mtime;
             c->has_bid = size <= 256u * 1024 * 1024 && file_build_id(path, c->bid);
         }
-        if (c->has_bid && !strv_has(&out->bid, c->bid)) {
-            strv_push(&out->bid, c->bid);
-            strv_push(&out->module, libs->id.v[i]);
+        if (c->has_bid) {
+            size_t k = strv_find(&out->bid, c->bid);
+            if (k == out->bid.n) {
+                strv_push(&out->bid, c->bid);
+                strv_push(&out->module, libs->id.v[i]);
+            } else if (strcmp(out->module.v[k], libs->id.v[i]) != 0) {
+                // The same library in two modules: a crash in it names neither.
+                out->module.v[k][0] = '\0';
+            }
         }
     }
     // Entries of paths no longer listed go; entries added in this call are live.

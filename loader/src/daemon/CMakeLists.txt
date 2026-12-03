@@ -15,5 +15,11 @@ target_compile_definitions(libzygiskd.so PRIVATE
     MIN_MAGISK_VERSION=${MIN_MAGISK_VERSION})
 # Debug info for the detached symbol file only; the shipped binary is stripped.
 target_compile_options(libzygiskd.so PRIVATE -g)
+# arm64: atomics inline (LL/SC) instead of the outline helpers, which bring compiler-rt's CPU
+# feature probe (a constructor run at every start) along with them. The daemon's atomics are
+# flags and counters, not a contended hot path.
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    target_compile_options(libzygiskd.so PRIVATE -mno-outline-atomics)
+endif()
 target_link_options(libzygiskd.so PRIVATE "-Wl,--build-id=sha1")
 target_link_libraries(libzygiskd.so log dl)

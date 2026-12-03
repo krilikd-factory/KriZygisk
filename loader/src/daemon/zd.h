@@ -83,7 +83,8 @@ struct strv {
 void strv_push(struct strv *s, const char *str);
 void strv_push_n(struct strv *s, const char *str, size_t n);
 void strv_remove0(struct strv *s);
-bool strv_has(const struct strv *s, const char *str);
+size_t strv_find(const struct strv *s, const char *str); // index, or s->n when absent
+#define strv_has(s, str) (strv_find((s), (str)) < (s)->n)
 void strv_free(struct strv *s);
 void strv_sort(struct strv *s);
 

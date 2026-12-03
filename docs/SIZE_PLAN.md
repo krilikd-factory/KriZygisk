@@ -245,3 +245,31 @@ from release). script.js 48,317 → 43,779 bytes (−4,538). The WebUI tests swi
 clicking like a user; the checks that read internals (I18N tables, key coverage,
 shortVersion) run on the source webroot and are skipped, with a note, on the wrapped
 release (346/346 there, 352/352 on the source).
+
+## Stage 5 results (measured, installed bytes, all ABIs) and the size budget
+Baseline: 55040f6 as CI built it (the release artifact of its CI run). The local build of the
+same tree matched it byte for byte for every unchanged file.
+
+| ABI | 55040f6 | After | Δ | 4 KiB blocks |
+|---|---:|---:|---:|---|
+| arm64-v8a | 583,365 | 580,573 | −2,792 | 157 → 157 |
+| armeabi-v7a | 434,049 | 433,481 | −568 | 121 → 121 |
+| x86_64 | 630,421 | 629,629 | −792 | 170 → 170 |
+| riscv64 | 525,781 | 525,765 | −16 | 143 → 143 |
+
+Only zygiskd changed:
+- **Thread error text without `__thread` below API 29**: emutls (`__emutls_get_address`, its
+  key and mutex) is replaced by one pthread key with a calloc'd buffer per thread, freed at
+  thread exit. riscv64 (API 35, native ELF TLS) keeps `__thread`: there the key cost +456 B.
+- **arm64 `-mno-outline-atomics` for the daemon**: inline LL/SC atomics; the `__aarch64_*`
+  helpers and compiler-rt's CPU-feature constructor (run at each start) are gone. Verified with
+  llvm-nm on the release symbols: no emutls, `__aarch64_*` or `__init_cpu_features` left.
+- **Crash protection fix** paid for inside the same budget: a Build ID that two modules share
+  is ambiguous and names nobody (+64 B on its own; one `strv_find` now serves `strv_has`, the
+  Build ID map and the lookup).
+
+**Budget:** `module/test/size_budget/check.py` reads customize.sh's own extraction rules,
+counts what stays in the module directory for each ABI (bytes, and 4 KiB blocks as ext4/f2fs
+allocate), and fails CI when any ABI grows against `baseline.json`. Lower the baseline after a
+saving with `--update` (it refuses growth unless `KZ_SIZE_ALLOW_GROWTH=1`, the owner's call).
+

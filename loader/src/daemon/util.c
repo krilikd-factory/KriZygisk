@@ -128,10 +128,10 @@ void strv_remove0(struct strv *s) {
     s->n--;
 }
 
-bool strv_has(const struct strv *s, const char *str) {
-    for (size_t i = 0; i < s->n; i++)
-        if (strcmp(s->v[i], str) == 0) return true;
-    return false;
+size_t strv_find(const struct strv *s, const char *str) {
+    size_t i = 0;
+    while (i < s->n && strcmp(s->v[i], str) != 0) i++;
+    return i;
 }
 
 void strv_free(struct strv *s) {

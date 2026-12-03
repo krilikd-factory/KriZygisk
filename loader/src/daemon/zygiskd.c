@@ -161,13 +161,39 @@ static atomic_bool g_watch_status_set;
 static pthread_mutex_t g_status_write_lock = PTHREAD_MUTEX_INITIALIZER;
 static char *g_status_last_key;
 
-static __thread char t_err[512];
+// The calling thread's error text: fail() writes it, the caller logs it. Below API 29 a pthread
+// key and not __thread: there __thread is emulated (emutls), which with the arm64 atomics
+// helpers it pulls in cost the binary about 2 KB. Same behaviour: one zeroed buffer per thread,
+// freed when the thread ends; a shared one only if the key or the allocation fails.
+#define ERR_LEN 512
+#if defined(__ANDROID__) && __ANDROID_API__ >= 29 // native ELF TLS (riscv64 starts at API 35)
+static __thread char t_err[ERR_LEN];
+#else
+static pthread_key_t g_err_key;
+static pthread_once_t g_err_once = PTHREAD_ONCE_INIT;
+static bool g_err_key_ok;
+static char g_err_fallback[ERR_LEN];
+
+static void err_key_init(void) { g_err_key_ok = pthread_key_create(&g_err_key, free) == 0; }
+
+static char *err_buf(void) {
+    pthread_once(&g_err_once, err_key_init);
+    if (!g_err_key_ok) return g_err_fallback;
+    char *b = pthread_getspecific(g_err_key);
+    if (b == NULL && (b = calloc(1, ERR_LEN)) != NULL && pthread_setspecific(g_err_key, b) != 0) {
+        free(b);
+        b = NULL;
+    }
+    return b ? b : g_err_fallback;
+}
+#define t_err (err_buf())
+#endif
 
 static bool fail(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static bool fail(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(t_err, sizeof(t_err), fmt, ap);
+    vsnprintf(t_err, ERR_LEN, fmt, ap);
     va_end(ap);
     return false;
 }

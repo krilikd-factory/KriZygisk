@@ -6,6 +6,9 @@
 - 🪶 Settings: the four switches without descriptions, compact rows (WebUI ≈2 KB smaller after minification).
 - 🗂 New WebUI layout, no folds, four tabs, each on one screen without scrolling on a 6.7" phone: **Overview** is a centred status screen with the active modules under it (one-line description and author per module; a very long list scrolls inside its card, never the page); **Settings** and **Device** open with the same kind of hero (Device shows the system name, SDK and ABI there) and keep their switches and buttons under it, near the tab bar and the thumb; **Settings** holds the hook engine and the switches; **Device** holds the environment and diagnostics; **Apps** keeps its list, the number of excluded apps is a badge on its tab. Sizes follow the screen height. The header logo's glow is no longer cut into a square. WebUI ≈5 KB smaller after minification.
 - 🧹 Action shows the result, the checks and the modules only, without the technical log tail (the report still carries logcat and the kernel-log lines).
+- 🛡 Crash protection: a library that two modules ship with the same Build ID no longer gets one of them suspended for a crash that could be either's; nobody is suspended then.
+- 🍃 Daemon smaller: arm64 −2,792 bytes (no emulated TLS, atomics inline), armeabi-v7a −568, x86_64 −792, riscv64 −16 installed.
+- ✅ CI checks the installed size per ABI against a pinned baseline and runs the host tests (daemon, hooks, ELF, scripts, Safe mode) and the WebUI tests on the minified release.
 
 ---
 

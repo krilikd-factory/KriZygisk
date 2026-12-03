@@ -79,6 +79,12 @@ jobs:
       - name: Check 16 KB page readiness of the release ELF files
         run: python3 module/test/elf_pages/check.py module/build/outputs/release/*.zip
 
+      # Installed bytes per ABI (what customize.sh leaves in the module directory, not the ZIP)
+      # against module/test/size_budget/baseline.json. Before upload and Telegram: a build that
+      # grew stops here. A smaller build passes; refresh the baseline with --update in the commit.
+      - name: Installed size budget
+        run: python3 module/test/size_budget/check.py module/build/outputs/release/KriZygisk-v*-release.zip
+
       - name: Prepare build artifacts
         if: success()
         id: prepare_artifacts
@@ -217,3 +223,78 @@ jobs:
           echo "Uploading $(basename "$RELEASE_ZIP") to Telegram..."
           curl "${CURL_ARGS[@]}" >/dev/null
           echo "Upload completed."
+
+  # Host tests of the native code and the module scripts. They build for the host and install
+  # nothing: they cost the module no bytes.
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
+          fetch-depth: 0 # common_host and elf_sym_host compare against older revisions
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld llvm busybox mksh xz-utils binutils
+          clang --version | head -1
+
+      - name: zygiskd (daemon, crash protection, protocol; plain + ASan/UBSan)
+        run: bash loader/test/zygiskd_host/run.sh
+      - name: loader common (differential against the last C++ version)
+        run: bash loader/test/common_host/run.sh
+      - name: ZN hook chains (LSPlt, YukiPLT)
+        run: bash loader/test/zn_hook_host/run.sh
+      - name: ZN chain containers
+        run: bash loader/test/zn_chain_host/run.sh
+      - name: ELF symbol resolvers
+        run: bash loader/test/elf_sym_host/run.sh
+      - name: ELF load base on 4 KB and 16 KB pages
+        run: bash loader/test/elf_pages_host/run.sh
+      - name: Zygote JNI tables
+        run: bash loader/test/jni_sigs_host/run.sh
+      - name: Thread quiesce
+        run: bash loader/test/quiesce_host/run.sh
+      - name: diagnostics.sh (busybox ash)
+        run: bash module/test/diagnostics/run.sh
+      - name: Safe mode in every late entry point
+        run: bash module/test/entry_safe/run.sh
+      - name: safe-resetprop.sh (sh, mksh, bash)
+        run: |
+          sh module/test/safe-resetprop/run.sh
+          sh module/test/safe-resetprop/run.sh mksh
+          sh module/test/safe-resetprop/run.sh bash
+
+  # The WebUI as users get it: the minified release webroot from the build, plus the source.
+  webui-tests:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download the release build
+        uses: actions/download-artifact@v4
+        with:
+          pattern: KriZygisk-v*-release
+          path: release-artifact
+          merge-multiple: true
+
+      - name: Install Playwright with Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+
+      - name: WebUI, release (minified, as installed)
+        run: node module/test/webui/run.js release-artifact/webroot
+      - name: WebUI, source
+        run: node module/test/webui/run.js
+      - name: Release index.html is the same page as the source
+        run: node module/test/webui/html_min.js release-artifact/webroot

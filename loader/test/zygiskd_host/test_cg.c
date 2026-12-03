@@ -402,6 +402,154 @@ static void uptime_whole_seconds(void) {
     CHECK(!UP("x.5 1"));
 }
 
+
+// --- Recovery scenarios: when the evidence is not enough, nobody is suspended. ---
+
+// Two modules ship a library with the same Build ID (a shared template, a copied .so): a crash
+// in it cannot be pinned on either, so neither is suspended. The same Build ID twice inside one
+// module is not ambiguous.
+static void same_build_id_in_two_modules_suspends_nobody(void) {
+    char *modules = tmpdir("cgm"), *tombs = tmpdir("cgt");
+    size_t n;
+    uint8_t *e = elf_hex(true, ID_A, &n);
+    write_module(modules, "modA", "arm64-v8a.so", e, n);
+    write_module(modules, "modB", "arm64-v8a.so", e, n);
+    free(e);
+    char *fa = module_frame(0, ID_A);
+    const char *a[] = {fa};
+    put_tomb(tombs, "tombstone_00", tombstone("zygote64", 0, "11 (SIGSEGV)", a, 1));
+    struct zd_cg_state s = {0};
+    s.boot_id = xstrdup("b");
+    struct zd_bid_index idx = {0};
+    struct strv newly = {0};
+    zd_cg_scan(tombs, false, 0, &s, libs_of, modules, &idx, &newly);
+    CHECK(newly.n == 0 && s.suspended.n == 0, "suspended %zu (%s)", s.suspended.n, newly.n ? newly.v[0] : "");
+    strv_free(&newly);
+    zd_bid_index_free(&idx);
+    zd_cg_state_free(&s);
+    rm_rf(modules), rm_rf(tombs);
+    free(modules), free(tombs);
+
+    // One module, two files with the same Build ID: still that module.
+    modules = tmpdir("cgm"), tombs = tmpdir("cgt");
+    e = elf_hex(true, ID_A, &n);
+    write_module(modules, "modA", "arm64-v8a.so", e, n);
+    write_module(modules, "modA", "x86_64.so", e, n);
+    free(e);
+    put_tomb(tombs, "tombstone_00", tombstone("zygote64", 0, "11 (SIGSEGV)", a, 1));
+    struct zd_cg_state s2 = {0};
+    s2.boot_id = xstrdup("b");
+    struct zd_bid_index idx2 = {0};
+    struct strv newly2 = {0};
+    zd_cg_scan(tombs, false, 0, &s2, libs_of, modules, &idx2, &newly2);
+    CHECK(newly2.n == 1 && strcmp(newly2.v[0], "modA") == 0);
+    strv_free(&newly2);
+    zd_bid_index_free(&idx2);
+    zd_cg_state_free(&s2);
+    free(fa);
+    rm_rf(modules), rm_rf(tombs);
+    free(modules), free(tombs);
+}
+
+// tombstoned writes the file while the scan may already read it: a header without a backtrace
+// suspends nobody, and the finished file (new size, so a new seen key) is read again.
+static void incomplete_tombstone_is_read_again_when_finished(void) {
+    char *modules = tmpdir("cgm"), *tombs = tmpdir("cgt");
+    size_t n;
+    uint8_t *e = elf_hex(true, ID_A, &n);
+    write_module(modules, "modA", "arm64-v8a.so", e, n);
+    free(e);
+    char *p = xasprintf("%s/tombstone_03", tombs);
+    put(p, "*** *** ***\nBuild fingerprint: 'x'\npid: 1234, tid: 1240, name: main  >>> zygote64 <<<\nuid: 0\n");
+    struct zd_cg_state s = {0};
+    s.boot_id = xstrdup("b");
+    struct zd_bid_index idx = {0};
+    struct strv first = {0}, second = {0};
+    zd_cg_scan(tombs, false, 0, &s, libs_of, modules, &idx, &first);
+    CHECK(first.n == 0 && s.suspended.n == 0);
+    char *fa = module_frame(0, ID_A);
+    const char *a[] = {fa};
+    put_tomb(tombs, "tombstone_03", tombstone("zygote64", 0, "11 (SIGSEGV)", a, 1));
+    zd_cg_scan(tombs, false, 0, &s, libs_of, modules, &idx, &second);
+    CHECK(second.n == 1 && strcmp(second.v[0], "modA") == 0);
+    strv_free(&first), strv_free(&second);
+    zd_bid_index_free(&idx);
+    zd_cg_state_free(&s);
+    free(fa), free(p);
+    rm_rf(modules), rm_rf(tombs);
+    free(modules), free(tombs);
+}
+
+// Damaged evidence never names a module: a frame cut inside its Build ID, a backtrace of
+// libc frames only (abort with no caller), a tombstone with no "backtrace:" section, frames
+// without numbers.
+static void damaged_evidence_names_nobody(void) {
+    struct zd_tombstone t;
+    char *cut = xasprintf("#00 pc 000000000001a2b4  /memfd:runtime-ext (deleted) (hook+20) (BuildId: %.12s", ID_A);
+    const char *a[] = {cut};
+    CHECK(parse("zygote64", 0, "11 (SIGSEGV)", a, 1, &t) && attr_is(&t, NULL));
+    zd_cg_tombstone_free(&t);
+    char *l0 = libc_frame(0), *l1 = libc_frame(1), *l2 = libc_frame(2);
+    const char *b[] = {l0, l1, l2};
+    CHECK(parse("zygote64", 0, "6 (SIGABRT)", b, 3, &t) && attr_is(&t, NULL));
+    zd_cg_tombstone_free(&t);
+    const char *nobt = "pid: 1234, tid: 1240, name: main  >>> zygote64 <<<\nuid: 0\nsignal 11 (SIGSEGV)\n";
+    CHECK(zd_cg_parse_tombstone(nobt, strlen(nobt), &t) && t.nframes == 0 && attr_is(&t, NULL));
+    zd_cg_tombstone_free(&t);
+    char *fa = module_frame(0, ID_A);
+    char *nonum = xasprintf("pid: 1, tid: 1, name: m  >>> zygote64 <<<\nuid: 0\nbacktrace:\n      pc 000000000001a2b4  /memfd:x (BuildId: %s)\n", ID_A);
+    CHECK(zd_cg_parse_tombstone(nonum, strlen(nonum), &t) && attr_is(&t, NULL));
+    zd_cg_tombstone_free(&t);
+    free(cut), free(l0), free(l1), free(l2), free(fa), free(nonum);
+}
+
+// Without the module tree (not mounted yet, unreadable) there is no Build ID map: a zygote
+// crash with a module frame suspends nobody, and the tombstone is remembered as seen.
+static void no_module_tree_suspends_nobody(void) {
+    char *tombs = tmpdir("cgt");
+    char *fa = module_frame(0, ID_A);
+    const char *a[] = {fa};
+    put_tomb(tombs, "tombstone_00", tombstone("zygote64", 0, "11 (SIGSEGV)", a, 1));
+    struct zd_cg_state s = {0};
+    s.boot_id = xstrdup("b");
+    struct zd_bid_index idx = {0};
+    struct strv newly = {0};
+    char *gone = xasprintf("%s/absent", tombs);
+    zd_cg_scan(tombs, false, 0, &s, libs_of, gone, &idx, &newly);
+    CHECK(newly.n == 0 && s.suspended.n == 0 && s.seen.n == 1);
+    strv_free(&newly);
+    zd_bid_index_free(&idx);
+    zd_cg_state_free(&s);
+    free(fa), free(gone);
+    rm_rf(tombs);
+    free(tombs);
+}
+
+// A damaged or foreign status file restores nothing: no boot_id, an empty one, garbage, a
+// suspension line before the boot_id line of another boot, overlong lines. The bounds hold.
+static void damaged_status_restores_nothing(void) {
+    struct zd_cg_state s;
+    const char *cases[] = {
+            "suspended=modA\n",
+            "boot_id=\nsuspended=modA\n",
+            "\x01\x02garbage\nsuspended\n=modA\n",
+            "suspended=modA\nboot_id=old-boot\n",
+    };
+    for (size_t i = 0; i < 4; i++) {
+        zd_cg_parse_status(cases[i], strlen(cases[i]), "boot-1", &s);
+        CHECK(s.suspended.n == 0 && s.seen.n == 0 && s.events.n == 0, "case %zu", i);
+        zd_cg_state_free(&s);
+    }
+    struct sb big = {0};
+    sb_adds(&big, "boot_id=boot-1\n");
+    for (int i = 0; i < 500; i++) sb_addf(&big, "suspended=m%d\nseen=k%d\nevent=e%d\n", i, i, i);
+    char *t = sb_take(&big);
+    zd_cg_parse_status(t, strlen(t), "boot-1", &s);
+    CHECK(s.suspended.n == 256 && s.seen.n == 64 && s.events.n == 16, "%zu %zu %zu", s.suspended.n, s.seen.n, s.events.n);
+    zd_cg_state_free(&s);
+    free(t);
+}
+
 const struct test_case tests_cg[] = {
         {"crash_guard_tests::parses_header_and_first_backtrace_only", parses_header_and_first_backtrace_only},
         {"crash_guard_tests::attributes_only_zygote_and_system_server", attributes_only_zygote_and_system_server},
@@ -414,5 +562,10 @@ const struct test_case tests_cg[] = {
         {"crash_guard_tests::old_tombstones_are_ignored", old_tombstones_are_ignored},
         {"crash_guard_tests::inotify_wakes_on_new_file", inotify_wakes_on_new_file},
         {"crash_guard_tests::uptime_whole_seconds", uptime_whole_seconds},
+        {"crash_guard_tests::same_build_id_in_two_modules_suspends_nobody", same_build_id_in_two_modules_suspends_nobody},
+        {"crash_guard_tests::incomplete_tombstone_is_read_again_when_finished", incomplete_tombstone_is_read_again_when_finished},
+        {"crash_guard_tests::damaged_evidence_names_nobody", damaged_evidence_names_nobody},
+        {"crash_guard_tests::no_module_tree_suspends_nobody", no_module_tree_suspends_nobody},
+        {"crash_guard_tests::damaged_status_restores_nothing", damaged_status_restores_nothing},
         {NULL, NULL},
 };
