@@ -50,9 +50,27 @@ class ScopedTarget {
 public:
     explicit ScopedTarget(void *target);
     ~ScopedTarget();
+    // A code patch of this scope was refused (see patch_code). Dobby does not look at what
+    // its patch returns and reports success all the same, so the caller asks here.
+#ifndef __riscv
+    bool refused() const;
+#else
+    // rv64hook writes its patches itself and reports their failure through its own result.
+    bool refused() const { return false; }
+#endif
 };
 
 // Whether `address` is the current thread's ScopedTarget.
 bool is_target(void *address);
+
+// The write Dobby's DobbyCodePatch does, with the page protection change checked: when the
+// pages cannot be made writable (SELinux execmem/execmod, MDWE) nothing is written and the
+// result is 1 (Dobby's kMemoryOperationError) instead of a fault on a read-only page; 0 when
+// the bytes are in place. A patch of the ScopedTarget is written with the other threads held
+// outside it. After a refusal every later patch of the same scope is refused too: Dobby writes
+// its trampoline first and the hooked function last, so a hook whose trampoline could not be
+// written never goes live.
+// Not built for riscv64, where Dobby is not used.
+int patch_code(void *address, const uint8_t *buffer, uint32_t size);
 
 }  // namespace quiesce

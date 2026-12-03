@@ -395,6 +395,16 @@ where `zygisk::AppSpecializeArgs` puts it.
   Upstream's `magisk.rs` `MetadataExt` change is only for its in-crate host tests and is not
   needed by our host tests.
 
+## NyaZygisk after 32d89ac (2026-12)
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `aeac50d` fix(hyos): restore spawner specialization hooks in forked app children | The forked app child takes the two spawner hooks (`selinux_android_setcontext`, `pthread_setname_np`) out before `onAppSpecialized`, the way each went in: LSPlt back to the original value (LSPlt then returns the image's own GOT pages), or `inlineUnhook`. Dobby's code write is replaced by ours (`quiesce::patch_code`, still under the thread freeze): a refused `mprotect` writes nothing and fails the hook instead of faulting, `inlineHook` rolls a half-made hook back, `inlineUnhook` reports a refused restore and leaves the target routed to the relocated original. After the last unhook the chain's two stubs point at the function itself. | The `MADV_DONTNEED` restore of the patched page. It drops the whole private page, so anything else written to that page (another hooker's patch, a relocation) would be lost with it, and telling that apart needs a compare against the file from inside the patch path. A refused restore is reported as failed instead. riscv64 (rv64hook, no Dobby) keeps its own patching. |
+
+Paid for in the same binaries: `config.prop` has one reader (`config_prop.hpp`) instead of three,
+Dobby's own `DobbyCodePatch` is no longer linked, and riscv64 does not read the engine choice it
+cannot follow.
+
 ## Updates without a full reboot (KernelSU family, 2026-12)
 
 An in-place update on a KernelSU-family manager with ksud hot install (KernelSU Next and forks)

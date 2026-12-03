@@ -12,7 +12,6 @@
 #else
 #include <dobby.h>
 #endif
-#include <lsplt.hpp>
 
 #include <android/dlext.h>
 #include <dlfcn.h>
@@ -151,6 +150,9 @@ typedef int (*HyosSetcontextFn)(uid_t uid, int is_system_server, const char* se_
 typedef int (*HyosSetnameFn)(pthread_t thread, const char* name);
 HyosSetcontextFn g_orig_setcontext = nullptr;
 HyosSetnameFn g_orig_setname = nullptr;
+// Where a spawner hook went in inline; null when it went through the spawner's PLT.
+void* g_inline_setcontext_target = nullptr;
+void* g_inline_setname_target = nullptr;
 bool g_hyos_warned = false;
 
 dev_t g_spawner_dev = 0;
@@ -158,6 +160,32 @@ ino_t g_spawner_inode = 0;
 
 char g_cap_process_name[256] = {};
 bool g_cap_has_process_name = false;
+
+int hyosSetcontextHook(uid_t uid, int is_system_server, const char* se_info, const char* pkg_name);
+int hyosSetnameHook(pthread_t thread, const char* name);
+
+// One spawner hook out of the forked app child, the way it went in. The saved original
+// stays set: the hook function that called us is still running and returns through it.
+void hyosRemoveChildHook(const char* symbol, void* original, void* hook, void* inline_target) {
+    if (original == nullptr) return;  // never installed
+    const bool ok =
+        inline_target != nullptr
+            ? zn::hook::inlineUnhook(inline_target, hook)
+            : zn::hook::filePltPatch(g_spawner_dev, g_spawner_inode, symbol, original, nullptr);
+    if (!ok) LOGD("HYOS: unhook of %s failed in the child (inline at %p)", symbol, inline_target);
+}
+
+// The two spawner hooks only serve to find the moment an app child is specialized. Once it
+// is, they come out of the child before module code runs: the spawner's GOT (or, on the
+// inline fallback, the first instructions of the two libc/libselinux functions) no longer
+// points into libzygisk.so, and a module hooking the same functions in onAppSpecialized()
+// starts from the real ones. Runs once per child (g_hyos_fired).
+void hyosCleanupChildHooks() {
+    hyosRemoveChildHook("selinux_android_setcontext", reinterpret_cast<void*>(g_orig_setcontext),
+                        reinterpret_cast<void*>(hyosSetcontextHook), g_inline_setcontext_target);
+    hyosRemoveChildHook("pthread_setname_np", reinterpret_cast<void*>(g_orig_setname),
+                        reinterpret_cast<void*>(hyosSetnameHook), g_inline_setname_target);
+}
 
 bool readProcCmdline(char* out, size_t max_len) {
     if (!out || max_len == 0) return false;
@@ -220,6 +248,8 @@ void hyosDeliverAppSpecialized(const char* pkg_name, const char* se_info) {
         strlcpy(process_name, package_name[0] != '\0' ? package_name : "hyos_app",
                 sizeof(process_name));
     }
+
+    hyosCleanupChildHooks();
 
     ZnHyosAppSpecializeArgs args = {process_name, package_name, se_info_buf};
     LOGI("HYOS app specialized: process=%s package=%s se_info=%s", process_name,
@@ -321,10 +351,7 @@ void hyosInstallHooks() {
     // SELinux domain is unlikely to have.
     auto pltHookSpawner = [](const char* symbol, void* hook, void** orig) {
         if (g_spawner_inode == 0 || *orig) return;
-        void* backup = nullptr;
-        if (lsplt::RegisterHook(g_spawner_dev, g_spawner_inode, symbol, hook, &backup) &&
-            lsplt::CommitHook() && backup) {
-            *orig = backup;
+        if (zn::hook::filePltPatch(g_spawner_dev, g_spawner_inode, symbol, hook, orig)) {
             LOGI("HYOS: PLT hooked %s in hyos_spawner", symbol);
         } else {
             LOGW("HYOS: PLT hook of %s failed, falling back to inline hook", symbol);
@@ -344,6 +371,7 @@ void hyosInstallHooks() {
         }
         if (fn && inlineHookRaw(fn, reinterpret_cast<void*>(hyosSetcontextHook),
                                 reinterpret_cast<void**>(&g_orig_setcontext))) {
+            g_inline_setcontext_target = fn;
             LOGI("HYOS: inline hooked selinux_android_setcontext at %p", fn);
         }
     }
@@ -355,6 +383,7 @@ void hyosInstallHooks() {
         }
         if (fn && inlineHookRaw(fn, reinterpret_cast<void*>(hyosSetnameHook),
                                 reinterpret_cast<void**>(&g_orig_setname))) {
+            g_inline_setname_target = fn;
             LOGI("HYOS: inline hooked pthread_setname_np at %p", fn);
         }
     }

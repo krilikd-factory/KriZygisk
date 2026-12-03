@@ -1,4 +1,4 @@
-// Host shim for Dobby: inline hooks are out of scope for this harness.
+// Host shim for Dobby: a stand-in that patches bytes the way Dobby does (see shim_impl.cpp).
 #pragma once
 #ifdef __cplusplus
 extern "C" {

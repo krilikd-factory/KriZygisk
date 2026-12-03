@@ -6,6 +6,8 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <ucontext.h>
@@ -26,6 +28,9 @@ int g_arrived = 0;
 int g_departed = 0;
 uintptr_t g_pcs[kMaxThreads];
 thread_local void *t_target = nullptr;
+#ifndef __riscv
+thread_local bool t_refused = false;  // a patch of the current ScopedTarget was refused
+#endif
 
 int64_t now_ms() {
     struct timespec ts;
@@ -223,8 +228,16 @@ Freeze::~Freeze() {
     if (locked_) pthread_mutex_unlock(&g_lock);
 }
 
-ScopedTarget::ScopedTarget(void *target) { t_target = target; }
+ScopedTarget::ScopedTarget(void *target) {
+    t_target = target;
+#ifndef __riscv
+    t_refused = false;
+#endif
+}
 ScopedTarget::~ScopedTarget() { t_target = nullptr; }
+#ifndef __riscv
+bool ScopedTarget::refused() const { return t_refused; }
+#endif
 
 bool is_target(void *address) {
     if (t_target == nullptr || address == nullptr) return false;
@@ -234,17 +247,48 @@ bool is_target(void *address) {
     return a >= t && a < t + 64;
 }
 
+#ifndef __riscv
+namespace {
+// 0 when the bytes are written, else the errno of the refused protection change.
+__attribute__((noinline)) int write_code(void *address, const uint8_t *buffer, uint32_t size) {
+    const long raw_pg = sysconf(_SC_PAGESIZE);
+    const uintptr_t pg = raw_pg > 0 ? static_cast<uintptr_t>(raw_pg) : 4096;
+    const auto lo = reinterpret_cast<uintptr_t>(address);
+    auto *page = reinterpret_cast<void *>(lo & ~(pg - 1));
+    const size_t span = ((lo + size + pg - 1) & ~(pg - 1)) - (lo & ~(pg - 1));
+    if (mprotect(page, span, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return errno ? errno : EACCES;
+    memcpy(address, buffer, size);
+    mprotect(page, span, PROT_READ | PROT_EXEC);
+    __builtin___clear_cache(reinterpret_cast<char *>(lo), reinterpret_cast<char *>(lo + size));
+    return 0;
+}
+}  // namespace
+
+int patch_code(void *address, const uint8_t *buffer, uint32_t size) {
+    if (t_target != nullptr && t_refused) return 1;
+    int err;
+    if (is_target(address)) {
+        // The hooked function itself: written while the other threads are held outside it.
+        const auto lo = reinterpret_cast<uintptr_t>(address);
+        Freeze freeze(lo, lo + size);
+        err = write_code(address, buffer, size);
+    } else {
+        err = write_code(address, buffer, size);  // fresh trampoline memory, no callers yet
+    }
+    if (err == 0) return 0;
+    t_refused = true;
+    LOGD("quiesce: code patch at %p refused: %s", address, strerror(err));
+    return 1;
+}
+#endif  // !__riscv
+
 }  // namespace quiesce
 
-// Dobby's single write to live code. Linked with -Wl,--wrap=DobbyCodePatch (zygisk target,
-// Dobby ABIs only): the hooked function's patch is written while other threads are held
-// outside it; every other call goes straight through.
+// Dobby's write to code, both its own trampolines and the hooked function. Linked with
+// -Wl,--wrap=DobbyCodePatch (zygisk target, Dobby ABIs only), so Dobby's own unchecked
+// version is not linked at all.
 #if !defined(__riscv) && !defined(QUIESCE_NO_DOBBY_WRAP)
-extern "C" int __real_DobbyCodePatch(void *address, uint8_t *buffer, uint32_t buffer_size);
 extern "C" int __wrap_DobbyCodePatch(void *address, uint8_t *buffer, uint32_t buffer_size) {
-    if (!quiesce::is_target(address)) return __real_DobbyCodePatch(address, buffer, buffer_size);
-    auto lo = reinterpret_cast<uintptr_t>(address);
-    quiesce::Freeze freeze(lo, lo + buffer_size);
-    return __real_DobbyCodePatch(address, buffer, buffer_size);
+    return quiesce::patch_code(address, buffer, buffer_size);
 }
 #endif

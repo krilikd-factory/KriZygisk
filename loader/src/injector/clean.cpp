@@ -26,19 +26,12 @@
 
 #include "atexit.hpp"
 #include "cfi.hpp"
+#include "config_prop.hpp"
 #include "dl.hpp"
 #include "fossil.hpp"
 #include "logging.hpp"
 #include "solist.hpp"
 #include "zygisk.hpp"
-
-#define _NYAZYGISK_STR(x) #x
-#define NYAZYGISK_STR(x) _NYAZYGISK_STR(x)
-#ifdef WORK_DIRECTORY
-constexpr const char *kConfigPath = NYAZYGISK_STR(WORK_DIRECTORY) "/config.prop";
-#else
-constexpr const char *kConfigPath = "/data/system_de/nyazygisk/config.prop";
-#endif
 
 extern "C" int __cxa_atexit(void (*fn)(void *), void *arg, void *dso);
 extern "C" void __cxa_finalize(void *dso);
@@ -84,59 +77,18 @@ void clean_linker_trace(const char *path, size_t loaded_modules, size_t unloaded
     }
 }
 
-// True if config.prop contains a line matching exactly "key=value".
-// One pass over config.prop: whether each listed "key=value" line is present.
-static void config_lines_present(const char *const *needles, bool *found, size_t n) {
-    for (size_t i = 0; i < n; i++) found[i] = false;
-    FILE *fp = fopen(kConfigPath, "re");
-    if (fp == nullptr) return;
-    char line[128];
-    while (fgets(line, sizeof(line), fp) != nullptr) {
-        char *end = line + strlen(line);
-        while (end > line && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' ||
-                              end[-1] == '\t')) {
-            *--end = '\0';
-        }
-        for (size_t i = 0; i < n; i++) {
-            if (!found[i] && strcmp(line, needles[i]) == 0) found[i] = true;
-        }
-    }
-    fclose(fp);
-}
+// True if config.prop contains exactly this "key=value" line.
+static bool config_line_present(const char *line) { return config_prop::scan(&line, 1, true) != 0; }
 
-static bool config_line_present(const char *key, const char *value) {
-    FILE *fp = fopen(kConfigPath, "re");
-    if (fp == nullptr) return false;
-
-    char needle[64];
-    snprintf(needle, sizeof(needle), "%s=%s", key, value);
-
-    char line[128];
-    bool found = false;
-    while (fgets(line, sizeof(line), fp) != nullptr) {
-        char *end = line + strlen(line);
-        while (end > line && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' ||
-                              end[-1] == '\t')) {
-            *--end = '\0';
-        }
-        if (strcmp(line, needle) == 0) {
-            found = true;
-            break;
-        }
-    }
-    fclose(fp);
-    return found;
-}
-
-bool is_anonymous_memory_enabled() { return config_line_present("anonymous_memory", "1"); }
+bool is_anonymous_memory_enabled() { return config_line_present("anonymous_memory=1"); }
 
 // Opt-in, like anonymous_memory: the custom module loader (loader/src/linker/) is
 // experimental, so a missing config.prop (fresh install) or a config without the key
 // keeps the plain android_dlopen_ext path until the WebUI explicitly turns it on.
-bool is_custom_linker_enabled() { return config_line_present("custom_linker", "1"); }
+bool is_custom_linker_enabled() { return config_line_present("custom_linker=1"); }
 
 // PLT hook engine for ZN modules: yukiplt (default), bytehook, or lsplt.
-bool is_lsplt_engine_configured() { return config_line_present("plt_engine", "lsplt"); }
+bool is_lsplt_engine_configured() { return config_line_present("plt_engine=lsplt"); }
 
 // Per-launch snapshot. Zygote reads config.prop once right before it forks (or specializes)
 // and the new process answers every later question - one per loaded module, plus the ZN
@@ -161,10 +113,9 @@ bool snapshot_applies() {
 
 void take_config_snapshot(bool for_child) {
     static const char *const kNeedles[] = {"anonymous_memory=1", "custom_linker=1"};
-    bool found[2];
-    config_lines_present(kNeedles, found, 2);
-    g_config_snapshot.anonymous_memory = found[0];
-    g_config_snapshot.custom_linker = found[1];
+    const unsigned found = config_prop::scan(kNeedles, 2, false);
+    g_config_snapshot.anonymous_memory = (found & 1u) != 0;
+    g_config_snapshot.custom_linker = (found & 2u) != 0;
     g_config_snapshot.for_child = for_child;
     g_config_snapshot.taker = getpid();
 }

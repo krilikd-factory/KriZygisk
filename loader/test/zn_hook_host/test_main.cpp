@@ -2,7 +2,8 @@
 //
 // The real zn_hook.cpp, the real pinned LSPlt and the real pinned YukiPLT are
 // linked into this executable; only Android-only headers are shimmed (see
-// shim/). ByteHook and Dobby are NOT exercised here. Every test runs in its own
+// shim/). ByteHook is NOT exercised here, and Dobby is a byte-level stand-in (it patches
+// through the real quiesce::patch_code but generates no code). Every test runs in its own
 // forked child so a crash is reported instead of ending the run and global hook
 // state never leaks between tests.
 //
@@ -24,6 +25,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -34,6 +36,7 @@
 #include <thread>
 #include <vector>
 
+#include "config_prop.hpp"
 #include "linker.hpp"
 #include "zn_hook.hpp"
 
@@ -83,9 +86,18 @@ long __wrap_syscall(long n, ...) {
 static void count_maps(const char* path) {
     if (path != nullptr && strstr(path, "/maps") != nullptr) g_maps_opens.fetch_add(1);
 }
+// config.prop as the code under test sees it: absent, or this text.
+static const char* g_config_text = nullptr;
 FILE* __real_fopen(const char* path, const char* mode);
 FILE* __wrap_fopen(const char* path, const char* mode) {
     count_maps(path);
+    if (path != nullptr && strcmp(path, config_prop::kPath) == 0) {
+        if (g_config_text == nullptr) {
+            errno = ENOENT;
+            return nullptr;
+        }
+        return fmemopen(const_cast<char*>(g_config_text), strlen(g_config_text), "r");
+    }
     return __real_fopen(path, mode);
 }
 int __real_open(const char* path, int flags, ...);
@@ -812,8 +824,266 @@ static void t_lifecycle(PltEngine e, bool no_execmem) {
     g_fail_memfd = false;
 }
 
+// ---------------------------------------------------------------------------
+// Inline hooks through the Dobby stand-in (shim_impl.cpp): what zn_hook does when the code
+// patch is refused, and the HyperOS child cleanup of the two spawner hooks. Bytes only: a
+// patched target is never executed here.
+// ---------------------------------------------------------------------------
+
+static void ih1() {}
+static void ih2() {}
+
+// A page of "code" mapped read+execute like library text; the target sits inside it.
+static uint8_t* codeTarget() {
+    void* m = mmap(nullptr, 0x2000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m == MAP_FAILED) return nullptr;
+    memset(m, 0xCC, 0x2000);
+    __real_mprotect(m, 0x2000, PROT_READ | PROT_EXEC);
+    return static_cast<uint8_t*>(m) + 128;
+}
+static bool isOriginal(const uint8_t* t) {
+    for (size_t i = 0; i < zn_host::kDetourBytes; ++i)
+        if (t[i] != 0xCC) return false;
+    return t[-1] == 0xCC && t[zn_host::kDetourBytes] == 0xCC;
+}
+// The whole detour is there (never a part of it), and nothing around it changed.
+static bool isDetour(const uint8_t* t) {
+    for (size_t i = sizeof(void*); i < zn_host::kDetourBytes; ++i)
+        if (t[i] != zn_host::kDetourFill) return false;
+    return t[-1] == 0xCC && t[zn_host::kDetourBytes] == 0xCC;
+}
+
+// I1 hook, chain, unhook: one patch in, one patch out, the page read+execute again.
+static void t_inline_basic() {
+    uint8_t* t = codeTarget();
+    CHECK(t && isOriginal(t));
+    void *o1 = nullptr, *o2 = nullptr;
+    CHECK(zn::hook::inlineHook(t, (void*)ih1, &o1));
+    CHECK(o1 != nullptr && isDetour(t));
+    CHECK(zn::hook::hasActiveHooks());
+    CHECK(zn_host::dobby_hook_count() == 1);
+    CHECK(zn::hook::inlineHook(t, (void*)ih2, &o2));  // chained on the stub, no second patch
+    CHECK(o2 != nullptr && o2 != o1 && zn_host::dobby_hook_count() == 1);
+    CHECK(zn::hook::inlineUnhook(t, nullptr));  // pops ih2
+    CHECK(isDetour(t) && zn::hook::hasActiveHooks());
+    CHECK(zn::hook::inlineUnhook(t, nullptr));  // last one: the bytes come back
+    CHECK(isOriginal(t));
+    CHECK(!zn::hook::hasActiveHooks());
+    CHECK(zn_host::dobby_hook_count() == 0);
+    bool rx = false;
+    for (const auto& m : readMaps())
+        if (reinterpret_cast<unsigned long>(t) >= m.lo && reinterpret_cast<unsigned long>(t) < m.hi)
+            rx = m.perms == "r-xp";
+    CHECK(rx);
+}
+
+// I2 the pages cannot be made writable+executable (no execmem/execmod): the hook fails
+// closed. With the memfd fallback the stubs exist and the chain path is taken; without it
+// the direct path.
+static void t_inline_refused(bool no_memfd) {
+    uint8_t* t = codeTarget();
+    void* o = reinterpret_cast<void*>(0x1);
+    g_fail_exec_mprotect = true;
+    g_fail_memfd = no_memfd;
+    const bool hooked = zn::hook::inlineHook(t, (void*)ih1, &o);
+    g_fail_exec_mprotect = false;
+    g_fail_memfd = false;
+    CHECK(!hooked);                             // reported failed
+    CHECK(o == nullptr);                        // no original handed out
+    CHECK(isOriginal(t));                       // nothing written, and no fault on the way
+    CHECK(!zn::hook::hasActiveHooks());         // no chain left behind
+    CHECK(zn_host::dobby_hook_count() == 0);    // Dobby's record rolled back
+    // The same target hooks normally once the denial is gone.
+    CHECK(zn::hook::inlineHook(t, (void*)ih1, &o));
+    CHECK(o != nullptr && isDetour(t));
+    CHECK(zn::hook::inlineUnhook(t, nullptr));
+    CHECK(isOriginal(t));
+}
+
+// I3 the restore is refused at unhook: reported failed, the detour stays whole.
+static void t_inline_unhook_refused() {
+    uint8_t* t = codeTarget();
+    void* o = nullptr;
+    CHECK(zn::hook::inlineHook(t, (void*)ih1, &o));
+    g_fail_exec_mprotect = true;
+    const bool unhooked = zn::hook::inlineUnhook(t, nullptr);
+    g_fail_exec_mprotect = false;
+    CHECK(!unhooked);
+    CHECK(isDetour(t));
+    CHECK(!zn::hook::hasActiveHooks());
+}
+
+// dev:inode of the file mapped at `addr`, as the loader takes them from /proc/self/maps.
+static bool fileIdAt(uintptr_t addr, dev_t* dev, ino_t* ino) {
+    FILE* f = fopen("/proc/self/maps", "re");
+    char line[1024];
+    bool found = false;
+    while (f && fgets(line, sizeof line, f)) {
+        unsigned long lo, hi, inode;
+        unsigned dmaj, dmin;
+        if (sscanf(line, "%lx-%lx %*s %*x %x:%x %lu", &lo, &hi, &dmaj, &dmin, &inode) == 5 &&
+            addr >= lo && addr < hi && inode != 0) {
+            *dev = makedev(dmaj, dmin);
+            *ino = inode;
+            found = true;
+            break;
+        }
+    }
+    if (f) fclose(f);
+    return found;
+}
+
+// S1 the HyperOS spawner hooks, PLT path: two imports of the "spawner" file are hooked
+// through filePltPatch, then taken out in a forked child the way hyosCleanupChildHooks()
+// does. The child must end with its own GOT and mappings exactly as before the hooks; the
+// parent keeps its hooks.
+static void t_spawner_plt_cleanup() {
+    Lib u = openLib(fx("libfx_user_a.so"));
+    CHECK(u.call && u.other && u.base);
+    auto st = slotsOf(u, "fx_target"), so = slotsOf(u, "fx_other");
+    CHECK(st.size() == 1 && so.size() == 1);
+    const uintptr_t t0 = slotValue(st), o0 = slotValue(so);
+    dev_t dev = 0;
+    ino_t ino = 0;
+    CHECK(fileIdAt(u.base, &dev, &ino));
+    const auto before = readMaps();
+    auto fixtureMapsRestored = [&before] {
+        const auto now = readMaps();
+        size_t want = 0, have = 0;
+        for (const auto& o : before) {
+            if (o.path.find("/libfx_user_a") == std::string::npos) continue;
+            ++want;
+            for (const auto& m : now)
+                have += m.lo == o.lo && m.hi == o.hi && m.perms == o.perms && m.ino == o.ino &&
+                        m.off == o.off;
+        }
+        size_t extra = 0;  // the file mapped anywhere else: LSPlt's moved-away original
+        for (const auto& m : now) {
+            if (m.path.find("/libfx_user_a") == std::string::npos) continue;
+            bool known = false;
+            for (const auto& o : before) known = known || (m.lo == o.lo && m.hi == o.hi);
+            extra += !known;
+        }
+        return want != 0 && want == have && extra == 0;
+    };
+
+    CHECK(zn::hook::filePltPatch(dev, ino, "fx_target", (void*)h1, &g_orig[1]));
+    CHECK(zn::hook::filePltPatch(dev, ino, "fx_other", (void*)h2, &g_orig[2]));
+    CHECK(reinterpret_cast<uintptr_t>(g_orig[1]) == t0 && reinterpret_cast<uintptr_t>(g_orig[2]) == o0);
+    CHECK(u.call(1) == 102);     // fx_target(1) = 2, through h1
+    CHECK(u.other(1) == 1002);   // fx_other(1) = 2, through h2
+    CHECK(!fixtureMapsRestored());  // LSPlt works on a private copy of the GOT page
+
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid == 0) {
+        int bad = 0;
+        // The saved originals stay set, as in the loader: a hook function still running
+        // returns through them.
+        if (!zn::hook::filePltPatch(dev, ino, "fx_target", g_orig[1], nullptr)) bad |= 1;
+        if (!zn::hook::filePltPatch(dev, ino, "fx_other", g_orig[2], nullptr)) bad |= 2;
+        if (slotValue(st) != t0 || slotValue(so) != o0) bad |= 4;
+        if (u.call(1) != 2 || u.other(1) != 2) bad |= 8;
+        if (!fixtureMapsRestored()) bad |= 16;
+        if (reinterpret_cast<Fn>(g_orig[1])(1) != 2) bad |= 32;
+        _exit(bad);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    NOTE("child status=%#x\n", status);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    CHECK(u.call(1) == 102 && u.other(1) == 1002);  // the spawner itself stays hooked
+    CHECK(zn::hook::filePltPatch(dev, ino, "fx_target", g_orig[1], nullptr));
+    CHECK(zn::hook::filePltPatch(dev, ino, "fx_other", g_orig[2], nullptr));
+    CHECK(slotValue(st) == t0 && slotValue(so) == o0);
+    CHECK(fixtureMapsRestored());
+}
+
+// S2 the inline fallback of the same cleanup: hooked in the "spawner", unhooked in the
+// forked child with the hook function as the caller. With the patch refused in the child
+// (an app domain without execmod) nothing is written and nothing faults.
+static void t_spawner_inline_cleanup(bool refused) {
+    uint8_t* t = codeTarget();
+    void* o = nullptr;
+    CHECK(zn::hook::inlineHook(t, (void*)ih1, &o));
+    CHECK(isDetour(t));
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid == 0) {
+        g_fail_exec_mprotect = refused;
+        const bool ok = zn::hook::inlineUnhook(t, (void*)ih1);
+        g_fail_exec_mprotect = false;
+        int bad = 0;
+        if (ok == refused) bad |= 1;
+        if (refused ? !isDetour(t) : !isOriginal(t)) bad |= 2;
+        if (o == nullptr) bad |= 4;  // the saved original is left alone
+        _exit(bad);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    NOTE("child status=%#x\n", status);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    CHECK(isDetour(t));  // the parent's own hook is untouched
+    CHECK(zn::hook::inlineUnhook(t, (void*)ih1));
+    CHECK(isOriginal(t));
+}
+
+// Which engine each config.prop selects: the shared reader behind initPltEngineFromConfig().
+static void t_engine_config() {
+    const struct {
+        const char* text;
+        PltEngine want;
+    } cases[] = {
+        {nullptr, PltEngine::kYukiPlt},  // no config.prop
+        {"\n", PltEngine::kYukiPlt},
+        {"anonymous_memory=1\ncustom_linker=1\n", PltEngine::kYukiPlt},
+        {"plt_engine=lsplt\n", PltEngine::kLsplt},
+        {"plt_engine=lsplt", PltEngine::kLsplt},  // last line without a newline
+        {"plt_engine=bytehook\r\n", PltEngine::kByteHook},
+        {"plt_engine=yukiplt\n", PltEngine::kYukiPlt},
+        {"custom_linker=1\nplt_engine=lsplt \t\nplt_engine=bytehook\n", PltEngine::kLsplt},
+        // The first line that names an engine decides.
+        {"plt_engine=bytehook\nplt_engine=lsplt\n", PltEngine::kByteHook},
+        {"plt_engine=yukiplt\nplt_engine=lsplt\n", PltEngine::kYukiPlt},
+        {"plt_engine=nonsense\nplt_engine=lsplt\n", PltEngine::kLsplt},
+        // Only whole lines count.
+        {" plt_engine=lsplt\n", PltEngine::kYukiPlt},
+        {"plt_engine=lsplt2\n", PltEngine::kYukiPlt},
+        {"#plt_engine=lsplt\n", PltEngine::kYukiPlt},
+        {"plt_engine=\n", PltEngine::kYukiPlt},
+    };
+    for (const auto& c : cases) {
+        g_config_text = c.text;
+        // Start from the engine the file must not leave selected.
+        zn::hook::setPltEngine(c.want == PltEngine::kLsplt ? PltEngine::kYukiPlt : PltEngine::kLsplt);
+        zn::hook::initPltEngineFromConfig();
+        if (zn::hook::getPltEngine() != c.want) {
+            fprintf(stderr, "    config %s\n", c.text ? c.text : "(absent)");
+        }
+        CHECK(zn::hook::getPltEngine() == c.want);
+    }
+    // The feature toggles (clean.cpp) ask the same reader: one line, or two in one pass.
+    static const char* const kToggles[] = {"anonymous_memory=1", "custom_linker=1"};
+    const char* one = "custom_linker=1";
+    g_config_text = nullptr;
+    CHECK(config_prop::scan(kToggles, 2, false) == 0);
+    CHECK(config_prop::scan(&one, 1, true) == 0);
+    g_config_text = "custom_linker=0\nanonymous_memory=1\n";
+    CHECK(config_prop::scan(kToggles, 2, false) == 1u);
+    CHECK(config_prop::scan(&one, 1, true) == 0);
+    g_config_text = "plt_engine=lsplt\ncustom_linker=1\r\nanonymous_memory=1\n";
+    CHECK(config_prop::scan(kToggles, 2, false) == 3u);
+    CHECK(config_prop::scan(kToggles, 2, true) == 2u);
+    CHECK(config_prop::scan(&one, 1, true) == 1u);
+    g_config_text = "custom_linker=10\nxcustom_linker=1\n";
+    CHECK(config_prop::scan(kToggles, 2, false) == 0);
+    g_config_text = nullptr;
+}
+
 struct Test {
-    const char* name;
+    std::string name;
     std::function<void()> fn;
 };
 
@@ -827,30 +1097,37 @@ int main(int argc, char** argv) {
     std::vector<Test> tests;
     for (PltEngine e : {PltEngine::kYukiPlt, PltEngine::kLsplt}) {
         const std::string n = engineName(e);
-        tests.push_back({"jmprel_chain/" , [e] { t_jmprel_chain(e); }});
-        tests.push_back({"globdat/", [e] { t_globdat(e); }});
-        tests.push_back({"aps2/", [e] { t_aps2(e); }});
-        tests.push_back({"missing_symbol/", [e] { t_missing_symbol(e); }});
-        tests.push_back({"two_files/", [e] { t_two_files(e); }});
-        tests.push_back({"duplicate/", [e] { t_duplicate(e); }});
-        tests.push_back({"anonymous_image/", [e] { t_anonymous_image(e); }});
-        tests.push_back({"original_before_got/", [e] { t_original_published_before_got(e); }});
-        tests.push_back({"pending_request_leak/", [e] { t_pending_request_leak(e); }});
-        tests.push_back({"container_identity/", [e] { t_container_identity(e); }});
-        tests.push_back({"dlclose_reload/", [e] { t_dlclose_reload(e); }});
-        tests.push_back({"concurrency/", [e] { t_concurrency(e); }});
-        tests.push_back({"fork/", [e] { t_fork(e); }});
-        tests.push_back({"no_execmem/", [e] { t_no_execmem(e); }});
-        tests.push_back({"mprotect_write_fault/", [e] { t_mprotect_write_fault(e); }});
-        tests.push_back({"cost/", [e] { t_cost(e); }});
-        tests.push_back({"residual/", [e] { t_residual(e); }});
-        tests.push_back({"lifecycle_stub/", [e] { t_lifecycle(e, false); }});
-        tests.push_back({"lifecycle_noexec/", [e] { t_lifecycle(e, true); }});
+        tests.push_back({"jmprel_chain/" + n, [e] { t_jmprel_chain(e); }});
+        tests.push_back({"globdat/" + n, [e] { t_globdat(e); }});
+        tests.push_back({"aps2/" + n, [e] { t_aps2(e); }});
+        tests.push_back({"missing_symbol/" + n, [e] { t_missing_symbol(e); }});
+        tests.push_back({"two_files/" + n, [e] { t_two_files(e); }});
+        tests.push_back({"duplicate/" + n, [e] { t_duplicate(e); }});
+        tests.push_back({"anonymous_image/" + n, [e] { t_anonymous_image(e); }});
+        tests.push_back({"original_before_got/" + n, [e] { t_original_published_before_got(e); }});
+        tests.push_back({"pending_request_leak/" + n, [e] { t_pending_request_leak(e); }});
+        tests.push_back({"container_identity/" + n, [e] { t_container_identity(e); }});
+        tests.push_back({"dlclose_reload/" + n, [e] { t_dlclose_reload(e); }});
+        tests.push_back({"concurrency/" + n, [e] { t_concurrency(e); }});
+        tests.push_back({"fork/" + n, [e] { t_fork(e); }});
+        tests.push_back({"no_execmem/" + n, [e] { t_no_execmem(e); }});
+        tests.push_back({"mprotect_write_fault/" + n, [e] { t_mprotect_write_fault(e); }});
+        tests.push_back({"cost/" + n, [e] { t_cost(e); }});
+        tests.push_back({"residual/" + n, [e] { t_residual(e); }});
+        tests.push_back({"lifecycle_stub/" + n, [e] { t_lifecycle(e, false); }});
+        tests.push_back({"lifecycle_noexec/" + n, [e] { t_lifecycle(e, true); }});
     }
-    // Attach the engine name to each test (two of each, yuki first).
+    // Engine-independent: inline hooks (Dobby stand-in) and the spawner cleanup (LSPlt).
+    tests.push_back({"engine_config/reader", [] { t_engine_config(); }});
+    tests.push_back({"inline_basic/shim", [] { t_inline_basic(); }});
+    tests.push_back({"inline_refused/stub", [] { t_inline_refused(false); }});
+    tests.push_back({"inline_refused/direct", [] { t_inline_refused(true); }});
+    tests.push_back({"inline_unhook_refused/shim", [] { t_inline_unhook_refused(); }});
+    tests.push_back({"spawner_plt_cleanup/lsplt", [] { t_spawner_plt_cleanup(); }});
+    tests.push_back({"spawner_inline_cleanup/ok", [] { t_spawner_inline_cleanup(false); }});
+    tests.push_back({"spawner_inline_cleanup/refused", [] { t_spawner_inline_cleanup(true); }});
     std::vector<std::string> names;
-    for (size_t i = 0; i < tests.size(); ++i)
-        names.push_back(std::string(tests[i].name) + (i < tests.size() / 2 ? "yukiplt" : "lsplt"));
+    for (const auto& t : tests) names.push_back(t.name);
 
     // Known engine limitation, not a zn_hook defect: LSPlt's first patch of a GOT page
     // moves the page away and the private copy in with two mremap() calls; a thread

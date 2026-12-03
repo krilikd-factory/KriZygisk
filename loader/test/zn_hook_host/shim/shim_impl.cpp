@@ -28,8 +28,9 @@ extern "C" int bytehook_init(int, bool) { return -1; }
 extern "C" bytehook_stub_t bytehook_hook_single(const char*, const char*, const char*, void*,
                                                 bytehook_hooked_t, void*) { return nullptr; }
 extern "C" int bytehook_unhook(bytehook_stub_t) { return -1; }
-extern "C" int DobbyHook(void*, dobby_dummy_func_t, dobby_dummy_func_t*) { return RT_FAILED; }
-extern "C" int DobbyDestroy(void*) { return RT_FAILED; }
+
+// DobbyHook / DobbyDestroy: dobby_impl.cpp (this file is also built into elf_pages_host,
+// which has no quiesce.cpp).
 
 void register_cfi_unchecked(uintptr_t, size_t) {}
 

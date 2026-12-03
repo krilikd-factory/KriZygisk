@@ -1,5 +1,7 @@
 #pragma once
 
+#include <sys/types.h>
+
 namespace zn::hook {
 
 enum class PltEngine { kYukiPlt, kByteHook, kLsplt };
@@ -22,6 +24,12 @@ bool hasActiveHooks();
 // Multi-module chain-capable PLT hook. Calling with hook == previously returned
 // *original unhooks that module's entry without disrupting other modules in the chain.
 bool pltHook(void* base, const char* symbol, void* hook, void** original);
+
+// One import of a whole file (every load of dev:inode) patched through LSPlt, outside the
+// chain manager: the HyperOS spawner's own executable. `previous` receives what the slot
+// held. Passing that value back as `replacement` takes the hook out again, and LSPlt then
+// returns the image's own pages.
+bool filePltPatch(dev_t dev, ino_t inode, const char* symbol, void* replacement, void** previous);
 
 // Multi-module chain-capable inline hook. Multiple modules may hook the same target
 // address; each receives an *original trampoline that chains to the previous hook

@@ -18,4 +18,9 @@ std::shared_ptr<Image> FindImageByAddress(const void* addr);
 namespace zn_host {
 void register_custom_image(uintptr_t start, size_t size);
 void clear_custom_images();
+// The Dobby stand-in (shim_impl.cpp): bytes it writes over a hooked target, and how many
+// hooks it currently has on record.
+constexpr size_t kDetourBytes = 16;
+constexpr uint8_t kDetourFill = 0xE9;
+size_t dobby_hook_count();
 }

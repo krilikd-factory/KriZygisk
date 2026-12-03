@@ -96,9 +96,10 @@ build() { # variant extra-flags...
     "$CXX" "${common[@]}" -std=c++23 -c -Wall -Wextra -DQUIESCE_NO_DOBBY_WRAP "${inc[@]}" \
         "$SRC/injector/quiesce.cpp" -o "$o/quiesce.o"
     "$CXX" "${common[@]}" -std=c++23 -c -Wall "${inc[@]}" "$HERE/shim/shim_impl.cpp" -o "$o/shim.o"
+    "$CXX" "${common[@]}" -std=c++23 -c -Wall "${inc[@]}" "$HERE/shim/dobby_impl.cpp" -o "$o/dobby.o"
     "$CXX" "${common[@]}" -std=c++23 -c -Wall "${inc[@]}" "$HERE/test_main.cpp" -o "$o/test_main.o"
     "$CXX" "${common[@]}" "${WRAPS[@]}" "$o/test_main.o" "$o/zn_hook.o" "$o/quiesce.o" "$o/elf_util.o" \
-        "$o/shim.o" "${objs[@]}" -ldl -lpthread -o "$o/zn_hook_host_test"
+        "$o/shim.o" "$o/dobby.o" "${objs[@]}" -ldl -lpthread -o "$o/zn_hook_host_test"
 }
 
 rc=0

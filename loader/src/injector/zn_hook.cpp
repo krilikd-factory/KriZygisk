@@ -30,6 +30,7 @@
 
 #include <lsplt.hpp>
 
+#include "config_prop.hpp"
 #include "quiesce.hpp"
 #include "zn_chain.hpp"
 // LSPlt's ELF reader: the slot set LSPlt itself would patch for a symbol.
@@ -90,16 +91,24 @@ extern "C" void bytehookHookedCallback(bytehook_stub_t stub, int status_code,
 }
 #endif
 
-// Dobby writes live code only in DobbyCodePatch; marking the target lets the wrapped
-// DobbyCodePatch (quiesce.cpp) hold the other threads outside it while the bytes change.
-static int dobby_hook_quiesced(void* target, dobby_dummy_func_t replace, dobby_dummy_func_t* orig) {
+// Dobby writes code only through DobbyCodePatch; marking the target lets the wrapped
+// DobbyCodePatch (quiesce.cpp) hold the other threads outside it while the bytes change,
+// and tell here when a patch was refused: Dobby itself reports success either way.
+static bool dobby_destroy_quiesced(void* target) {
     quiesce::ScopedTarget scope(target);
-    return DobbyHook(target, replace, orig);
+    return DobbyDestroy(target) == RT_SUCCESS && !scope.refused();
 }
 
-static int dobby_destroy_quiesced(void* target) {
-    quiesce::ScopedTarget scope(target);
-    return DobbyDestroy(target);
+static bool dobby_hook_quiesced(void* target, dobby_dummy_func_t replace, dobby_dummy_func_t* orig) {
+    {
+        quiesce::ScopedTarget scope(target);
+        if (DobbyHook(target, replace, orig) != RT_SUCCESS) return false;
+        if (!scope.refused()) return true;
+    }
+    // Nothing was written to the target (a refusal stops every later patch of its scope),
+    // so forgetting Dobby's record of the hook is the whole rollback.
+    dobby_destroy_quiesced(target);
+    return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -999,39 +1008,20 @@ void setPltEngine(PltEngine e) {
     g_plt_engine_initialized.store(true, std::memory_order_release);
 }
 
-#define _ZN_HOOK_STR(x) #x
-#define ZN_HOOK_STR(x) _ZN_HOOK_STR(x)
-#ifdef WORK_DIRECTORY
-constexpr const char* kZnConfigPath = ZN_HOOK_STR(WORK_DIRECTORY) "/config.prop";
-#else
-constexpr const char* kZnConfigPath = "/data/system_de/nyazygisk/config.prop";
-#endif
-
 void initPltEngineFromConfig() {
     g_plt_engine_initialized.store(true, std::memory_order_release);
-    PltEngine selected = PltEngine::kYukiPlt;
-    FILE* fp = fopen(kZnConfigPath, "re");
-    if (fp) {
-        char line[128];
-        while (fgets(line, sizeof(line), fp)) {
-            char* end = line + strlen(line);
-            while (end > line &&
-                   (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t')) {
-                *--end = '\0';
-            }
-            if (strcmp(line, "plt_engine=lsplt") == 0) {
-                selected = PltEngine::kLsplt;
-                break;
-            } else if (strcmp(line, "plt_engine=bytehook") == 0) {
-                selected = PltEngine::kByteHook;
-                break;
-            } else if (strcmp(line, "plt_engine=yukiplt") == 0) {
-                selected = PltEngine::kYukiPlt;
-                break;
-            }
-        }
-        fclose(fp);
-    }
+#ifndef __riscv
+    // The first plt_engine line of config.prop that names an engine decides.
+    static const char* const kEngines[] = {"plt_engine=lsplt", "plt_engine=bytehook",
+                                           "plt_engine=yukiplt"};
+    const unsigned found = config_prop::scan(kEngines, 3, true);
+    const PltEngine selected = (found & 1u) != 0   ? PltEngine::kLsplt
+                               : (found & 2u) != 0 ? PltEngine::kByteHook
+                                                   : PltEngine::kYukiPlt;
+#else
+    // Only LSPlt is built for riscv64 (installPltBackend), whatever config.prop names.
+    const PltEngine selected = PltEngine::kLsplt;
+#endif
     g_plt_engine.store(selected, std::memory_order_release);
     LOGD("ZN hook: selected PLT engine: %s", pltEngineName(selected));
 }
@@ -1085,6 +1075,18 @@ bool hasActiveHooks() {
     return false;
 }
 
+bool filePltPatch(dev_t dev, ino_t inode, const char* symbol, void* replacement, void** previous) {
+    void* backup = nullptr;
+    if (!lsplt::RegisterHook(dev, inode, symbol, replacement, previous != nullptr ? &backup : nullptr) ||
+        !lsplt::CommitHook()) {
+        return false;
+    }
+    if (previous == nullptr) return true;
+    if (backup == nullptr) return false;
+    *previous = backup;
+    return true;
+}
+
 bool inlineHook(void* target, void* addr, void** original) {
     if (!target || !addr) return false;
 
@@ -1129,8 +1131,12 @@ bool inlineHook(void* target, void* addr, void** original) {
     StubSlot next_slot = StubPool::alloc(nullptr);
     if (!head_slot || !next_slot) {
         LOGW("ZN inlineHook %p: stub pool unavailable, falling back to direct hook", target);
-        return dobby_hook_quiesced(target, reinterpret_cast<dobby_dummy_func_t>(addr),
-                         reinterpret_cast<dobby_dummy_func_t*>(original)) == RT_SUCCESS;
+        if (dobby_hook_quiesced(target, reinterpret_cast<dobby_dummy_func_t>(addr),
+                                reinterpret_cast<dobby_dummy_func_t*>(original))) {
+            return true;
+        }
+        if (original != nullptr) *original = nullptr;
+        return false;
     }
 
     // Pre-publish *original and let Dobby write the relocated trampoline directly into
@@ -1138,8 +1144,8 @@ bool inlineHook(void* target, void* addr, void** original) {
     if (original != nullptr) {
         *original = next_slot.code;
     }
-    if (dobby_hook_quiesced(target, reinterpret_cast<dobby_dummy_func_t>(head_slot.code),
-                  reinterpret_cast<dobby_dummy_func_t*>(next_slot.data)) != RT_SUCCESS) {
+    if (!dobby_hook_quiesced(target, reinterpret_cast<dobby_dummy_func_t>(head_slot.code),
+                             reinterpret_cast<dobby_dummy_func_t*>(next_slot.data))) {
         if (original != nullptr) *original = nullptr;
         LOGE("ZN inlineHook %p: underlying inline hook failed", target);
         return false;
@@ -1165,13 +1171,14 @@ bool inlineUnhook(void* target, void* caller_addr) {
 
     auto* it = g_inline_chains.find(key);
     if (it == nullptr) {
-        return dobby_destroy_quiesced(target) == RT_SUCCESS;
+        return dobby_destroy_quiesced(target);
     }
 
     InlineChain& chain = it->second;
     if (chain.nodes.empty()) {
+        void* raw_target = chain.raw_target;
         g_inline_chains.erase(it);
-        return dobby_destroy_quiesced(target) == RT_SUCCESS;
+        return dobby_destroy_quiesced(raw_target);
     }
 
     size_t remove_idx = 0;
@@ -1190,10 +1197,21 @@ bool inlineUnhook(void* target, void* caller_addr) {
 
     void* next_target = __atomic_load_n(chain.nodes[remove_idx].next_slot.data, __ATOMIC_ACQUIRE);
     if (chain.nodes.size() == 1) {
+        // The head goes to the relocated original first, while the target still branches to
+        // it; then the target gets its own first instructions back.
         __atomic_store_n(chain.head_slot.data, chain.real_orig, __ATOMIC_RELEASE);
         void* raw_target = chain.raw_target;
+        const StubSlot head_slot = chain.head_slot;
+        const StubSlot last_slot = chain.nodes[0].next_slot;
         g_inline_chains.erase(it);
-        bool ok = dobby_destroy_quiesced(raw_target) == RT_SUCCESS;
+        const bool ok = dobby_destroy_quiesced(raw_target);
+        if (ok) {
+            // A caller still holding one of the two stubs now reaches the function itself,
+            // not Dobby's trampoline. When the restore was refused the target keeps its
+            // branch to the head stub, which stays on the relocated original.
+            __atomic_store_n(head_slot.data, raw_target, __ATOMIC_RELEASE);
+            __atomic_store_n(last_slot.data, raw_target, __ATOMIC_RELEASE);
+        }
         LOGD("ZN inlineUnhook %p: removed last hook (destroy=%d)", target, ok ? 1 : 0);
         return ok;
     }
