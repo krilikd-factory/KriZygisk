@@ -241,8 +241,9 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends clang lld llvm busybox mksh xz-utils binutils
           clang --version | head -1
 
+      # The end-to-end cases act as the root daemon: they check root peers and drop to app uids.
       - name: zygiskd (daemon, crash protection, protocol; plain + ASan/UBSan)
-        run: bash loader/test/zygiskd_host/run.sh
+        run: sudo env "PATH=$PATH" bash loader/test/zygiskd_host/run.sh
       - name: loader common (differential against the last C++ version)
         run: bash loader/test/common_host/run.sh
       - name: ZN hook chains (LSPlt, YukiPLT)
