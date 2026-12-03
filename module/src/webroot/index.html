@@ -130,35 +130,23 @@
             <button type="button" data-engine="lsplt">LSPlt</button>
           </div>
         </div>
-        <label class="toggle-row" for="anonymous-memory">
-          <span class="toggle-text">
-            <span class="strong" data-i18n="anonymous_memory">Anonymous memory</span>
-            <span class="hint" data-i18n="anonymous_memory_hint">Hide module mappings after specialization. Costs memory: every app keeps its own copy of the modules' code</span>
-          </span>
+        <label class="toggle-row slim" for="anonymous-memory">
+          <span class="strong" data-i18n="anonymous_memory">Anonymous memory</span>
           <input id="anonymous-memory" type="checkbox" role="switch">
           <span class="switch" aria-hidden="true"></span>
         </label>
-        <label class="toggle-row" for="custom-linker">
-          <span class="toggle-text">
-            <span class="strong" data-i18n="custom_linker">Custom linker</span>
-            <span class="hint" data-i18n="custom_linker_hint">Load modules without the system linker (experimental). KriZygisk's library then stays loaded in apps</span>
-          </span>
+        <label class="toggle-row slim" for="custom-linker">
+          <span class="strong" data-i18n="custom_linker">Custom linker</span>
           <input id="custom-linker" type="checkbox" role="switch">
           <span class="switch" aria-hidden="true"></span>
         </label>
-        <label class="toggle-row" for="detach-init">
-          <span class="toggle-text">
-            <span class="strong" data-i18n="detach_init">Release init after boot</span>
-            <span class="hint" data-i18n="detach_init_hint">Without the exec gate: stop tracing init (PID 1) after boot, watch Zygote and trace init again if it restarts. From the next boot</span>
-          </span>
+        <label class="toggle-row slim" for="detach-init">
+          <span class="strong" data-i18n="detach_init">Release init after boot</span>
           <input id="detach-init" type="checkbox" role="switch">
           <span class="switch" aria-hidden="true"></span>
         </label>
-        <label class="toggle-row" for="crash-protection">
-          <span class="toggle-text">
-            <span class="strong" data-i18n="crash_protection">Crash protection</span>
-            <span class="hint" data-i18n="crash_protection_hint">A module that crashes Zygote or system_server is turned off until reboot</span>
-          </span>
+        <label class="toggle-row slim" for="crash-protection">
+          <span class="strong" data-i18n="crash_protection">Crash protection</span>
           <input id="crash-protection" type="checkbox" role="switch" checked>
           <span class="switch" aria-hidden="true"></span>
         </label>

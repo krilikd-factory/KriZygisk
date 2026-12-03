@@ -1,5 +1,12 @@
 # KriZygisk
 
+## Next
+
+- ⚙️ First install starts with anonymous memory, the custom linker and init release after boot switched on, next to crash protection; updates keep saved settings.
+- 🪶 Settings: the four switches without descriptions, compact rows (WebUI ≈2 KB smaller after minification).
+
+---
+
 ## v2.9
 
 - 🍃 About 590 KB installed on arm64 (v2.8: ≈780 KB), no feature removed; release ZIP under 1 MB.

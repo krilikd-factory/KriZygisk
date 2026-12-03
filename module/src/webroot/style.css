@@ -521,6 +521,10 @@ svg {
   cursor: pointer;
 }
 
+.toggle-row.slim {
+  min-height: 48px;
+}
+
 .card > .card-title + .toggle-row {
   margin-top: -8px;
 }

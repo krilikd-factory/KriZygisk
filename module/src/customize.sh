@@ -161,6 +161,14 @@ chmod 0550 "$WORK_DIR"
 chcon u:object_r:system_file:s0 "$WORK_DIR"
 chown system:system "$WORK_DIR"
 
+# First install only (no earlier KriZygisk and no saved settings): start with anonymous memory,
+# the custom linker and init release after boot on; crash protection is on by default anyway.
+# An update or a reinstall over saved settings keeps the user's config.prop untouched.
+if [ ! -f "$WORK_DIR/config.prop" ] && [ ! -f "/data/adb/modules/$MODID/module.prop" ]; then
+  ui_print "- First install: default settings"
+  printf 'anonymous_memory=1\ncustom_linker=1\ndetach_init_after_boot=1\n' > "$WORK_DIR/config.prop"
+fi
+
 if [ -f "$WORK_DIR/config.prop" ]; then
   chmod 0644 "$WORK_DIR/config.prop"
   chcon u:object_r:system_file:s0 "$WORK_DIR/config.prop"
