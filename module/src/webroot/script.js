@@ -46,7 +46,6 @@ const I18N = {
     asb_hint_absent: "AutoSystemBoost — модуль оптимизации; KriZygisk служит для него провайдером Zygisk",
     kernel: "Ядро",
     crash_protection: "Защита от падений",
-    settings_sub: "{engine} · вкл. {n} из 4",
     denylist_mode: "Приложения из DenyList",
     denylist_mode_0: "Не трогать",
     denylist_mode_1: "Без модулей",
@@ -195,7 +194,6 @@ const I18N = {
     asb_hint_absent: "AutoSystemBoost is a tuning module; KriZygisk is its Zygisk provider",
     kernel: "Kernel",
     crash_protection: "Crash protection",
-    settings_sub: "{engine} · {n} of 4 on",
     denylist_mode: "DenyList apps",
     denylist_mode_0: "Ignore",
     denylist_mode_1: "No modules",
@@ -418,11 +416,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Device and diagnostics in one row, active modules in a row of its own; each button opens its panel under its row, one at a time.
-  document.querySelectorAll(".fold-btn").forEach((button) => {
-    button.addEventListener("click", () => setFold(button.getAttribute("aria-expanded") === "true" ? null : button.id.replace("btn-fold-", "")));
-  });
-
   langMenu.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-lang]");
     if (button) setLangMenu(false);
@@ -594,20 +587,11 @@ function updatePltEngineButtons() {
   document.querySelectorAll("#plt-engine-select button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.engine === currentPltEngine));
   });
-  updateSettingsSub();
-}
-
-// The folded Settings button names the hook engine and how many of the four switches are on.
-function updateSettingsSub() {
-  const engine = document.querySelector(`#plt-engine-select button[data-engine="${currentPltEngine}"]`);
-  const n = ["anonymous-memory", "custom-linker", "detach-init", "crash-protection"].filter((id) => $(id).checked).length;
-  $("v-settings-sub").textContent = t("settings_sub", { engine: engine ? engine.textContent : "", n });
 }
 
 function setTab(tab) {
   currentTab = tab;
-  $("view-overview").hidden = tab !== "overview";
-  $("view-apps").hidden = tab !== "apps";
+  ["overview", "settings", "apps"].forEach((v) => { $(`view-${v}`).hidden = tab !== v; });
   document.querySelectorAll(".tabbar button").forEach((button) => {
     if (button.dataset.tab === tab) {
       button.setAttribute("aria-current", "page");
@@ -874,16 +858,6 @@ function moduleStateBadge(state) {
   return `<span class="badge ${cls}" data-state="${state}">${escapeHtml(t(`ms_${state}`))}</span>`;
 }
 
-// Opens one fold panel ("settings", "env", "diag" or "modules") and closes the others; null
-// closes all.
-function setFold(name) {
-  ["settings", "env", "diag", "modules"].forEach((n) => {
-    const open = n === name;
-    $(`panel-${n}`).hidden = !open;
-    $(`btn-fold-${n}`).setAttribute("aria-expanded", String(open));
-  });
-}
-
 function renderModules(modules) {
   const list = $("module-list");
   const states = (snapshot && snapshot.moduleStatus) || new Map();
@@ -892,12 +866,6 @@ function renderModules(modules) {
   banner.hidden = suspended.length === 0;
   banner.textContent = suspended.length ? t("suspended_banner", { names: suspended.join(", ") }) : "";
   $("v-modules-count").textContent = String(modules.length);
-  // The folded card still names what is loaded; a suspended module opens it.
-  $("v-modules-sub").textContent = suspended.length
-    ? t("suspended_banner", { names: suspended.join(", ") })
-    : modules.map((m) => m.name).join(" · ");
-  $("v-modules-sub").classList.toggle("is-warn", suspended.length > 0);
-  if (suspended.length) setFold("modules");
   if (!modules.length) {
     list.innerHTML = `<p class="empty">${escapeHtml(t("modules_none"))}</p>`;
     return;
@@ -1212,8 +1180,6 @@ function renderOverview() {
   $("v-kernel").textContent = data.device_kernel || "-";
   $("v-sdk").textContent = data.device_sdk || "-";
   $("v-abi").textContent = data.device_abi || "-";
-  $("v-env-sub").textContent = [normalizeRootName(root.root || data.root_implementation) || "", romText, data.device_sdk ? `SDK ${data.device_sdk}` : ""]
-    .filter((x) => x && x !== "Unknown").join(" · ");
   $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? rootText : ""]
     .filter(Boolean).join(" · ") || "-";
 
@@ -1334,7 +1300,6 @@ function renderFailure() {
   renderStatus("v-daemon", "unknown");
   renderHero("unknown");
   $("v-subtitle").textContent = "-";
-  $("v-env-sub").textContent = "";
   $("v-root").textContent = "-";
   $("v-kernel").textContent = "-";
   $("v-asb").textContent = "-";
@@ -1388,9 +1353,6 @@ function renderWatch(w) {
   $("v-watch-mode").dataset.tone = mode === "inotify" ? "good" : (mode ? "warn" : "");
   const state = code(w.watcher_watch_state);
   $("v-watch-state").textContent = state ? t(`ws_${state}`) : "-";
-  // The folded Diagnostics button names the watcher state (red when it is not watching).
-  $("v-diag-sub").textContent = state ? t(`ws_${state}`) : "";
-  $("v-diag-sub").classList.toggle("is-warn", state === "lost");
   const result = code(w.last_result) || "none";
   const error = code(w.last_error);
   $("v-watch-last").textContent = t(`wr_${result}`) + (error && error !== "none" ? ` · ${t(`we_${error}`)}` : "");
@@ -1442,7 +1404,6 @@ async function saveToggle(input, key) {
   } else {
     showToast("saved");
   }
-  updateSettingsSub();
 }
 
 // ---------------------------------------------------------------------------

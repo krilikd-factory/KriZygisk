@@ -110,11 +110,11 @@ function domList() {
     ['ru-light', { scheme: 'light', storage: { 'krizygisk.theme': 'light' } }, null],
     ['en-glass', { storage: { 'krizygisk.lang': 'en', 'krizygisk.theme': 'glass' } }, null],
     ['ru-langmenu', {}, async (p) => { await p.click('#btn-lang'); }],
-    // Each fold on its own (opening one closes the others), details open.
-    ...['env', 'diag', 'modules'].flatMap((fold) => ['ru', 'en'].map((lang) => [`${lang}-${fold}`, { storage: { 'krizygisk.lang': lang } }, async (p) => {
-      await p.click('#btn-fold-' + fold);
+    // The Settings page in both languages, details open.
+    ...['ru', 'en'].map((lang) => [`${lang}-settings`, { storage: { 'krizygisk.lang': lang } }, async (p) => {
+      await p.click('[data-tab="settings"]');
       await p.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
-    }])),
+    }]),
     ['ru-apps', {}, async (p) => { await p.click('[data-tab="apps"]'); }],
   ];
   for (const [name, opt, act] of states) {
