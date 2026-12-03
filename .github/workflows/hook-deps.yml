@@ -1,0 +1,144 @@
+name: Hook engines update
+run-name: Hook engines update by ${{ github.actor }}${{ inputs.check_only && ' (check only)' || '' }}
+
+# Manual only (Actions -> Hook engines update -> Run workflow).
+#
+# Compares every library pinned as a submodule (YukiPLT, ByteHook, LSPlt, Dobby,
+# riscv64-inline-hook) with its upstream branch. "New" = upstream head differs from the commit in
+# the latest GitHub release. With news (and check_only off) it:
+#   1. moves those submodules to upstream head (a rewritten upstream history is skipped, not taken),
+#   2. runs the host hook tests (real LSPlt + YukiPLT, ELF and page checks),
+#   3. sets the next verName (v2.9 -> v2.9.1; a verName not released yet is kept), writes
+#      docs/release-notes/<tag>.md and the changelog section (pending "## Next" items included),
+#   4. builds the release and debug ZIPs and checks their ELF files,
+#   5. pushes the commit to master and starts the Release workflow, which publishes the GitHub
+#      release and points update.json at it.
+# Nothing is posted to Telegram. Any failing step stops the run before master is touched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Only check and show the table, change nothing'
+        type: boolean
+        default: false
+      version:
+        description: 'Version for the new release (empty: next patch, e.g. v2.9 -> v2.9.1)'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: hook-deps
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Compare with upstream
+        id: check
+        run: |
+          set -euo pipefail
+          rel=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [ -n "$rel" ] || { echo "::error::no GitHub release found"; exit 1; }
+          git rev-parse -q --verify "refs/tags/$rel" >/dev/null || git fetch -q origin "refs/tags/$rel:refs/tags/$rel"
+          echo "release=$rel" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Hook engines and libraries vs $rel"
+            echo
+            python3 .github/scripts/hook_deps.py check --release "$rel"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Nothing new
+        if: steps.check.outputs.new == ''
+        run: echo "Everything matches the latest release ${{ steps.check.outputs.release }}; no new version." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Move submodules to upstream head
+        id: apply
+        if: steps.check.outputs.new != '' && !inputs.check_only
+        run: python3 .github/scripts/hook_deps.py apply | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Host hook tests
+        if: steps.apply.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update && sudo apt-get -qq install -y clang lld > /dev/null
+          for t in zn_hook_host zn_chain_host elf_pages_host elf_sym_host; do
+            echo "::group::$t"
+            bash "loader/test/$t/run.sh"
+            echo "::endgroup::"
+          done
+
+      - name: Version, release notes, changelog
+        id: bump
+        if: steps.apply.outputs.release == 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+          RELEASE: ${{ steps.check.outputs.release }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/hook_deps.py bump --release "$RELEASE" --version "$VERSION"
+          tag=$(sed -n 's/^val verName by extra("\(v[^"]*\)").*/\1/p' build.gradle.kts | head -n 1)
+          names=$(python3 -c 'import json; print(", ".join(r["name"] for r in json.load(open("hook-deps.json"))["libs"] if r["status"]=="new"))')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A build.gradle.kts docs/CHANGELOG.md docs/release-notes loader/src/external
+          git commit -q -m "$tag: $names from upstream"
+          git show --stat --format='%s' HEAD
+          echo "New version: **$tag** ($names)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Java
+        if: steps.apply.outputs.release == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: "21"
+
+      - name: Setup Node
+        if: steps.apply.outputs.release == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Android SDK 37, NDK 27.2
+        if: steps.apply.outputs.release == 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" > /dev/null
+
+      - name: Build release and debug ZIPs
+        if: steps.apply.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon zipRelease zipDebug
+          python3 module/test/elf_pages/check.py module/build/outputs/release/*.zip
+          du -b module/build/outputs/release/*.zip | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Push to master and start the Release workflow
+        if: steps.apply.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          for _ in 1 2 3; do
+            if git pull -q --rebase origin master && git push -q origin HEAD:master; then
+              gh workflow run release.yml --ref master
+              echo "Pushed $(git rev-parse --short HEAD) to master; Release workflow started:" \
+                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/release.yml" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::could not push to master"; exit 1

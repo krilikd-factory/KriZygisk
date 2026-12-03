@@ -404,3 +404,12 @@ mixing) and leaves `.apply_pending`. The WebUI then shows "Apply": a userspace r
 `ksud soft-reboot` (~20 s, no kernel reboot), which runs `emulated-soft-reboot.sh` (old monitor
 stopped) and the boot stages (new one started; `post-fs-data.sh` clears the mark). Without
 `ksud soft-reboot` the card says to reboot. Managers without hot install install as before.
+
+## Updating the hook engines (manual workflow)
+
+Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,
+riscv64-inline-hook) with its upstream branch against the latest GitHub release. With news it moves
+the submodule to upstream head, runs the host hook tests, sets the next patch version, writes the
+release notes and changelog, builds both ZIPs, pushes to master and starts **Release**. A rewritten
+upstream history is reported and not taken. `check_only` shows the table and changes nothing.
+Logic: `.github/scripts/hook_deps.py`.
