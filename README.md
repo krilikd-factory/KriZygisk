@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/docs/assets/cover.svg" alt="KriZygisk — one system with KRILIKD Kernel and AutoSystemBoost" width="100%"><br><a href="https://github.com/krilikd-factory/KRILIKD-kernel"><img src="https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/docs/assets/cover-rail-1.svg" alt="KRILIKD Kernel" width="33.33%"></a><a href="https://github.com/krilikd-factory/KriZygisk"><img src="https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/docs/assets/cover-rail-2.svg" alt="KriZygisk" width="33.33%"></a><a href="https://github.com/krilikd-factory/AutoSystemBoost"><img src="https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/docs/assets/cover-rail-3.svg" alt="AutoSystemBoost" width="33.33%"></a>
+  <img src="docs/assets/readme-banner.svg" alt="KriZygisk — one system with KRILIKD Kernel and AutoSystemBoost" width="100%" align="top"><br><a href="https://github.com/krilikd-factory/KRILIKD-kernel"><img src="docs/assets/readme-link-1.svg" alt="KRILIKD Kernel" width="33.33%" align="top"></a><a href="https://github.com/krilikd-factory/KriZygisk"><img src="docs/assets/readme-link-2.svg" alt="KriZygisk" width="33.33%" align="top"></a><a href="https://github.com/krilikd-factory/AutoSystemBoost"><img src="docs/assets/readme-link-3.svg" alt="AutoSystemBoost" width="33.33%" align="top"></a>
 </p>
 <p align="center"><sub>▲ Tap a card to open that project</sub></p>
 

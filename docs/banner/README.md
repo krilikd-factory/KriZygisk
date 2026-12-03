@@ -48,6 +48,6 @@ The README does not show the module card cover. `python3 docs/banner/build_svg.p
 docs/banner/github.svg` writes a separate, symmetric banner in the layout of the ASB and KRILIKD
 banners (name and subtitle centred at the top, the icon in the middle of the helix);
 `node docs/banner/render.js docs/banner/github.svg docs/assets/banner-github.png` renders it (then the
-same 192-colour step as `render.sh`). The animated README cover `docs/assets/cover.svg` is built
+same 192-colour step as `render.sh`). The animated README cover `docs/assets/readme-banner.svg` (with the strip `readme-link-1..3.svg`) is built
 from it by AutoSystemBoost `docs/assets/brand/build_covers.py`, with the "one system" strip
 shared by the three projects. `banner.png` (the card cover) is not changed by either.
