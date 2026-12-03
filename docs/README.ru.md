@@ -17,17 +17,15 @@
   <img src="https://img.shields.io/badge/НА_УСТРОЙСТВЕ-≈590_КБ_(arm64)-16a34a?style=for-the-badge" alt="Около 590 КБ на устройстве, arm64">
   <img src="https://img.shields.io/badge/КОНФИГ-ПО_СОБЫТИЯМ-0ea5e9?style=for-the-badge" alt="Конфиг по событиям">
   <img src="https://img.shields.io/badge/WEBUI-RU_%2F_EN_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="WebUI на русском и английском: AMOLED, светлая, Liquid Glass">
-  <img src="https://img.shields.io/badge/PLT_HOOKS-HOST--TESTED-7c3aed?style=for-the-badge" alt="PLT-хуки с хост-тестами">
-  <img src="https://img.shields.io/badge/ЛИЦЕНЗИЯ-GPL--3.0-dc2626?style=for-the-badge" alt="GPL-3.0">
 </p>
 
 <p align="center">
+  <a href="https://github.com/krilikd-factory/KriZygisk/releases/latest"><img src="https://img.shields.io/github/v/release/krilikd-factory/KriZygisk?style=for-the-badge&logo=github&label=Релиз&color=16a34a" alt="Последний релиз"></a>
   <a href="https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/krilikd-factory/KriZygisk/ci.yml?branch=master&style=for-the-badge&logo=github&label=CI" alt="CI"></a>
   <a href="https://github.com/krilikd-factory/KriZygisk/stargazers"><img src="https://img.shields.io/github/stars/krilikd-factory/KriZygisk?style=for-the-badge&logo=github&label=Звёзды" alt="Звёзды GitHub"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/krilikd-factory/KriZygisk/releases/latest"><img src="https://img.shields.io/github/v/release/krilikd-factory/KriZygisk?style=for-the-badge&logo=github&label=Релиз&color=16a34a" alt="Последний релиз"></a>
   <a href="https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster"><img src="https://img.shields.io/badge/⬇️_Скачать_(CI)-0f766e?style=for-the-badge&logo=github&logoColor=white" alt="Скачать"></a>
   <a href="../UPSTREAM.md"><img src="https://img.shields.io/badge/🧬_Происхождение_и_отличия-0f766e?style=for-the-badge&logo=github&logoColor=white" alt="Происхождение и отличия"></a>
   <a href="https://t.me/AutoSystemBoost/3425"><img src="https://img.shields.io/badge/Telegram-229ED9?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram"></a>

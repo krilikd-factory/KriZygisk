@@ -17,17 +17,15 @@
   <img src="https://img.shields.io/badge/INSTALLED-%E2%89%88590_KB_(arm64)-16a34a?style=for-the-badge" alt="About 590 KB installed on arm64">
   <img src="https://img.shields.io/badge/CONFIG-EVENT--DRIVEN-0ea5e9?style=for-the-badge" alt="Event-driven config">
   <img src="https://img.shields.io/badge/WEBUI-RU_%2F_EN_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="WebUI in Russian and English: AMOLED, light, Liquid Glass">
-  <img src="https://img.shields.io/badge/PLT_HOOKS-HOST--TESTED-7c3aed?style=for-the-badge" alt="Host-tested PLT hooks">
-  <img src="https://img.shields.io/badge/LICENSE-GPL--3.0-dc2626?style=for-the-badge" alt="GPL-3.0">
 </p>
 
 <p align="center">
+  <a href="https://github.com/krilikd-factory/KriZygisk/releases/latest"><img src="https://img.shields.io/github/v/release/krilikd-factory/KriZygisk?style=for-the-badge&logo=github&label=Release&color=16a34a" alt="Latest release"></a>
   <a href="https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/krilikd-factory/KriZygisk/ci.yml?branch=master&style=for-the-badge&logo=github&label=CI" alt="CI"></a>
   <a href="https://github.com/krilikd-factory/KriZygisk/stargazers"><img src="https://img.shields.io/github/stars/krilikd-factory/KriZygisk?style=for-the-badge&logo=github&label=Stars" alt="GitHub stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/krilikd-factory/KriZygisk/releases/latest"><img src="https://img.shields.io/github/v/release/krilikd-factory/KriZygisk?style=for-the-badge&logo=github&label=Release&color=16a34a" alt="Latest release"></a>
   <a href="https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster"><img src="https://img.shields.io/badge/⬇️_Download_(CI)-0f766e?style=for-the-badge&logo=github&logoColor=white" alt="Download"></a>
   <a href="UPSTREAM.md"><img src="https://img.shields.io/badge/🧬_Upstream_%26_differences-0f766e?style=for-the-badge&logo=github&logoColor=white" alt="Upstream and differences"></a>
   <a href="https://t.me/AutoSystemBoost/3425"><img src="https://img.shields.io/badge/Telegram-229ED9?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram"></a>
