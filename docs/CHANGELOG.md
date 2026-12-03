@@ -4,6 +4,7 @@
 
 - ⚙️ First install starts with anonymous memory, the custom linker and init release after boot switched on, next to crash protection; updates keep saved settings.
 - 🪶 Settings: the four switches without descriptions, compact rows (WebUI ≈2 KB smaller after minification).
+- 🗂 Overview on one screen: Settings is a folded tile like Device, Diagnostics and Active modules (2×2 grid); its tile shows the hook engine and how many switches are on.
 
 ---
 

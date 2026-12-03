@@ -46,6 +46,7 @@ const I18N = {
     asb_hint_absent: "AutoSystemBoost — модуль оптимизации; KriZygisk служит для него провайдером Zygisk",
     kernel: "Ядро",
     crash_protection: "Защита от падений",
+    settings_sub: "{engine} · вкл. {n} из 4",
     denylist_mode: "Приложения из DenyList",
     denylist_mode_0: "Не трогать",
     denylist_mode_1: "Без модулей",
@@ -118,7 +119,6 @@ const I18N = {
     custom_linker: "Собственный компоновщик",
     detach_init: "Снимать трассировку после загрузки",
     plt_engine: "Движок PLT-хуков",
-    plt_engine_hint: "Реализация хуков для модулей ZN",
     app_exclude: "Исключение приложений",
     app_exclude_hint: "Отмеченные пользовательские приложения не загружают модули Zygisk. Системные приложения исключить нельзя. Изменения вступают в силу при следующем запуске приложения.",
     exclude_unmount: "Отключать монтирования для исключённых",
@@ -195,6 +195,7 @@ const I18N = {
     asb_hint_absent: "AutoSystemBoost is a tuning module; KriZygisk is its Zygisk provider",
     kernel: "Kernel",
     crash_protection: "Crash protection",
+    settings_sub: "{engine} · {n} of 4 on",
     denylist_mode: "DenyList apps",
     denylist_mode_0: "Ignore",
     denylist_mode_1: "No modules",
@@ -267,7 +268,6 @@ const I18N = {
     custom_linker: "Custom linker",
     detach_init: "Release init after boot",
     plt_engine: "PLT hook engine",
-    plt_engine_hint: "Hook implementation for ZN modules",
     app_exclude: "App exclusion",
     app_exclude_hint: "Checked user apps load no Zygisk modules. System apps cannot be excluded. Changes take effect the next time the app starts.",
     exclude_unmount: "Unmount for excluded apps",
@@ -594,6 +594,14 @@ function updatePltEngineButtons() {
   document.querySelectorAll("#plt-engine-select button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.engine === currentPltEngine));
   });
+  updateSettingsSub();
+}
+
+// The folded Settings button names the hook engine and how many of the four switches are on.
+function updateSettingsSub() {
+  const engine = document.querySelector(`#plt-engine-select button[data-engine="${currentPltEngine}"]`);
+  const n = ["anonymous-memory", "custom-linker", "detach-init", "crash-protection"].filter((id) => $(id).checked).length;
+  $("v-settings-sub").textContent = t("settings_sub", { engine: engine ? engine.textContent : "", n });
 }
 
 function setTab(tab) {
@@ -866,9 +874,10 @@ function moduleStateBadge(state) {
   return `<span class="badge ${cls}" data-state="${state}">${escapeHtml(t(`ms_${state}`))}</span>`;
 }
 
-// Opens one fold panel ("env", "modules" or "diag") and closes the others; null closes all.
+// Opens one fold panel ("settings", "env", "diag" or "modules") and closes the others; null
+// closes all.
 function setFold(name) {
-  ["env", "modules", "diag"].forEach((n) => {
+  ["settings", "env", "diag", "modules"].forEach((n) => {
     const open = n === name;
     $(`panel-${n}`).hidden = !open;
     $(`btn-fold-${n}`).setAttribute("aria-expanded", String(open));
@@ -1430,9 +1439,10 @@ async function saveToggle(input, key) {
   if (result.code !== 0) {
     input.checked = !enabled;
     showToast("save_failed", true);
-    return;
+  } else {
+    showToast("saved");
   }
-  showToast("saved");
+  updateSettingsSub();
 }
 
 // ---------------------------------------------------------------------------

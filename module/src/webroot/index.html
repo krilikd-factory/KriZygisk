@@ -117,55 +117,18 @@
 
 
 
-      <section class="card" aria-labelledby="h-settings">
-        <h2 class="card-title" id="h-settings" data-i18n="settings">Settings</h2>
-        <div class="setting-row stacked">
-          <span class="toggle-text">
-            <span class="strong" id="plt-engine-label" data-i18n="plt_engine">PLT hook engine</span>
-            <span class="hint" data-i18n="plt_engine_hint">Hook implementation for ZN modules</span>
-          </span>
-          <div class="segmented wide-3" id="plt-engine-select" role="group" aria-labelledby="plt-engine-label">
-            <button type="button" data-engine="yukiplt">YukiPLT</button>
-            <button type="button" data-engine="bytehook">ByteHook</button>
-            <button type="button" data-engine="lsplt">LSPlt</button>
-          </div>
-        </div>
-        <label class="toggle-row slim" for="anonymous-memory">
-          <span class="strong" data-i18n="anonymous_memory">Anonymous memory</span>
-          <input id="anonymous-memory" type="checkbox" role="switch">
-          <span class="switch" aria-hidden="true"></span>
-        </label>
-        <label class="toggle-row slim" for="custom-linker">
-          <span class="strong" data-i18n="custom_linker">Custom linker</span>
-          <input id="custom-linker" type="checkbox" role="switch">
-          <span class="switch" aria-hidden="true"></span>
-        </label>
-        <label class="toggle-row slim" for="detach-init">
-          <span class="strong" data-i18n="detach_init">Release init after boot</span>
-          <input id="detach-init" type="checkbox" role="switch">
-          <span class="switch" aria-hidden="true"></span>
-        </label>
-        <label class="toggle-row slim" for="crash-protection">
-          <span class="strong" data-i18n="crash_protection">Crash protection</span>
-          <input id="crash-protection" type="checkbox" role="switch" checked>
-          <span class="switch" aria-hidden="true"></span>
-        </label>
-        <div class="setting-row stacked">
-          <span class="toggle-text">
-            <span class="strong" id="denylist-mode-label" data-i18n="denylist_mode">DenyList apps</span>
-            <span class="hint" id="denylist-mode-hint">Unmount and load modules</span>
-          </span>
-          <div class="segmented wide-3" id="denylist-mode-select" role="group" aria-labelledby="denylist-mode-label">
-            <button type="button" data-mode="0" data-i18n="denylist_mode_0">Ignore</button>
-            <button type="button" data-mode="1" data-i18n="denylist_mode_1">No modules</button>
-            <button type="button" data-mode="2" data-i18n="denylist_mode_2" aria-pressed="true">With modules</button>
-          </div>
-        </div>
-      </section>
 
 
-      <section class="folds" id="folds" aria-labelledby="h-env h-modules h-diag">
+      <section class="folds" id="folds" aria-labelledby="h-settings h-env h-diag h-modules">
         <div class="fold-row">
+          <button type="button" class="fold-btn" id="btn-fold-settings" aria-expanded="false" aria-controls="panel-settings">
+            <span class="fold-top">
+              <span class="fold-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
+              <span class="fold-chev" aria-hidden="true"></span>
+            </span>
+            <span class="fold-title" id="h-settings" data-i18n="settings">Settings</span>
+            <span class="fold-sub" id="v-settings-sub"></span>
+          </button>
           <button type="button" class="fold-btn" id="btn-fold-env" aria-expanded="false" aria-controls="panel-env">
             <span class="fold-top">
               <span class="fold-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18h3"/></svg></span>
@@ -174,14 +137,47 @@
             <span class="fold-title" id="h-env" data-i18n="info">Device &amp; environment</span>
             <span class="fold-sub" id="v-env-sub"></span>
           </button>
-          <button type="button" class="fold-btn" id="btn-fold-diag" aria-expanded="false" aria-controls="panel-diag">
-            <span class="fold-top">
-              <span class="fold-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span>
-              <span class="fold-chev" aria-hidden="true"></span>
+        </div>
+        <div class="card fold-panel" id="panel-settings" role="region" aria-labelledby="h-settings" hidden>
+          <div class="setting-row stacked">
+            <span class="strong" id="plt-engine-label" data-i18n="plt_engine">PLT hook engine</span>
+            <div class="segmented wide-3" id="plt-engine-select" role="group" aria-labelledby="plt-engine-label">
+              <button type="button" data-engine="yukiplt">YukiPLT</button>
+              <button type="button" data-engine="bytehook">ByteHook</button>
+              <button type="button" data-engine="lsplt">LSPlt</button>
+            </div>
+          </div>
+          <label class="toggle-row slim" for="anonymous-memory">
+            <span class="strong" data-i18n="anonymous_memory">Anonymous memory</span>
+            <input id="anonymous-memory" type="checkbox" role="switch">
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row slim" for="custom-linker">
+            <span class="strong" data-i18n="custom_linker">Custom linker</span>
+            <input id="custom-linker" type="checkbox" role="switch">
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row slim" for="detach-init">
+            <span class="strong" data-i18n="detach_init">Release init after boot</span>
+            <input id="detach-init" type="checkbox" role="switch">
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row slim" for="crash-protection">
+            <span class="strong" data-i18n="crash_protection">Crash protection</span>
+            <input id="crash-protection" type="checkbox" role="switch" checked>
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+          <div class="setting-row stacked">
+            <span class="toggle-text">
+              <span class="strong" id="denylist-mode-label" data-i18n="denylist_mode">DenyList apps</span>
+              <span class="hint" id="denylist-mode-hint">Unmount and load modules</span>
             </span>
-            <span class="fold-title" id="h-diag" data-i18n="diagnostics">Diagnostics</span>
-            <span class="fold-sub" id="v-diag-sub"></span>
-          </button>
+            <div class="segmented wide-3" id="denylist-mode-select" role="group" aria-labelledby="denylist-mode-label">
+              <button type="button" data-mode="0" data-i18n="denylist_mode_0">Ignore</button>
+              <button type="button" data-mode="1" data-i18n="denylist_mode_1">No modules</button>
+              <button type="button" data-mode="2" data-i18n="denylist_mode_2" aria-pressed="true">With modules</button>
+            </div>
+          </div>
         </div>
         <div class="card fold-panel" id="panel-env" role="region" aria-labelledby="h-env" hidden>
           <div class="tiles">
@@ -213,6 +209,25 @@
             </div>
           </div>
         </div>
+        <div class="fold-row">
+          <button type="button" class="fold-btn" id="btn-fold-diag" aria-expanded="false" aria-controls="panel-diag">
+            <span class="fold-top">
+              <span class="fold-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span>
+              <span class="fold-chev" aria-hidden="true"></span>
+            </span>
+            <span class="fold-title" id="h-diag" data-i18n="diagnostics">Diagnostics</span>
+            <span class="fold-sub" id="v-diag-sub"></span>
+          </button>
+          <button type="button" class="fold-btn" id="btn-fold-modules" aria-expanded="false" aria-controls="panel-modules">
+            <span class="fold-top">
+              <span class="fold-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 3h6v3a2 2 0 1 0 0 4v0h3v4h-3a2 2 0 1 0 0 4h3v3H9v-3a2 2 0 1 0-4 0H3v-6h2a2 2 0 1 0 0-4H3V3h6z"/></svg></span>
+              <span class="count" id="v-modules-count">0</span>
+              <span class="fold-chev" aria-hidden="true"></span>
+            </span>
+            <span class="fold-title" id="h-modules" data-i18n="modules">Active modules</span>
+            <span class="fold-sub" id="v-modules-sub"></span>
+          </button>
+        </div>
         <div class="card fold-panel" id="panel-diag" role="region" aria-labelledby="h-diag" hidden>
           <label class="toggle-row" for="dmesg-log">
             <span class="toggle-text">
@@ -237,17 +252,6 @@
             </div>
             <p class="hint note" data-i18n="watch_hint">Updated when the page opens and when you tap Reload; nothing runs in the background.</p>
           </details>
-        </div>
-        <div class="fold-row fold-row-single">
-          <button type="button" class="fold-btn" id="btn-fold-modules" aria-expanded="false" aria-controls="panel-modules">
-            <span class="fold-top">
-              <span class="fold-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 3h6v3a2 2 0 1 0 0 4v0h3v4h-3a2 2 0 1 0 0 4h3v3H9v-3a2 2 0 1 0-4 0H3v-6h2a2 2 0 1 0 0-4H3V3h6z"/></svg></span>
-              <span class="count" id="v-modules-count">0</span>
-              <span class="fold-chev" aria-hidden="true"></span>
-            </span>
-            <span class="fold-title" id="h-modules" data-i18n="modules">Active modules</span>
-            <span class="fold-sub" id="v-modules-sub"></span>
-          </button>
         </div>
         <div class="card fold-panel" id="panel-modules" role="region" aria-labelledby="h-modules" hidden>
             <p class="banner banner-warn" id="v-suspended" role="status" hidden></p>

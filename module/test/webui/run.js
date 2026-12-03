@@ -277,6 +277,7 @@ async function open(browser, opt) {
     }
     for (const scheme of ['dark', 'light']) {
       const c = await open(browser, { scheme });
+      await c.p.click('#btn-fold-settings');
       const r = await c.p.evaluate(() => {
         const sw = document.querySelector('label[for="custom-linker"] .switch');
         const off = getComputedStyle(sw); const res = { w: off.width, h: off.height, radius: off.borderRadius, offBg: off.backgroundImage };
@@ -387,6 +388,8 @@ async function open(browser, opt) {
         pressed: [...document.querySelectorAll('#denylist-mode-select button')].map((b) => b.getAttribute('aria-pressed')).join(','),
         hint: document.getElementById('denylist-mode-hint').textContent }));
       ok(!r.cp && r.dm && r.pressed === 'false,true,false' && r.hint === 'Размонтировать и не загружать модули', 'settings read from config.prop ' + JSON.stringify(r));
+      // The switches live in the Settings panel: open it, then tap.
+      await p.click('#btn-fold-settings'); await p.waitForTimeout(100);
       await p.click('#denylist-mode-select button[data-mode="0"]'); await p.waitForTimeout(200);
       await p.click('label[for="crash-protection"]'); await p.waitForTimeout(200);
       // "Log to dmesg" lives in the Diagnostics panel: open it, then tap.
@@ -442,20 +445,31 @@ async function open(browser, opt) {
       ok(r.s === 'v2.6-kri.1' && r.d === 'v2.7-debug' && r.e === '', 'older long versions are shortened: ' + JSON.stringify(r));
     }
     r = await p.evaluate(() => [...document.querySelectorAll('#view-overview > section')].map((x) => x.id || x.getAttribute('aria-labelledby')));
-    ok(r.join() === 'hero,h-settings,folds', 'overview order: status, settings, the device/modules/diagnostics row: ' + r);
-    // Device and Diagnostics: two equal buttons in one row; Active modules: a full-width row of
-    // its own below them. The Diagnostics panel holds the dmesg switch (no longer in the
-    // settings), the report and the watcher.
-    r = await p.evaluate(() => { const b = ['env', 'diag'].map((n) => document.getElementById('btn-fold-' + n).getBoundingClientRect()), m = document.getElementById('btn-fold-modules').getBoundingClientRect();
-      return { top: Math.abs(b[0].top - b[1].top), w: Math.abs(b[0].width - b[1].width), h: Math.abs(b[0].height - b[1].height),
-        order: b[0].right <= b[1].left + 0.5 && m.top >= Math.max(b[0].bottom, b[1].bottom) && Math.abs(m.left - b[0].left) < 1 && Math.abs(m.right - b[1].right) < 1,
-        dmesgIn: !!document.querySelector('#panel-diag #dmesg-log') && !document.querySelector('[aria-labelledby="h-settings"] #dmesg-log'),
-        report: !!document.querySelector('#panel-diag #btn-report') && !!document.querySelector('#panel-diag #v-watch-state'), closed: document.getElementById('panel-diag').hidden }; });
-    ok(r.top < 1 && r.w < 1 && r.h < 1 && r.order && r.dmesgIn && r.report && r.closed, 'device + diagnostics in one row, active modules in its own row; diagnostics content behind its button: ' + JSON.stringify(r));
-    r = await p.evaluate(() => { const a = document.getElementById('btn-fold-env').getBoundingClientRect(), b = document.getElementById('btn-fold-modules').getBoundingClientRect(), st = document.querySelector('[aria-labelledby="h-settings"]').getBoundingClientRect();
-      return { row: b.top >= a.bottom, under: a.top > st.bottom, env: document.getElementById('panel-env').hidden, mods: document.getElementById('panel-modules').hidden,
-        ms: document.getElementById('v-modules-sub').textContent, es: document.getElementById('v-env-sub').textContent, n: document.getElementById('v-modules-count').textContent }; });
-    ok(r.row && r.under && r.env && r.mods && r.ms === 'LSPosed · ZN Module' && r.es === 'KernelSU · ColorOS 16.0 · SDK 36' && r.n === '2', 'device row, then the modules row, under the settings, closed, with a digest: ' + JSON.stringify(r));
+    ok(r.join() === 'hero,folds', 'overview order: status, then the four folded sections: ' + r);
+    // Settings + Device, then Diagnostics + Active modules: four equal buttons in a 2x2 grid, all
+    // closed and all on the first screen above the nav bar. The Diagnostics panel holds the
+    // dmesg switch, the report and the watcher; the Settings panel holds the settings.
+    r = await p.evaluate(() => { const b = ['settings', 'env', 'diag', 'modules'].map((n) => document.getElementById('btn-fold-' + n).getBoundingClientRect());
+      const nav = document.querySelector('.tabbar').getBoundingClientRect();
+      return { rows: Math.abs(b[0].top - b[1].top) < 1 && Math.abs(b[2].top - b[3].top) < 1 && b[2].top >= Math.max(b[0].bottom, b[1].bottom),
+        cols: b[0].right <= b[1].left + 0.5 && b[2].right <= b[3].left + 0.5 && Math.abs(b[0].left - b[2].left) < 1 && Math.abs(b[1].right - b[3].right) < 1,
+        same: Math.max(...b.map((x) => x.width)) - Math.min(...b.map((x) => x.width)) < 1,
+        fits: Math.max(...b.map((x) => x.bottom)) <= nav.top, bottom: Math.round(Math.max(...b.map((x) => x.bottom))), nav: Math.round(nav.top),
+        dmesgIn: !!document.querySelector('#panel-diag #dmesg-log') && !document.querySelector('#panel-settings #dmesg-log'),
+        report: !!document.querySelector('#panel-diag #btn-report') && !!document.querySelector('#panel-diag #v-watch-state'),
+        closed: ['settings', 'env', 'diag', 'modules'].every((n) => document.getElementById('panel-' + n).hidden),
+        set: document.getElementById('v-settings-sub').textContent }; });
+    ok(r.rows && r.cols && r.same && r.fits && r.dmesgIn && r.report && r.closed && r.set === 'YukiPLT · 1 of 4 on', '2x2 folded sections on the first screen, settings digest: ' + JSON.stringify(r));
+    r = await p.evaluate(() => ({ ms: document.getElementById('v-modules-sub').textContent, es: document.getElementById('v-env-sub').textContent, n: document.getElementById('v-modules-count').textContent }));
+    ok(r.ms === 'LSPosed · ZN Module' && r.es === 'KernelSU · ColorOS 16.0 · SDK 36' && r.n === '2', 'folded device and modules keep a digest: ' + JSON.stringify(r));
+    await p.click('#btn-fold-settings');
+    r = await p.evaluate(() => { const pan = document.getElementById('panel-settings').getBoundingClientRect(), b = document.getElementById('btn-fold-settings').getBoundingClientRect(), d = document.getElementById('btn-fold-diag').getBoundingClientRect();
+      return { open: !document.getElementById('panel-settings').hidden && document.getElementById('btn-fold-settings').getAttribute('aria-expanded') === 'true',
+        below: pan.top >= b.bottom && d.top >= pan.bottom, hints: document.querySelectorAll('#panel-settings .hint').length }; });
+    ok(r.open && r.below && r.hints === 1, 'settings open below their row, only the DenyList hint left: ' + JSON.stringify(r));
+    await p.click('label[for="custom-linker"] .switch'); await p.waitForTimeout(200);
+    ok(await p.evaluate(() => document.getElementById('v-settings-sub').textContent) === 'YukiPLT · 2 of 4 on', 'the digest follows a switch');
+    await p.click('#btn-fold-settings');
     await p.click('#btn-fold-env');
     r = await p.evaluate(() => ({ env: !document.getElementById('panel-env').hidden && document.getElementById('v-kernel').getBoundingClientRect().height > 0, exp: document.getElementById('btn-fold-env').getAttribute('aria-expanded') }));
     ok(r.env && r.exp === 'true', 'tapping the device button opens its panel: ' + JSON.stringify(r));
@@ -488,7 +502,7 @@ async function open(browser, opt) {
     const dt = await open(browser, { storage: { 'krizygisk.lang': 'en' }, status: { mm: 'ptrace_init_detached\n', prop: PROP.replace('monitor_status=running', 'monitor_status=detached') } });
     let dq = await dt.p.evaluate(() => ({ v: document.getElementById('v-monitor').textContent, good: document.getElementById('v-monitor').classList.contains('value-good'), hero: document.getElementById('hero').className }));
     ok(dq.v === 'Init released' && dq.good && /tone-ok/.test(dq.hero), 'init released after boot reads as working: ' + JSON.stringify(dq));
-    await dt.p.click('label[for="detach-init"] .switch'); await dt.p.waitForTimeout(150);
+    await dt.p.click('#btn-fold-settings'); await dt.p.click('label[for="detach-init"] .switch'); await dt.p.waitForTimeout(150);
     ok(await dt.p.evaluate(() => window.__cmds.some((c) => /detach_init_after_boot/.test(c) && /=1/.test(c))), 'the release-init switch writes detach_init_after_boot=1');
     await dt.ctx.close();
     const sm = await open(browser, { storage: { 'krizygisk.lang': 'en' }, status: { bg: 'schema=1\nstate=safe\nfailed_boots=2\nlimit=2\n' } });

@@ -525,6 +525,11 @@ svg {
   min-height: 48px;
 }
 
+.fold-panel > .setting-row.stacked {
+  gap: 8px;
+  padding: 6px 0 10px;
+}
+
 .card > .card-title + .toggle-row {
   margin-top: -8px;
 }
@@ -1354,13 +1359,12 @@ html[data-theme="glass"] details.more > summary {
 .hero-safe { margin-top: 0; }
 .hero-safe[hidden] { display: none; }
 
-/* Device and modules: two themed buttons in one row under the settings; each opens its panel
- * below the row, one at a time. The buttons keep a one-line digest (count and names; root, ROM
- * and SDK), so the closed state still says what is inside. */
+/* Settings, device, diagnostics and modules: four themed buttons in a 2x2 grid under the status,
+ * so the whole overview fits on one screen; each opens its panel below its row, one at a time.
+ * The buttons keep a one-line digest (engine and switches; root, ROM and SDK; watcher; count and
+ * names), so the closed state still says what is inside. */
 .folds { display: flex; flex-direction: column; gap: 10px; }
-/* Device and diagnostics: two equal buttons in one row; active modules: a row of its own. */
 .fold-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.fold-row-single { grid-template-columns: minmax(0, 1fr); }
 .fold-btn {
   display: flex;
   flex-direction: column;
