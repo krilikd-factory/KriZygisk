@@ -7,8 +7,6 @@
   <img src="assets/readme-banner.svg" alt="KriZygisk — одна система с ядром KRILIKD и AutoSystemBoost" width="100%" align="top"><br><a href="https://github.com/krilikd-factory/KRILIKD-kernel/blob/main/docs/README.ru.md"><img src="assets/readme-link-1.svg" alt="KRILIKD Kernel" width="33.33%" align="top"></a><a href="https://github.com/krilikd-factory/KriZygisk/blob/master/docs/README.ru.md"><img src="assets/readme-link-2.svg" alt="KriZygisk" width="33.33%" align="top"></a><a href="https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.ru.md"><img src="assets/readme-link-3.svg" alt="AutoSystemBoost" width="33.33%" align="top"></a>
 </p>
 
-<h1 align="center">KriZygisk</h1>
-
 <p align="center"><strong>Один Zygisk для обоих API модулей — тихий в простое и честный в статусе.</strong></p>
 <p align="center">🍃 <b>Около 590 КБ на устройстве</b> — и при этом оба API модулей, защита от падений для каждого модуля и WebUI внутри.</p>
 <p align="center">Zygisk на основе ptrace для любого root-менеджера: KernelSU и его форки (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU…), APatch и FolkPatch, Magisk, Kitsune Mask и Magisk Alpha.</p>
