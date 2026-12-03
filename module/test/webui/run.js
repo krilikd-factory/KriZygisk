@@ -311,7 +311,11 @@ async function open(browser, opt) {
         value: getComputedStyle(document.getElementById('v-monitor')).color, card: getComputedStyle(document.querySelector('.card')).backgroundImage + ' ' + getComputedStyle(document.querySelector('.card')).backgroundColor }; });
     // The cover's emerald (#3EE6B0) and mint (#5FF0C2) since the owner aligned the WebUI with banner.png.
     ok(/tone-ok/.test(r.tone) && /rgba\(62, 230, 176/.test(r.bg) && !/rgb\(13, 31, 20\)/.test(r.bg) && r.title === 'rgb(62, 230, 176)' && r.value === 'rgb(95, 240, 194)', `ASB-hue hero ${theme} ` + JSON.stringify(r));
-    if (theme === 'dark') ok(/rgb\(6, 8, 10\)/.test(r.card), 'darker AMOLED cards ' + r.card);
+    if (theme === 'dark') ok(/rgb\(2, 3, 4\)/.test(r.card), 'darker AMOLED cards ' + r.card);
+    // owner 03.12: the app list is no darker or lighter than the cards on the other pages
+    const same = await c.p.evaluate(() => { const bg = (e) => { const s = getComputedStyle(e); return s.backgroundImage + ' ' + s.backgroundColor; };
+      return [bg(document.querySelector('.list-card')), ...[...document.querySelectorAll('.card:not(.list-card)')].map(bg)]; });
+    ok(same.every((b) => b === same[0]), `every card one shade ${theme}: ` + [...new Set(same)].join(' / '));
     await c.ctx.close();
   }
 
@@ -506,6 +510,19 @@ async function open(browser, opt) {
     const n = await open(browser, { status: { mem: '' } });
     ok(await n.p.evaluate(() => document.getElementById('v-mem').hidden), 'no memory line without readings');
     await n.ctx.close();
+  }
+
+  // ---- field 03.12: "Restart app" shows only on an app whose exclusion changed since the page opened
+  {
+    const { p, ctx } = await open(browser, { wait: 400 });
+    await p.click('.tabbar button[data-tab="apps"]'); await p.waitForTimeout(200);
+    const shown = () => p.evaluate(() => [...document.querySelectorAll('[data-pending-for]')].filter((b) => b.getClientRects().length).map((b) => b.dataset.pendingFor));
+    const before = await shown();
+    await p.click('label.app-row:has(input[data-pkg="com.shared.one"]) .switch').catch(() => {});
+    await p.click('label.app-row:has(input[data-pkg="org.very.long.package.name.that.keeps.going.and.going.forever.app"]) .switch'); await p.waitForTimeout(200);
+    const after = await shown();
+    ok(before.length === 0 && after.join() === 'org.very.long.package.name.that.keeps.going.and.going.forever.app', `restart badge only on changed apps: ${before} / ${after}`);
+    await ctx.close();
   }
 
   // ---- one screen, no scrolling: four modules with long names, versions and descriptions, a long
