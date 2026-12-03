@@ -157,7 +157,6 @@ svg {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   padding: 4px 0 16px;
 }
 
@@ -172,8 +171,6 @@ svg {
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: var(--accent);
-  color: var(--on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -236,10 +233,8 @@ svg {
 
 .hero {
   border-radius: var(--radius);
-  padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
   background: var(--sunk);
   --tone: var(--muted);
   transition: background 0.3s var(--ease);
@@ -297,7 +292,6 @@ svg {
 .hero-rows {
   border-radius: 14px;
   background: var(--panel);
-  padding: 2px 14px;
 }
 
 .label {
@@ -698,8 +692,6 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
 }
 
 .button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
   color: var(--on-accent);
 }
 
