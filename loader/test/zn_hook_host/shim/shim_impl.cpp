@@ -24,10 +24,12 @@ extern "C" int __android_log_print(int prio, const char* tag, const char* fmt, .
     va_end(ap);
     return r;
 }
-extern "C" int bytehook_init(int, bool) { return -1; }
-extern "C" bytehook_stub_t bytehook_hook_single(const char*, const char*, const char*, void*,
-                                                bytehook_hooked_t, void*) { return nullptr; }
-extern "C" int bytehook_unhook(bytehook_stub_t) { return -1; }
+// ByteHook is absent unless the harness brings a stand-in (zn_hook_host's test_main.cpp).
+#define ZN_HOST_WEAK extern "C" __attribute__((weak))
+ZN_HOST_WEAK int bytehook_init(int, bool) { return -1; }
+ZN_HOST_WEAK bytehook_stub_t bytehook_hook_single(const char*, const char*, const char*, void*,
+                                                  bytehook_hooked_t, void*) { return nullptr; }
+ZN_HOST_WEAK int bytehook_unhook(bytehook_stub_t) { return -1; }
 
 // DobbyHook / DobbyDestroy: dobby_impl.cpp (this file is also built into elf_pages_host,
 // which has no quiesce.cpp).

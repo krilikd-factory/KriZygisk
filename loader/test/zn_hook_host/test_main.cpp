@@ -2,7 +2,8 @@
 //
 // The real zn_hook.cpp, the real pinned LSPlt and the real pinned YukiPLT are
 // linked into this executable; only Android-only headers are shimmed (see
-// shim/). ByteHook is NOT exercised here, and Dobby is a byte-level stand-in (it patches
+// shim/). ByteHook is NOT exercised here: the bytehook_* cases run a stand-in that keeps
+// only the contract zn_hook relies on. Dobby is a byte-level stand-in too (it patches
 // through the real quiesce::patch_code but generates no code). Every test runs in its own
 // forked child so a crash is reported instead of ending the run and global hook
 // state never leaks between tests.
@@ -30,11 +31,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <bytehook.h>
 
 #include "config_prop.hpp"
 #include "linker.hpp"
@@ -309,6 +313,92 @@ static bool unhook(uintptr_t base, int i, const char* sym = "fx_target") {
 }
 
 static const char* engineName(PltEngine e) { return e == PltEngine::kLsplt ? "lsplt" : "yukiplt"; }
+
+// The mapping that holds `a`: "<perms> file" or "<perms> anon".
+static std::string pageKind(const void* a) {
+    const auto addr = reinterpret_cast<uintptr_t>(a);
+    FILE* f = __real_fopen("/proc/self/maps", "re");
+    char line[512];
+    std::string res = "unmapped";
+    while (f && fgets(line, sizeof line, f)) {
+        unsigned long lo, hi, ino = 0;
+        char perms[8] = {};
+        if (sscanf(line, "%lx-%lx %7s %*x %*x:%*x %lu", &lo, &hi, perms, &ino) >= 3 && addr >= lo &&
+            addr < hi) {
+            res = std::string(perms) + (ino ? " file" : " anon");
+            break;
+        }
+    }
+    if (f) fclose(f);
+    return res;
+}
+// Mappings that are writable and executable at once.
+static int rwxMappings() {
+    FILE* f = __real_fopen("/proc/self/maps", "re");
+    char line[512];
+    int n = 0;
+    while (f && fgets(line, sizeof line, f)) {
+        char perms[8] = {};
+        if (sscanf(line, "%*x-%*x %7s", perms) == 1 && perms[1] == 'w' && perms[2] == 'x') ++n;
+    }
+    if (f) fclose(f);
+    return n;
+}
+
+// ByteHook stand-in, off unless a test switches it on (the weak definitions in the shim
+// stay in force for every other binary). It keeps the part of manual mode zn_hook relies
+// on: one hook per slot, the callback gets the slot's previous value before and after the
+// write, and unhook writes that value back. It is not ByteHook.
+static bool g_fake_bytehook = false;
+struct FakeBhHook {
+    uintptr_t* slot;
+    uintptr_t prev;
+};
+static void fakeBhWrite(uintptr_t* slot, uintptr_t value) {
+    const uintptr_t pg = sysconf(_SC_PAGESIZE);
+    void* page = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(slot) & ~(pg - 1));
+    const bool ro = pageKind(slot)[1] != 'w';
+    if (ro) __real_mprotect(page, pg, PROT_READ | PROT_WRITE);
+    __atomic_store_n(slot, value, __ATOMIC_RELEASE);
+    if (ro) __real_mprotect(page, pg, PROT_READ);
+}
+extern "C" int bytehook_init(int, bool) { return g_fake_bytehook ? 0 : -1; }
+extern "C" bytehook_stub_t bytehook_hook_single(const char* caller, const char*, const char* sym,
+                                                void* fn, bytehook_hooked_t cb, void* arg) {
+    if (!g_fake_bytehook) return nullptr;
+    struct Ctx {
+        const char* path;
+        const char* sym;
+        std::vector<uintptr_t*> out;
+    } ctx{caller, sym, {}};
+    dl_iterate_phdr(
+        [](dl_phdr_info* info, size_t, void* p) -> int {
+            auto* c = static_cast<Ctx*>(p);
+            if (info->dlpi_name == nullptr || strcmp(info->dlpi_name, c->path) != 0) return 0;
+            for (int j = 0; j < info->dlpi_phnum; ++j) {
+                if (info->dlpi_phdr[j].p_type != PT_DYNAMIC) continue;
+                c->out = slotsFromDynamic(
+                    info->dlpi_addr,
+                    reinterpret_cast<const ElfW(Dyn)*>(info->dlpi_addr + info->dlpi_phdr[j].p_vaddr),
+                    c->sym);
+            }
+            return 1;
+        },
+        &ctx);
+    if (ctx.out.size() != 1) return nullptr;
+    auto* h = new FakeBhHook{ctx.out[0], *ctx.out[0]};
+    cb(h, BYTEHOOK_STATUS_CODE_ORIG_ADDR, caller, sym, fn, reinterpret_cast<void*>(h->prev), arg);
+    fakeBhWrite(h->slot, reinterpret_cast<uintptr_t>(fn));
+    cb(h, BYTEHOOK_STATUS_CODE_OK, caller, sym, fn, reinterpret_cast<void*>(h->prev), arg);
+    return h;
+}
+extern "C" int bytehook_unhook(bytehook_stub_t stub) {
+    auto* h = static_cast<FakeBhHook*>(stub);
+    if (h == nullptr) return -1;
+    fakeBhWrite(h->slot, h->prev);
+    delete h;
+    return 0;
+}
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -825,6 +915,297 @@ static void t_lifecycle(PltEngine e, bool no_execmem) {
 }
 
 // ---------------------------------------------------------------------------
+// Lazy stub slab: a hook that is alone on its slot sits in the GOT itself; the stub pair
+// and the slab come with the second module.
+// ---------------------------------------------------------------------------
+
+static void* const kHandlers[4] = {nullptr, (void*)h1, (void*)h2, (void*)h3};
+static const int kMark[4] = {0, 100, 1000, 10000};
+
+// L1 one hook per slot: handler in the GOT, the real function as the original, no slab -
+// after the hook, after the unhook, on a second image, and the second time round.
+static void t_lazy_single(PltEngine e) {
+    zn::hook::setPltEngine(e);
+    Lib a = openLib(fx("libfx_user_a.so"));
+    Lib b = openLib(fx("libfx_user_b.so"));
+    auto sa = slotsOf(a, "fx_target"), sb = slotsOf(b, "fx_target");
+    CHECK(sa.size() == 1 && sb.size() == 1);
+    const uintptr_t a0 = slotValue(sa), b0 = slotValue(sb);
+    const std::string page0 = pageKind(sa[0]);
+    const int rwx0 = rwxMappings();
+    CHECK(zn::hook::stubSlabCount() == 0);
+
+    CHECK(hook(a.base, (void*)h1, 1));
+    CHECK(slotValue(sa) == reinterpret_cast<uintptr_t>(&h1));
+    CHECK(g_orig[1] == reinterpret_cast<void*>(a0));
+    CHECK(a.call(1) == 102);
+    CHECK(hook(b.base, (void*)h2, 2));
+    CHECK(slotValue(sb) == reinterpret_cast<uintptr_t>(&h2));
+    CHECK(g_orig[2] == reinterpret_cast<void*>(b0));
+    CHECK(b.call(1) == 1002);
+    CHECK(zn::hook::stubSlabCount() == 0);
+    CHECK(rwxMappings() <= rwx0);
+
+    CHECK(unhook(a.base, 1));
+    CHECK(unhook(b.base, 2));
+    CHECK(a.call(1) == 2 && b.call(1) == 2);
+    CHECK(slotValue(sa) == a0 && slotValue(sb) == b0);
+    CHECK(pageKind(sa[0]) == page0);
+    CHECK(zn::hook::stubSlabCount() == 0);
+    CHECK(!zn::hook::hasActiveHooks());
+
+    CHECK(hook(a.base, (void*)h1, 1));
+    CHECK(a.call(1) == 102);
+    CHECK(unhook(a.base, 1));
+    CHECK(a.call(1) == 2);
+    CHECK(zn::hook::stubSlabCount() == 0);
+    CHECK(rwxMappings() <= rwx0);
+}
+
+// L2 the second module brings the stubs: one slab, the slot on a stub in a read+execute
+// page, the first module's original still the real function, nothing writable+executable.
+// Then the chain shrinks to one and grows again without leaving the stubs.
+static void t_lazy_upgrade(PltEngine e, const char* lib) {
+    zn::hook::setPltEngine(e);
+    Lib u = openLib(fx(lib));
+    auto s = slotsOf(u, "fx_target");
+    CHECK(s.size() == 1);
+    const uintptr_t pristine = slotValue(s);
+    const std::string page0 = pageKind(s[0]);
+    const int rwx0 = rwxMappings();
+
+    CHECK(hook(u.base, (void*)h1, 1));
+    CHECK(zn::hook::stubSlabCount() == 0);
+    CHECK(hook(u.base, (void*)h2, 2));
+    CHECK(zn::hook::stubSlabCount() == 1);
+    CHECK(u.call(1) == 1102);  // h2 -> h1 -> real
+    // YukiPLT moved the slot itself: the GOT page is still the image's own, not the
+    // private copy LSPlt would have put there.
+    if (e == PltEngine::kYukiPlt) CHECK(pageKind(s[0]) == page0);
+    const uintptr_t head = slotValue(s);
+    CHECK(head != reinterpret_cast<uintptr_t>(&h1) && head != reinterpret_cast<uintptr_t>(&h2));
+    CHECK(pageKind(reinterpret_cast<void*>(head)).rfind("r-xp", 0) == 0);
+    CHECK(g_orig[1] == reinterpret_cast<void*>(pristine));
+    CHECK(g_orig[2] != nullptr && g_orig[2] != (void*)h1 && g_orig[2] != g_orig[1]);
+    CHECK(pageKind(g_orig[2]).rfind("r-xp", 0) == 0);
+    CHECK(rwxMappings() <= rwx0);
+
+    CHECK(unhook(u.base, 2));  // back to one module, still on the stubs
+    CHECK(u.call(1) == 102);
+    CHECK(slotValue(s) == head);
+    CHECK(hook(u.base, (void*)h3, 3));
+    CHECK(u.call(1) == 10102);
+    CHECK(unhook(u.base, 1));  // the first module leaves out of order, by the real function
+    CHECK(u.call(1) == 10002);
+    CHECK(!unhook(u.base, 1));  // and cannot leave twice, or push the others out
+    CHECK(u.call(1) == 10002);
+    CHECK(hook(u.base, (void*)h1, 1));  // back in, now with a stub of its own
+    CHECK(g_orig[1] != reinterpret_cast<void*>(pristine));
+    CHECK(u.call(1) == 10102);
+    CHECK(unhook(u.base, 3));
+    CHECK(u.call(1) == 102);
+    CHECK(unhook(u.base, 1));
+    CHECK(u.call(1) == 2);
+    CHECK(slotValue(s) == pristine);
+    CHECK(pageKind(s[0]) == page0);
+    CHECK(zn::hook::stubSlabCount() == 1);
+    CHECK(rwxMappings() <= rwx0);
+    CHECK(!zn::hook::hasActiveHooks());
+}
+
+// L3 three modules, every unhook order: the call path is right after each step and the
+// slot and its page are back afterwards. The first module's hook predates the stubs.
+static void t_lazy_orders(PltEngine e) {
+    zn::hook::setPltEngine(e);
+    Lib u = openLib(fx("libfx_user_a.so"));
+    auto s = slotsOf(u, "fx_target");
+    CHECK(s.size() == 1);
+    const uintptr_t pristine = slotValue(s);
+    const std::string page0 = pageKind(s[0]);
+    const int rwx0 = rwxMappings();
+    int order[3] = {1, 2, 3};
+    do {
+        int expect = 2;
+        for (int i = 1; i <= 3; ++i) {
+            CHECK(hook(u.base, kHandlers[i], i));
+            expect += kMark[i];
+            CHECK(u.call(1) == expect);
+        }
+        CHECK(g_orig[1] == reinterpret_cast<void*>(pristine));
+        if (e == PltEngine::kYukiPlt) CHECK(pageKind(s[0]) == page0);
+        for (int k = 0; k < 3; ++k) {
+            const bool ok = unhook(u.base, order[k]);
+            if (!ok) NOTE("order %d%d%d: unhook %d refused\n", order[0], order[1], order[2], order[k]);
+            CHECK(ok);
+            expect -= kMark[order[k]];
+            CHECK(u.call(1) == expect);
+        }
+        CHECK(slotValue(s) == pristine);
+        CHECK(pageKind(s[0]) == page0);
+        CHECK(!zn::hook::hasActiveHooks());
+    } while (std::next_permutation(order, order + 3));
+    // The first module leaves a chain of three and tries again: refused, the others stay.
+    for (int i = 1; i <= 3; ++i) CHECK(hook(u.base, kHandlers[i], i));
+    CHECK(unhook(u.base, 1));
+    CHECK(!unhook(u.base, 1));
+    CHECK(u.call(1) == 11002);
+    CHECK(unhook(u.base, 3));
+    CHECK(unhook(u.base, 2));
+    CHECK(u.call(1) == 2);
+    // Two modules, the older one first.
+    CHECK(hook(u.base, (void*)h1, 1));
+    CHECK(hook(u.base, (void*)h2, 2));
+    CHECK(unhook(u.base, 1));
+    CHECK(u.call(1) == 1002);
+    CHECK(unhook(u.base, 2));
+    CHECK(u.call(1) == 2);
+    CHECK(slotValue(s) == pristine);
+    CHECK(pageKind(s[0]) == page0);
+    CHECK(zn::hook::stubSlabCount() == 1);
+    CHECK(rwxMappings() <= rwx0);
+    CHECK(!zn::hook::hasActiveHooks());
+}
+
+// L4 YukiPLT cannot take the slot again for the head stub (its page write is refused): the
+// chain goes on in the GOT through LSPlt, head-first unhook only, and comes out clean.
+static void t_lazy_upgrade_refused() {
+    zn::hook::setPltEngine(PltEngine::kYukiPlt);
+    Lib u = openLib(fx("libfx_user_a.so"));
+    auto s = slotsOf(u, "fx_target");
+    const uintptr_t pristine = slotValue(s);
+    const std::string page0 = pageKind(s[0]);
+    CHECK(hook(u.base, (void*)h1, 1));
+    CHECK(slotValue(s) == reinterpret_cast<uintptr_t>(&h1));
+    g_fail_write_mprotect = true;
+    const bool second = hook(u.base, (void*)h2, 2);
+    g_fail_write_mprotect = false;
+    CHECK(second);
+    CHECK(slotValue(s) == reinterpret_cast<uintptr_t>(&h2));  // in the GOT, not on a stub
+    CHECK(g_orig[2] == (void*)h1);
+    CHECK(u.call(1) == 1102);
+    CHECK(!unhook(u.base, 1));  // no stubs: out of order is refused
+    CHECK(u.call(1) == 1102);
+    CHECK(unhook(u.base, 2));
+    CHECK(u.call(1) == 102);
+    CHECK(unhook(u.base, 1));
+    CHECK(u.call(1) == 2);
+    CHECK(slotValue(s) == pristine);
+    CHECK(pageKind(s[0]) == page0);
+    CHECK(!zn::hook::hasActiveHooks());
+}
+
+// L4b no stubs at all (no execmem): the chain lives in the GOT, and YukiPLT still keeps the
+// slot through every hook and head unhook - the GOT page never becomes LSPlt's copy, and
+// callers on other threads never see it move.
+static void t_direct_chain_yuki(bool threads) {
+    zn::hook::setPltEngine(PltEngine::kYukiPlt);
+    g_fail_exec_mprotect = true;
+    g_fail_memfd = true;
+    Lib u = openLib(fx("libfx_user_a.so"));
+    auto s = slotsOf(u, "fx_target");
+    CHECK(s.size() == 1);
+    const uintptr_t pristine = slotValue(s);
+    const std::string page0 = pageKind(s[0]);
+    std::atomic<bool> stop{false};
+    std::atomic<long> calls{0}, bad{0};
+    std::vector<std::thread> th;
+    for (int i = 0; threads && i < 4; ++i)
+        th.emplace_back([&] {
+            while (!stop.load(std::memory_order_relaxed)) {
+                const int r = u.call(1);
+                if (r != 2 && r != 102 && r != 1102 && r != 11102) bad++;
+                calls++;
+            }
+        });
+    const int rounds = threads ? 300 : 3;
+    int done = 0;
+    for (; done < rounds; ++done) {
+        bool ok = hook(u.base, (void*)h1, 1) && slotValue(s) == reinterpret_cast<uintptr_t>(&h1);
+        ok = ok && hook(u.base, (void*)h2, 2) && slotValue(s) == reinterpret_cast<uintptr_t>(&h2);
+        ok = ok && g_orig[2] == (void*)h1 && pageKind(s[0]) == page0;
+        ok = ok && hook(u.base, (void*)h3, 3) && slotValue(s) == reinterpret_cast<uintptr_t>(&h3);
+        ok = ok && g_orig[3] == (void*)h2 && pageKind(s[0]) == page0;
+        ok = ok && !unhook(u.base, 2);  // only the head can leave
+        ok = ok && unhook(u.base, 3) && slotValue(s) == reinterpret_cast<uintptr_t>(&h2);
+        ok = ok && unhook(u.base, 2) && slotValue(s) == reinterpret_cast<uintptr_t>(&h1);
+        ok = ok && pageKind(s[0]) == page0;
+        ok = ok && unhook(u.base, 1) && slotValue(s) == pristine;
+        if (!ok) break;
+    }
+    stop = true;
+    for (auto& t : th) t.join();
+    NOTE("rounds=%d calls=%ld unexpected=%ld\n", done, calls.load(), bad.load());
+    CHECK(done == rounds);
+    CHECK(bad == 0);
+    CHECK(u.call(1) == 2);
+    CHECK(pageKind(s[0]) == page0);
+    CHECK(zn::hook::stubSlabCount() == 0);
+    CHECK(!zn::hook::hasActiveHooks());
+    g_fail_exec_mprotect = false;
+    g_fail_memfd = false;
+}
+
+// L5 ByteHook selected: its chains keep the stub pair from the first hook (it has no way
+// to move a slot it owns later). With the stand-in engine, and with ByteHook unavailable
+// (LSPlt takes the slot).
+static void t_bytehook_eager(bool standin) {
+    g_fake_bytehook = standin;
+    zn::hook::setPltEngine(PltEngine::kByteHook);
+    Lib u = openLib(fx("libfx_user_a.so"));
+    auto s = slotsOf(u, "fx_target");
+    CHECK(s.size() == 1);
+    const uintptr_t pristine = slotValue(s);
+    const std::string page0 = pageKind(s[0]);
+    CHECK(zn::hook::stubSlabCount() == 0);
+    CHECK(hook(u.base, (void*)h1, 1));
+    CHECK(zn::hook::stubSlabCount() == 1);
+    CHECK(slotValue(s) != reinterpret_cast<uintptr_t>(&h1));
+    CHECK(g_orig[1] != reinterpret_cast<void*>(pristine));
+    CHECK(u.call(1) == 102);
+    CHECK(hook(u.base, (void*)h2, 2));
+    CHECK(hook(u.base, (void*)h3, 3));
+    CHECK(u.call(1) == 11102);
+    CHECK(unhook(u.base, 1));
+    CHECK(u.call(1) == 11002);
+    CHECK(unhook(u.base, 3));
+    CHECK(u.call(1) == 1002);
+    CHECK(unhook(u.base, 2));
+    CHECK(u.call(1) == 2);
+    CHECK(slotValue(s) == pristine);
+    CHECK(pageKind(s[0]) == page0);
+    g_fake_bytehook = false;
+}
+
+// L6 ByteHook without stubs (no execmem), as it was before: the second hook hands the slot
+// to LSPlt. The calls are right and the slot comes back; LSPlt's copy of the GOT page is
+// known to stay (it took the slot with a handler in it), so the page is only reported.
+static void t_bytehook_direct_chain() {
+    g_fake_bytehook = true;
+    g_fail_exec_mprotect = true;
+    g_fail_memfd = true;
+    zn::hook::setPltEngine(PltEngine::kByteHook);
+    Lib u = openLib(fx("libfx_user_a.so"));
+    auto s = slotsOf(u, "fx_target");
+    const uintptr_t pristine = slotValue(s);
+    const std::string page0 = pageKind(s[0]);
+    CHECK(hook(u.base, (void*)h1, 1));
+    CHECK(slotValue(s) == reinterpret_cast<uintptr_t>(&h1));
+    CHECK(hook(u.base, (void*)h2, 2));
+    CHECK(u.call(1) == 1102);
+    CHECK(!unhook(u.base, 1));
+    CHECK(unhook(u.base, 2));
+    CHECK(u.call(1) == 102);
+    CHECK(unhook(u.base, 1));
+    CHECK(u.call(1) == 2);
+    CHECK(slotValue(s) == pristine);
+    printf("BYTEHOOK_DIRECT got_page before=[%s] after=[%s]\n", page0.c_str(),
+           pageKind(s[0]).c_str());
+    g_fake_bytehook = false;
+    g_fail_exec_mprotect = false;
+    g_fail_memfd = false;
+}
+
+// ---------------------------------------------------------------------------
 // Inline hooks through the Dobby stand-in (shim_impl.cpp): what zn_hook does when the code
 // patch is refused, and the HyperOS child cleanup of the two spawner hooks. Bytes only: a
 // patched target is never executed here.
@@ -1116,8 +1497,18 @@ int main(int argc, char** argv) {
         tests.push_back({"residual/" + n, [e] { t_residual(e); }});
         tests.push_back({"lifecycle_stub/" + n, [e] { t_lifecycle(e, false); }});
         tests.push_back({"lifecycle_noexec/" + n, [e] { t_lifecycle(e, true); }});
+        tests.push_back({"lazy_single/" + n, [e] { t_lazy_single(e); }});
+        tests.push_back({"lazy_upgrade/" + n, [e] { t_lazy_upgrade(e, "libfx_user_a.so"); }});
+        tests.push_back({"lazy_upgrade_globdat/" + n, [e] { t_lazy_upgrade(e, "libfx_noplt.so"); }});
+        tests.push_back({"lazy_orders/" + n, [e] { t_lazy_orders(e); }});
     }
     // Engine-independent: inline hooks (Dobby stand-in) and the spawner cleanup (LSPlt).
+    tests.push_back({"lazy_upgrade_refused/yukiplt", [] { t_lazy_upgrade_refused(); }});
+    tests.push_back({"direct_chain/yukiplt", [] { t_direct_chain_yuki(false); }});
+    tests.push_back({"direct_chain_concurrency/yukiplt", [] { t_direct_chain_yuki(true); }});
+    tests.push_back({"bytehook_direct_chain/standin", [] { t_bytehook_direct_chain(); }});
+    tests.push_back({"bytehook_eager/standin", [] { t_bytehook_eager(true); }});
+    tests.push_back({"bytehook_eager/unavailable", [] { t_bytehook_eager(false); }});
     tests.push_back({"engine_config/reader", [] { t_engine_config(); }});
     tests.push_back({"inline_basic/shim", [] { t_inline_basic(); }});
     tests.push_back({"inline_refused/stub", [] { t_inline_refused(false); }});

@@ -1,5 +1,6 @@
 // Host shim for ByteHook: ByteHook is Android-only and is NOT exercised on host.
-// bytehook_init() fails, so zn_hook never selects it here.
+// bytehook_init() fails, so zn_hook never selects it here, except in the one test that
+// switches on a stand-in for it (test_main.cpp).
 #pragma once
 #include <stdbool.h>
 #ifdef __cplusplus

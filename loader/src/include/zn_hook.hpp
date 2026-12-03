@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include <sys/types.h>
 
 namespace zn::hook {
@@ -9,6 +10,10 @@ enum class PltEngine { kYukiPlt, kByteHook, kLsplt };
 void setPltEngine(PltEngine e);
 void initPltEngineFromConfig();
 PltEngine getPltEngine();
+
+// Stub slabs (one RX page and one RW page each) mapped in this process so far. A PLT hook
+// that is alone on its slot needs none. For tests; nothing in the module calls it.
+size_t stubSlabCount();
 
 // Coordinates YukiPLT's process-owner guard across fork() when YukiPLT was
 // initialized in the parent (e.g. a ZN module hooked a symbol in Zygote).

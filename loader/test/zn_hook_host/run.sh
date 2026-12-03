@@ -3,7 +3,8 @@
 #
 # Builds the real zn_hook.cpp together with the real (pinned) LSPlt and YukiPLT
 # sources for the host (x86_64 Linux/glibc), plus ELF fixtures, and runs the tests.
-# ByteHook and Dobby are shimmed out: ByteHook is NOT exercised here.
+# ByteHook and Dobby are stand-ins (test_main.cpp, shim/dobby_impl.cpp): the real ByteHook
+# is NOT exercised here.
 #
 #   run.sh [plain|asan|all] [test-filter]     default: all
 #
