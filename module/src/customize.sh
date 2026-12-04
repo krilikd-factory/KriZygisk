@@ -92,7 +92,10 @@ krz_conflicts=""; krz_off=""; krz_ids=" "
 for krz_d in /data/adb/modules/* /data/adb/modules_update/*; do
   [ -d "$krz_d" ] || continue
   krz_b=${krz_d##*/}
-  krz_ids="$krz_ids$(printf '%s' "$krz_b" | krz_low) $(sed -n 's/^id=//p' "$krz_d/module.prop" 2>/dev/null | head -n 1 | krz_low | tr -cd 'a-z0-9._-') "
+  # A module marked for removal owns nothing: its data goes with the leftovers below.
+  case "$krz_d" in /data/adb/modules/*) [ -e "$krz_d/remove" ] && [ ! -d "/data/adb/modules_update/$krz_b" ] && krz_b="" ;; esac
+  [ -n "$krz_b" ] && krz_ids="$krz_ids$(printf '%s' "$krz_b" | krz_low) $(sed -n 's/^id=//p' "$krz_d/module.prop" 2>/dev/null | head -n 1 | krz_low | tr -cd 'a-z0-9._-') "
+  krz_b=${krz_d##*/}
   [ "$krz_b" = "$MODID" ] && continue
   krz_l=$(krz_provider "$krz_d") || continue
   krz_m="/data/adb/modules/$krz_b"

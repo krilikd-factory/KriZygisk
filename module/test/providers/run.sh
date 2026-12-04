@@ -56,8 +56,13 @@ ok "a provider waiting for a reboot stops the install" 'grep -q ABORTED <<<"$out
 fresh; mod onyx onyxzygisk OnyxZygisk; : > "$T/adb/modules/onyx/disable"; inst
 ok "a disabled provider only warns" 'grep -q DONE <<<"$out" && grep -q "disabled Zygisk implementation" <<<"$out" && grep -q "OnyxZygisk (onyx)" <<<"$out" && [ -e "$T/adb/modules/onyx/disable" ]'
 
-fresh; mod rz rezygisk ReZygisk; : > "$T/adb/modules/rz/remove"; inst
+fresh; mod rz rezygisk ReZygisk; : > "$T/adb/modules/rz/remove"; mkdir -p "$T/adb/rezygisk"; inst
 ok "a provider being removed passes with a note" 'grep -q DONE <<<"$out" && grep -q "removal pending" <<<"$out"'
+ok "the data of a provider being removed is cleaned" '[ ! -e "$T/adb/rezygisk" ] && [ -d "$T/adb/modules/rz" ]'
+fresh; mkdir -p "$T/adb/rezygisk/bin"; : > "$T/adb/rezygisk/bin/zygiskd"; inst
+ok "/data/adb/rezygisk without its module is cleaned" '[ ! -e "$T/adb/rezygisk" ] && grep -q "    $T/adb/rezygisk" <<<"$out"'
+fresh; mod rz rezygisk ReZygisk; : > "$T/adb/modules/rz/disable"; mkdir -p "$T/adb/rezygisk"; inst
+ok "the data of an installed (disabled) ReZygisk is kept" '[ -d "$T/adb/rezygisk" ]'
 
 fresh; : > "$T/magisk_zygisk"; MVC=28000 inst
 ok "Magisk's own Zygisk on stops the install" 'grep -q ABORTED <<<"$out" && grep -q "built-in Zygisk" <<<"$out"'
