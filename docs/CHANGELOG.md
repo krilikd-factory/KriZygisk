@@ -6,7 +6,7 @@
 - 🧹 Leftovers of a removed implementation (a replaced Zygisk Next/NeoZygisk never runs its own uninstall): data and boot scripts with "zygisk" in the name that no installed module owns are listed during the install; Vol+ moves them, not deletes them, into `/data/adb/krizygisk/leftovers.d/<time>/` under their full path with a manifest. Default (Vol−, or 10 s): keep.
 - ⛔ Another Zygisk enabled later (installed after KriZygisk, or switched back on): that boot runs without KriZygisk, the other one runs alone, the card, Action and WebUI say which one, and it does not count as a failed boot. With one left, KriZygisk starts again at the next boot.
 - 🔭 Weekly upstream watch: new YukiZygisk, YukiSU and NyaZygisk commits after the last reviewed ones go into one issue.
-- 🧪 BTI probe (separate one-time module, not in the ZIP): tells whether an inline hook of a ZN module survives on BTI-guarded libc pages of an arm64 phone, stock and with the prepared fix. Nothing in KriZygisk changes until the phone answers.
+- 🧪 BTI probe (separate one-time module, not in the ZIP): tells whether an inline hook of a ZN module survives on BTI-guarded libc pages of an arm64 phone, stock and with the prepared fix. OnePlus 15 answered: stock hooks work (Dobby restores the patched page without PROT_BTI), no port needed.
 
 ---
 
@@ -14,7 +14,7 @@
 - 🧹 Хвосты удалённого Zygisk (заменённый Zygisk Next/NeoZygisk не запускает свой uninstall): данные и boot-скрипты со словом «zygisk», которыми не владеет ни один установленный модуль, показываются при установке; Vol+ переносит их (не удаляет) в `/data/adb/krizygisk/leftovers.d/<время>/` с полным путём и списком. По умолчанию (Vol− или 10 с) — оставить.
 - ⛔ Другой Zygisk включили позже (поставили после KriZygisk или снова включили): эта загрузка идёт без KriZygisk, другой работает один; карточка, Action и WebUI называют его, неудачной загрузкой это не считается. Когда останется один, KriZygisk запустится со следующей загрузки.
 - 🔭 Еженедельное слежение за upstream: новые коммиты YukiZygisk, YukiSU и NyaZygisk после последних разобранных — в одном issue.
-- 🧪 Проба BTI (отдельный разовый модуль, не в ZIP): проверяет, переживает ли inline-хук ZN-модуля страницы libc под защитой BTI на arm64-телефоне — как сейчас и с подготовленным исправлением. В самом KriZygisk ничего не меняется, пока телефон не ответит.
+- 🧪 Проба BTI (отдельный разовый модуль, не в ZIP): проверяет, переживает ли inline-хук ZN-модуля страницы libc под защитой BTI на arm64-телефоне — как сейчас и с подготовленным исправлением. OnePlus 15 ответил: обычные хуки работают (Dobby возвращает странице права без PROT_BTI), переносить ничего не нужно.
 
 ---
 

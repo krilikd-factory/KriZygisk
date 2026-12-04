@@ -429,7 +429,7 @@ Where KriZygisk stands against YukiZygisk (commits 23.11-04.12, KriZygisk at `33
 
 | YukiZygisk | KriZygisk | Next step |
 |---|---|---|
-| Inline engine with W^X pools, BTI-safe islands, FEAT_CMPBR (28.11) | Dobby with our quiesce and code writes; stubs carry `bti jc`, the return from a Dobby trampoline into the middle of a BTI-guarded function is not verified | K1: `tools/bti_probe` on the OnePlus 15 (below); on SIGILL, port a landing-preserving hook (YukiZygisk's approach, Apache-2.0, attributed) |
+| Inline engine with W^X pools, BTI-safe islands, FEAT_CMPBR (28.11) | Dobby with our quiesce and code writes; stubs carry `bti jc`, the return from a Dobby trampoline into the middle of a BTI-guarded function is not verified | K1: `tools/bti_probe` on the OnePlus 15 answered "no port needed" (04.12, below); recheck on a Dobby update |
 | ZN inline chains, duplicate guard, unhook of an unloaded library | chains and duplicate guard; no unhook of an already unloaded library | review with the watch |
 | Clean mount namespace before `unshare` (04.12) | same in the `unshare` hook; under `kernel_hiding` the kernel unmounts after setuid | K3: mount-ID gap self-check for a DenyList app |
 | Pure Zygisk switch (01.12) | none | K4: "Zygisk only" without the ZN loader and IPC, after a reboot |
@@ -464,6 +464,15 @@ thunk, and return with `ret x17` (`RET` sets no branch type, so BTI does not che
 conflict only with a shadow stack, which the probe also reports). The verdict line says whether
 to port. Any fix costs code in `libzygisk.so`, so it lands only on a "stock hooks crash" verdict
 and with bytes saved elsewhere to keep the installed size.
+
+**Result (OnePlus 15, Android API 37, 04.12):** CPU BTI and PAC yes, no shadow stack, libc text
+BTI-guarded for all six functions (`bti c` and `paciasp` entries); stock and fixed hooks both
+`ok`; verdict "no port needed". The reason is in Dobby's code patcher
+(`code-patch-tool-posix.cc`): it makes the page RWX for the write and restores it with
+`PROT_READ | PROT_EXEC`, without `PROT_BTI`, so the 4 KiB page holding a hooked function is no
+longer guarded in that process and the two branches above are not checked. The cost is BTI on
+that one page of libc in processes a ZN module hooks, nothing else; libzygisk stays as it is.
+Recheck with the probe if Dobby is updated or its patcher starts keeping `PROT_BTI`.
 
 Another implementation next to KriZygisk is handled in three places, none of which disables,
 removes or edits another module:
