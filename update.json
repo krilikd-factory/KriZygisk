@@ -1,6 +1,6 @@
 {
-  "version": "v3.0",
-  "versionCode": 539,
-  "zipUrl": "https://github.com/krilikd-factory/KriZygisk/releases/download/v3.0/KriZygisk-v3.0-539-19ad607-release.zip",
+  "version": "v3.1",
+  "versionCode": 550,
+  "zipUrl": "https://github.com/krilikd-factory/KriZygisk/releases/download/v3.1/KriZygisk-v3.1-550-f547fbe-release.zip",
   "changelog": "https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/docs/CHANGELOG.md"
 }
