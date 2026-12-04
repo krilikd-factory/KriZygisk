@@ -222,13 +222,19 @@ KriZygisk — Zygisk-провайдер, которого [AutoSystemBoost](http
 - **Реальное состояние.** Страница диагностики ASB и `asbdiag` читают документированные файлы статуса KriZygisk и показывают «работает / частично / не работает», наблюдение за конфигом и безопасный resetprop. Файл с прошлой загрузки помечается как устаревший, а не текущий.
 - **Легче на каждом запуске приложения.** Логи установки хуков и плана ZN-модулей в release-сборке только отладочные; предупреждения и ошибки сохранены.
 
-Интерфейс статуса (только чтение, только фиксированные коды) в рабочем каталоге `/data/system_de/nyazygisk/`:
+Контракт статуса 1 (только чтение, только фиксированные коды) в рабочем каталоге `/data/system_de/nyazygisk/`. Каждый файл `*.status` начинается со строки `schema=1`; каждый записывается атомарно своим компонентом, поэтому читатель никогда не видит половину файла:
 
-| Файл | Поля |
-|:---|:---|
-| `module.prop` | `name=KriZygisk`, `monitor_status`, `zygote_<abi>_status`, `daemon_<abi>_status` |
-| `watcher.status` | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `last_result`, `last_error`, счётчики |
-| `safe-resetprop.status` | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
+| Файл | Кто пишет | Поля |
+|:---|:---|:---|
+| `module.prop` | монитор | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error` |
+| `boot_guard.status` | защита загрузки | `state` (`armed` / `safe` / `rival`), `failed_boots`, `limit`, `rival` |
+| `kernel_hiding.status` | демон | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
+| `crash_protection.status` | демон | `enabled`, `boot_id`, `suspended=` (строка на модуль) |
+| `modules.status` | демон | `reporter`, `module=<имя>\|<результат>` (строка на модуль) |
+| `watcher.status` | демон | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `last_result`, `last_error`, счётчики |
+| `safe-resetprop.status` | безопасный resetprop | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
+
+Правила для читателя: нет файла — компонент не запускался (это не ошибка); незнакомые ключи пропускаются; файл старше текущей загрузки — устаревший. Новый ключ добавляется без смены `schema`; удаление ключа или смена его смысла повышает `schema`, и читатель понимает текущее и предыдущее значение. Второй, сводной копии (например, одного `status.json`) нет намеренно: она стоила бы байтов установки и могла бы расходиться с файлами, которые копирует.
 
 Рекомендуемая связка на OnePlus: **KernelSU Next** + KriZygisk + ASB. APatch, Magisk и другие сборки KernelSU по-прежнему поддерживаются.
 

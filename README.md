@@ -222,13 +222,19 @@ KriZygisk is the Zygisk provider that [AutoSystemBoost](https://github.com/krili
 - **Real runtime state.** ASB's device page and `asbdiag` read KriZygisk's documented status files and show running / partial / not running, the config watcher and safe resetprop. A file from a previous boot is reported as stale, not as current.
 - **Lighter on every app launch.** Per-process hook and ZN-plan logs are debug-only in release builds; warnings and errors are kept.
 
-Status interface (read-only, fixed codes only), in the work directory `/data/system_de/nyazygisk/`:
+Status contract 1 (read-only, fixed codes only), in the work directory `/data/system_de/nyazygisk/`. Every `*.status` file starts with `schema=1`; each is written atomically by the component that owns it, so a reader never sees half a file:
 
-| File | Fields |
-|:---|:---|
-| `module.prop` | `name=KriZygisk`, `monitor_status`, `zygote_<abi>_status`, `daemon_<abi>_status` |
-| `watcher.status` | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `last_result`, `last_error`, counters |
-| `safe-resetprop.status` | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
+| File | Writer | Fields |
+|:---|:---|:---|
+| `module.prop` | monitor | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error` |
+| `boot_guard.status` | boot guard | `state` (`armed` / `safe` / `rival`), `failed_boots`, `limit`, `rival` |
+| `kernel_hiding.status` | daemon | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
+| `crash_protection.status` | daemon | `enabled`, `boot_id`, `suspended=` (one line per module) |
+| `modules.status` | daemon | `reporter`, `module=<name>\|<result>` (one line per module) |
+| `watcher.status` | daemon | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `last_result`, `last_error`, counters |
+| `safe-resetprop.status` | safe resetprop | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
+
+Rules for readers: a missing file means that component did not run (not an error); unknown keys are ignored; a file older than this boot is stale. A new key is added without changing `schema`; removing a key or changing its meaning raises `schema`, and readers accept the current and the previous value. There is deliberately no second, aggregated copy (such as one `status.json`): it would cost installed bytes and could disagree with the files it copies.
 
 Recommended on OnePlus: **KernelSU Next** + KriZygisk + ASB. APatch, Magisk and other KernelSU builds remain supported.
 
