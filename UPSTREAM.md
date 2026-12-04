@@ -429,12 +429,41 @@ Where KriZygisk stands against YukiZygisk (commits 23.11-04.12, KriZygisk at `33
 
 | YukiZygisk | KriZygisk | Next step |
 |---|---|---|
-| Inline engine with W^X pools, BTI-safe islands, FEAT_CMPBR (28.11) | Dobby with our quiesce and code writes; stubs carry `bti jc`, the return from a Dobby trampoline into the middle of a BTI-guarded function is not verified | K1: a ZN test module inline-hooks a `libc.so` function on the OnePlus 15 (BTI/PAC) and calls the original; on SIGILL, take the BTI-safe relocation (Apache-2.0, attributed as YukiPLT) |
+| Inline engine with W^X pools, BTI-safe islands, FEAT_CMPBR (28.11) | Dobby with our quiesce and code writes; stubs carry `bti jc`, the return from a Dobby trampoline into the middle of a BTI-guarded function is not verified | K1: `tools/bti_probe` on the OnePlus 15 (below); on SIGILL, port a landing-preserving hook (YukiZygisk's approach, Apache-2.0, attributed) |
 | ZN inline chains, duplicate guard, unhook of an unloaded library | chains and duplicate guard; no unhook of an already unloaded library | review with the watch |
 | Clean mount namespace before `unshare` (04.12) | same in the `unshare` hook; under `kernel_hiding` the kernel unmounts after setuid | K3: mount-ID gap self-check for a DenyList app |
 | Pure Zygisk switch (01.12) | none | K4: "Zygisk only" without the ZN loader and IPC, after a reboot |
 | Safe mode told apart from a failed injection (27.11-03.12) | crash guard and safe mode; the WebUI now also tells "another Zygisk is on" apart | K5: "injection did not complete" as its own state |
 | Kernel injection without ptrace | ptrace; KRILIKD's exec gate keeps init untraced | K6: after the exec gate is proven on the phone |
+
+### K1: inline hooks on BTI-guarded pages
+
+Reading the pinned Dobby (`c1da031`) shows two places where a hook breaks if the linker mapped
+`libc.so` with `PROT_BTI` on a CPU with FEAT_BTI:
+
+- **Entry.** Dobby writes its branch over the first instruction of the function. When that is the
+  landing pad (`bti c`, or `paciasp`, which also acts as one), every *indirect* call into the
+  hooked function - through the PLT (`br x17`) or a function pointer (`blr`) - lands on Dobby's
+  `adrp`/`b` instead of a landing pad and raises a Branch Target exception (SIGILL).
+- **Return.** The trampoline goes back into the middle of the function with
+  `ldr x17, =target+n; br x17`; the instruction there is not a landing pad either.
+
+The ZN stubs already start with `bti jc`, so a hook landing in a stub is fine; the two places
+above are inside Dobby. YukiZygisk keeps a landing pad at the entry (the original `bti`, or `bti
+jc` in place of `paciasp`, whose copy runs first in the trampoline), patches the second
+instruction with a direct `b`, and returns with a direct `b` from an island near the function:
+direct branches are not checked.
+
+Whether the OnePlus 15 maps libc that way is a fact of the phone, not of the code, so the plan
+is measure first: `tools/bti_probe` builds a one-time module (CI artifact `KriZygisk-bti-probe`,
+not part of the KriZygisk ZIP). Its Action prints the CPU's BTI/PAC bits, whether the libc text
+is BTI-guarded (`bt` in `VmFlags`), and per function (`strlen`, `strdup`, `fstat`, `atoi`,
+`fopen`, `setenv`, each in a forked child) the result of a stock Dobby hook and of the fix
+KriZygisk would ship: keep the landing pad, hook the next instruction, run a moved `paciasp` in a
+thunk, and return with `ret x17` (`RET` sets no branch type, so BTI does not check it; it would
+conflict only with a shadow stack, which the probe also reports). The verdict line says whether
+to port. Any fix costs code in `libzygisk.so`, so it lands only on a "stock hooks crash" verdict
+and with bytes saved elsewhere to keep the installed size.
 
 Another implementation next to KriZygisk is handled in three places, none of which disables,
 removes or edits another module:

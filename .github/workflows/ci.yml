@@ -85,6 +85,23 @@ jobs:
       - name: Installed size budget
         run: python3 module/test/size_budget/check.py module/build/outputs/release/KriZygisk-v*-release.zip
 
+      # K1: a separate one-time module for an arm64 phone (tools/bti_probe): does an inline hook
+      # survive on BTI-guarded libc pages, stock and with the fix this repository would ship.
+      # Built here so it keeps compiling; it is not part of the KriZygisk ZIP.
+      - name: BTI probe module
+        run: |
+          set -euo pipefail
+          CM=$(ls -d "$ANDROID_HOME"/cmake/*/bin 2>/dev/null | sort -V | tail -1)
+          [ -n "$CM" ] && export PATH="$CM:$PATH"
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" tools/bti_probe/build.sh "$RUNNER_TEMP/bti_probe"
+
+      - name: Upload BTI probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: KriZygisk-bti-probe
+          path: ${{ runner.temp }}/bti_probe/KriZygisk-bti-probe.zip
+          if-no-files-found: error
+
       - name: Prepare build artifacts
         if: success()
         id: prepare_artifacts
