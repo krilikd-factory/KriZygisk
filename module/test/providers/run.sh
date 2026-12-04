@@ -67,22 +67,19 @@ ok "Magisk's own Zygisk off passes" 'grep -q DONE <<<"$out"'
 fresh; mkdir -p "$T/adb/ksu/lib/yukizygisk"; printf 'xx yukizygisk xx' > "$T/adb/ksud"; inst
 ok "YukiSU built-in YukiZygisk warns" 'grep -q DONE <<<"$out" && grep -q "YukiSU: switch its built-in YukiZygisk off" <<<"$out" && ! grep -q "ksu/lib/yukizygisk" <<<"$out"'
 fresh; mkdir -p "$T/adb/ksu/lib/yukizygisk"; printf 'KernelSU Next' > "$T/adb/ksud"; inst
-ok "a YukiSU payload under another KernelSU is a leftover" 'grep -q DONE <<<"$out" && ! grep -q "YukiSU: switch" <<<"$out" && grep -qx "$T/adb/ksu/lib/yukizygisk" "$T/adb/krizygisk/leftovers"'
+ok "a YukiSU payload under another KernelSU is a leftover, moved aside" 'grep -q DONE <<<"$out" && ! grep -q "YukiSU: switch" <<<"$out" && [ ! -e "$T/adb/ksu/lib/yukizygisk" ] && grep -qx "$T/adb/ksu/lib/yukizygisk" "$T"/adb/krizygisk/leftovers.d/*/manifest'
 
 fresh; mkdir -p "$T/adb/rezygisk" "$T/adb/service.d" "$T/sde/NeoZygisk" "$T/adb/krizygisk"; : > "$T/adb/service.d/zygisk_fix.sh"
 mod lsposed zygisk_lsposed LSPosed zygisk/arm64-v8a.so; mkdir -p "$T/adb/zygisk_lsposed_cache"; inst
-ok "leftovers are listed and remembered, not touched" 'grep -q DONE <<<"$out" && grep -q "not used by any module" <<<"$out" && grep -qx "$T/adb/rezygisk" "$T/adb/krizygisk/leftovers" && grep -qx "$T/adb/service.d/zygisk_fix.sh" "$T/adb/krizygisk/leftovers" && grep -qx "$T/sde/NeoZygisk" "$T/adb/krizygisk/leftovers" && [ -d "$T/adb/rezygisk" ] && [ -f "$T/adb/service.d/zygisk_fix.sh" ]'
-ok "own and owned paths are not leftovers" '! grep -q "krizygisk$\|nyazygisk\|zygisk_lsposed\|/zygisksu$" "$T/adb/krizygisk/leftovers"'
-ok "no key: kept" 'grep -q "Kept as they are" <<<"$out"'
-# Vol+ moves them aside under their full path with a manifest; nothing is deleted.
-printf '#!/bin/sh\necho "/dev/input/event0: EV_KEY KEY_VOLUMEUP DOWN"\n' > "$T/bin/getevent"; chmod +x "$T/bin/getevent"
-inst; Q=$(ls -d "$T"/adb/krizygisk/leftovers.d/* 2>/dev/null | head -n 1)
-ok "Vol+ moves leftovers aside, reversibly" 'grep -q "moved: $T/adb/rezygisk" <<<"$out" && [ ! -e "$T/adb/rezygisk" ] && [ -d "$Q$T/adb/rezygisk" ] && [ -f "$Q$T/adb/service.d/zygisk_fix.sh" ] && grep -qx "$T/sde/NeoZygisk" "$Q/manifest" && [ ! -f "$T/adb/krizygisk/leftovers" ]'
-ok "moved items are not found again" 'inst; ! grep -q "Left by a removed" <<<"$out"'
-printf '#!/bin/sh\necho "/dev/input/event0: EV_KEY KEY_VOLUMEDOWN DOWN"\n' > "$T/bin/getevent"
-mkdir -p "$T/adb/rezygisk"; inst
-ok "Vol- keeps them" 'grep -q "Kept as they are" <<<"$out" && [ -d "$T/adb/rezygisk" ]'
-rm -f "$T/bin/getevent"; rm -rf "$T/adb/rezygisk"; inst
+# No question: they are moved aside under their full path with a manifest; nothing is deleted.
+Q=$(ls -d "$T"/adb/krizygisk/leftovers.d/* 2>/dev/null | head -n 1)
+ok "leftovers are moved aside without asking, reversibly" 'grep -q DONE <<<"$out" && grep -q "Moved aside" <<<"$out" && ! grep -q "Vol" <<<"$out" && [ ! -e "$T/adb/rezygisk" ] && [ -d "$Q$T/adb/rezygisk" ] && [ -f "$Q$T/adb/service.d/zygisk_fix.sh" ] && grep -qx "$T/sde/NeoZygisk" "$Q/manifest" && [ ! -f "$T/adb/krizygisk/leftovers" ]'
+ok "own and owned paths are not leftovers" '! grep -q "krizygisk$\|nyazygisk\|zygisk_lsposed\|/zygisksu$" "$Q/manifest" && [ -d "$T/adb/zygisk_lsposed_cache" ] && [ -d "$T/adb/modules/lsposed" ]'
+ok "moved items are not found again" 'inst; ! grep -q "Moved aside" <<<"$out" && [ ! -f "$T/adb/krizygisk/leftovers" ]'
+# An item that cannot be moved stays listed in leftovers for ASB and the diagnostics.
+mkdir -p "$T/adb/rezygisk"; printf '#!/bin/sh\ncase "$2" in *rezygisk) exit 1;; esac\nexec busybox mv "$@"\n' > "$T/bin/mv"; chmod +x "$T/bin/mv"; inst
+ok "an unmovable item is kept and listed" 'grep -q "kept: $T/adb/rezygisk" <<<"$out" && [ -d "$T/adb/rezygisk" ] && grep -qx "$T/adb/rezygisk" "$T/adb/krizygisk/leftovers"'
+rm -f "$T/bin/mv"; rm -rf "$T/adb/rezygisk"; inst
 ok "no leftovers: the list is removed" '[ ! -f "$T/adb/krizygisk/leftovers" ]'
 
 echo "providers: $pass passed, $fail failed"

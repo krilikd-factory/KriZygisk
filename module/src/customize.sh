@@ -136,10 +136,10 @@ fi
 # Files a removed implementation left behind: a name with "zygisk" that no installed module
 # (in any state, by directory or id) owns, in the places providers keep data and boot scripts.
 # A provider replaced in place by KriZygisk (same id) never ran its own uninstall.sh, so its
-# data stays; a boot script left in service.d still runs at every boot. They are listed and
-# kept unless the user presses Vol+ here: then they are moved, not deleted, into
-# /data/adb/krizygisk/leftovers.d/<time>/ under their full path, with a manifest, so moving
-# them back restores them exactly (KriZygisk's own uninstall removes that directory).
+# data stays; a boot script left in service.d still runs at every boot. They are moved, not
+# deleted, without asking (owner 04.12), into /data/adb/krizygisk/leftovers.d/<time>/ under
+# their full path, with a manifest, so moving them back restores them exactly (KriZygisk's own
+# uninstall removes that directory). Whatever cannot be moved stays listed in leftovers.
 krz_left=""
 for krz_dir in /data/adb /data/adb/post-fs-data.d /data/adb/service.d /data/adb/post-mount.d /data/adb/boot-completed.d /data/system_de; do
   [ -d "$krz_dir" ] || continue
@@ -157,30 +157,19 @@ done
 "
 done
 mkdir -p /data/adb/krizygisk && chmod 0700 /data/adb/krizygisk
-# Vol+ within 10 s; anything else, no key events or no getevent: no.
-krz_vol_up() {
-  command -v getevent >/dev/null 2>&1 || return 1
-  case "$(timeout 10 getevent -lq 2>/dev/null | grep -m 1 -E 'KEY_VOLUME(UP|DOWN) +DOWN')" in *KEY_VOLUMEUP*) return 0 ;; esac
-  return 1
-}
 if [ -n "$krz_left" ]; then
-  ui_print "- Left by a removed Zygisk implementation (not used by any module):"
-  printf '%s' "$krz_left" | while IFS= read -r krz_p; do ui_print "    $krz_p"; done
-  ui_print "  Vol+  move them aside (reversible, nothing is deleted)"
-  ui_print "  Vol-  or wait 10 s: keep them as they are"
-  if krz_vol_up; then
-    krz_q="/data/adb/krizygisk/leftovers.d/$(date +%Y%m%d-%H%M%S)"
-    mkdir -p "$krz_q"
-    printf '%s' "$krz_left" | while IFS= read -r krz_p; do
-      mkdir -p "$krz_q${krz_p%/*}" && mv "$krz_p" "$krz_q$krz_p" && echo "$krz_p" >> "$krz_q/manifest" \
-        && ui_print "    moved: $krz_p"
-    done
-    ui_print "  Kept in $krz_q (full paths, manifest); move back to restore."
-    rm -f /data/adb/krizygisk/leftovers
-  else
-    ui_print "  Kept as they are."
-    printf '%s' "$krz_left" > /data/adb/krizygisk/leftovers
-  fi
+  ui_print "- Moved aside, left by a removed Zygisk implementation:"
+  krz_q="/data/adb/krizygisk/leftovers.d/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$krz_q"
+  rm -f /data/adb/krizygisk/leftovers
+  printf '%s' "$krz_left" | while IFS= read -r krz_p; do
+    if mkdir -p "$krz_q${krz_p%/*}" && mv "$krz_p" "$krz_q$krz_p"; then
+      echo "$krz_p" >> "$krz_q/manifest"; ui_print "    $krz_p"
+    else
+      echo "$krz_p" >> /data/adb/krizygisk/leftovers; ui_print "    kept: $krz_p"
+    fi
+  done
+  ui_print "  Restore: move back from $krz_q (manifest)"
 else
   rm -f /data/adb/krizygisk/leftovers
 fi
