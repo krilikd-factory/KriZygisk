@@ -231,7 +231,9 @@ async function open(browser, opt) {
     });
     ok(r.theme === 'glass' && r.stored === 'glass' && r.checked === 'glass', 'glass selected and stored ' + JSON.stringify(r));
     ok(/blur/.test(r.cardBlur) && /blur/.test(r.heroBlur) && /blur/.test(r.tabBlur) && r.tileBlur === 'none', 'glass blurs large surfaces only ' + JSON.stringify(r));
-    ok(/rgba\(.*0\.[3-7]\d*\)$/.test(r.cardBg) && /radial-gradient/.test(r.body), 'glass surfaces translucent over a lit backdrop ' + JSON.stringify(r));
+    // Owner 04.12: ASB's Liquid Glass material on ASB's black canvas (rgba(12, 18, 15, 0.52)).
+    r.bodyBg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    ok(r.cardBg === 'rgba(12, 18, 15, 0.52)' && r.body === 'none' && r.bodyBg === 'rgb(0, 0, 0)', 'glass cards use ASB glass surfaces over a black canvas ' + JSON.stringify(r));
     await p.reload(); await p.waitForTimeout(300);
     ok(await p.evaluate(() => document.documentElement.dataset.theme === 'glass'), 'glass survives reload');
     await p.focus('#theme-toggle [data-theme-choice="glass"]');

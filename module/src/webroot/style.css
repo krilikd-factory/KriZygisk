@@ -1127,24 +1127,22 @@ html[data-theme="dark"] .theme-toggle {
  * backdrop is plain CSS gradients (no canvas, no images, no timers). Blur is limited to the
  * large surfaces (header controls, hero, cards, tab bar, toast); nested tiles and rows are
  * translucent only, which keeps the GPU cost to one blur layer per visible card. */
+/* Owner 04.12: the cards are as bright as ASB's Liquid Glass cards: ASB's material (surface,
+ * wash, rim, inner light, shadow, blur) on ASB's black canvas, the same numbers as its
+ * html:root[data-asb-glass="1"] tokens. The tab bar keeps ASB's quieter dock wash. */
 html[data-theme="glass"] {
-  --glass: rgba(3, 5, 4, 0.78);
-  --glass-strong: rgba(6, 10, 8, 0.86);
+  --glass: rgba(12, 18, 15, 0.52);
+  --glass-strong: rgba(6, 10, 8, 0.84);
   --glass-inner: rgba(255, 255, 255, 0.04);
-  --glass-edge: rgba(255, 255, 255, 0.14);
-  --glass-wash: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.01) 48%, rgba(62, 230, 176, 0.03));
-  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(255, 255, 255, 0.03);
-  --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
-  --glass-blur: blur(22px) saturate(1.35);
+  --glass-edge: rgba(255, 255, 255, 0.16);
+  --glass-wash: linear-gradient(135deg, rgba(255, 255, 255, 0.115), rgba(255, 255, 255, 0.024) 46%, rgba(196, 214, 255, 0.05));
+  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.055);
+  --glass-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+  --glass-blur: blur(22px) saturate(1.28);
 }
 html[data-theme="glass"],
 html[data-theme="glass"] body {
-  background:
-    radial-gradient(120% 60% at 0% -8%, rgba(62, 230, 176, 0.24), transparent 58%),
-    radial-gradient(90% 55% at 100% 18%, rgba(70, 110, 255, 0.18), transparent 62%),
-    radial-gradient(110% 60% at 30% 108%, rgba(0, 170, 130, 0.20), transparent 62%),
-    #000000;
-  background-attachment: fixed;
+  background: #000;
 }
 html[data-theme="glass"] .card,
 html[data-theme="glass"] .hero,
@@ -1178,7 +1176,7 @@ html[data-theme="glass"] .segmented button[aria-checked="true"] {
   background: rgba(255, 255, 255, 0.12);
 }
 html[data-theme="glass"] .tabbar {
-  background: var(--glass-wash), var(--glass-strong);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.008) 48%, rgba(255, 255, 255, 0.018)), var(--glass-strong);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shine), var(--glass-shadow);
   -webkit-backdrop-filter: var(--glass-blur);
