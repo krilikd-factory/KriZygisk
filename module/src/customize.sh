@@ -8,65 +8,70 @@ MIN_KSUD_VERSION=@MIN_KSUD_VERSION@
 MAX_KSU_VERSION=@MAX_KSU_VERSION@
 MIN_MAGISK_VERSION=@MIN_MAGISK_VERSION@
 
+# Installer output in the style of the ASB installer: one frame, sections with an icon, rows
+# marked ✓ (done), • (note) and ! (needs attention); a stop is framed with what to do. Russian
+# when the system language is Russian, English otherwise.
+KRZ_SEP="────────────────────────────────────────────"
+krz_loc=$(getprop persist.sys.locale 2>/dev/null); [ -n "$krz_loc" ] || krz_loc=$(getprop ro.product.locale 2>/dev/null)
+case "$krz_loc" in ru*) KRZ_RU=1 ;; *) KRZ_RU=0 ;; esac
+krz_t() { if [ "$KRZ_RU" = 1 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+krz_sec() { ui_print " "; ui_print "  $1  $(krz_t "$2" "$3")"; }
+krz_ok() { ui_print "      ✓  $(krz_t "$1" "$2")"; }
+krz_note() { ui_print "      •  $(krz_t "$1" "$2")"; }
+krz_warn() { ui_print "      !  $(krz_t "$1" "$2")"; }
+krz_more() { ui_print "         $(krz_t "$1" "$2")"; }
+krz_stop() {
+  ui_print " "; ui_print "$KRZ_SEP"; ui_print "  ⛔  $(krz_t "$1" "$2")"; shift 2
+  while [ $# -ge 2 ]; do ui_print "      $(krz_t "$1" "$2")"; shift 2; done
+  abort "$KRZ_SEP"
+}
+# End of the installer output helpers.
+
+VERSION=$(grep_prop version "${TMPDIR}/module.prop")
+ui_print " "
+ui_print "$KRZ_SEP"
+ui_print "  🌙  KriZygisk $VERSION"
+ui_print "      $(krz_t 'Zygisk for KernelSU, APatch and Magisk' 'Zygisk для KernelSU, APatch и Magisk')"
+ui_print "      $(krz_t 'independent fork of NyaZygisk/NeoZygisk · GPL-3.0' 'независимый форк NyaZygisk/NeoZygisk · GPL-3.0')"
+ui_print "$KRZ_SEP"
+krz_sec "🔑" "Root" "Root"
+krz_two_roots() {
+  krz_stop "Two root implementations at once are not supported" "Два root одновременно не поддерживаются" \
+    "Uninstall Magisk, then install KriZygisk again." "Удали Magisk и установи KriZygisk снова."
+}
+
 if [ "$BOOTMODE" ] && [ "$APATCH" ]; then
-  ui_print "- Installing from APatch or an APatch fork (FolkPatch, ...)"
   if ! [ "$APATCH_VER_CODE" ] || [ "$APATCH_VER_CODE" -lt "$MIN_APATCH_VERSION" ]; then
-    ui_print "*********************************************************"
-    ui_print "! APatch version is too old!"
-    ui_print "! Please update APatch to latest version"
-    abort    "*********************************************************"
+    krz_stop "APatch is too old" "APatch слишком старый" "Update APatch to the latest version." "Обнови APatch до последней версии."
   fi
-  if [ "$(which magisk)" ]; then
-    ui_print "*********************************************************"
-    ui_print "! Multiple root implementation is NOT supported!"
-    ui_print "! Please uninstall Magisk before installing KriZygisk"
-    abort    "*********************************************************"
-  fi
+  [ "$(which magisk)" ] && krz_two_roots
+  krz_ok "APatch $APATCH_VER_CODE" "APatch $APATCH_VER_CODE"
 elif [ "$BOOTMODE" ] && [ "$KSU" ]; then
   # KernelSU and every fork of it (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU,
   # RKSU, ...) install through ksud with the same variables, paths and module format.
-  ui_print "- Installing from KernelSU or a KernelSU fork (Next, SukiSU, ReSukiSU, YukiSU, ...)"
-  ui_print "- KernelSU version: $KSU_KERNEL_VER_CODE (kernel) + $KSU_VER_CODE (ksud)"
   if ! [ "$KSU_KERNEL_VER_CODE" ] || [ "$KSU_KERNEL_VER_CODE" -lt "$MIN_KSU_VERSION" ]; then
-    ui_print "*********************************************************"
-    ui_print "! KernelSU version is too old!"
-    ui_print "! Please update KernelSU to latest version"
-    abort    "*********************************************************"
-  elif [ "$KSU_KERNEL_VER_CODE" -ge "$MAX_KSU_VERSION" ]; then
-    # Forks number their versions on their own scale; above the stock range is a fork, not a
-    # problem: the interface KriZygisk uses is the same.
-    ui_print "- KernelSU fork with its own version scale: supported"
+    krz_stop "KernelSU is too old ($KSU_KERNEL_VER_CODE)" "KernelSU слишком старый ($KSU_KERNEL_VER_CODE)" \
+      "Update KernelSU to the latest version." "Обнови KernelSU до последней версии."
   fi
   if ! [ "$KSU_VER_CODE" ] || [ "$KSU_VER_CODE" -lt "$MIN_KSUD_VERSION" ]; then
-    ui_print "*********************************************************"
-    ui_print "! ksud version is too old!"
-    ui_print "! Please update KernelSU Manager to latest version"
-    abort    "*********************************************************"
+    krz_stop "ksud is too old ($KSU_VER_CODE)" "ksud слишком старый ($KSU_VER_CODE)" \
+      "Update the KernelSU manager to the latest version." "Обнови приложение KernelSU до последней версии."
   fi
-  if [ "$(which magisk)" ]; then
-    ui_print "*********************************************************"
-    ui_print "! Multiple root implementation is NOT supported!"
-    ui_print "! Please uninstall Magisk before installing KriZygisk"
-    abort    "*********************************************************"
-  fi
+  [ "$(which magisk)" ] && krz_two_roots
+  krz_ok "KernelSU · kernel $KSU_KERNEL_VER_CODE · ksud $KSU_VER_CODE" "KernelSU · ядро $KSU_KERNEL_VER_CODE · ksud $KSU_VER_CODE"
+  # Forks number their versions on their own scale; above the stock range is a fork, not a
+  # problem: the interface KriZygisk uses is the same.
+  [ "$KSU_KERNEL_VER_CODE" -ge "$MAX_KSU_VERSION" ] && krz_note "a fork with its own version scale: supported" "форк со своей нумерацией версий: поддерживается"
 elif [ "$BOOTMODE" ] && [ "$MAGISK_VER_CODE" ]; then
-  ui_print "- Installing from Magisk or a Magisk fork (Kitsune Mask, Magisk Alpha, ...)"
   if [ "$MAGISK_VER_CODE" -lt "$MIN_MAGISK_VERSION" ]; then
-    ui_print "*********************************************************"
-    ui_print "! Magisk version is too old!"
-    ui_print "! Please update Magisk to latest version"
-    abort    "*********************************************************"
+    krz_stop "Magisk is too old" "Magisk слишком старый" "Update Magisk to the latest version." "Обнови Magisk до последней версии."
   fi
+  krz_ok "Magisk $MAGISK_VER_CODE" "Magisk $MAGISK_VER_CODE"
 else
-  ui_print "*********************************************************"
-  ui_print "! Install from recovery is not supported"
-  ui_print "! Install it from your root manager app (KernelSU and forks, APatch, Magisk)"
-  abort    "*********************************************************"
+  krz_stop "Install from recovery is not supported" "Установка из recovery не поддерживается" \
+    "Install it from your root manager app (KernelSU and forks, APatch, Magisk)." \
+    "Устанавливай из приложения root-менеджера (KernelSU и форки, APatch, Magisk)."
 fi
-
-VERSION=$(grep_prop version "${TMPDIR}/module.prop")
-ui_print "- Installing KriZygisk $VERSION"
-ui_print "- KriZygisk: an independent fork of NyaZygisk/NeoZygisk (GPL-3.0)"
 
 # Exactly one Zygisk implementation may run. KriZygisk shares the family id (zygisksu), so it
 # replaces an installed Zygisk Next/NeoZygisk/NyaZygisk in place. Anything else that injects
@@ -88,6 +93,8 @@ krz_provider() {  # module dir -> prints a short label when it is a provider
   krz_n=$(sed -n 's/^name=//p' "$1/module.prop" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9 ._()-' | cut -c1-32)
   echo "${krz_n:-${1##*/}} (${1##*/})"
 }
+krz_sec "🧭" "Zygisk providers" "Zygisk-провайдеры"
+krz_said=0
 krz_conflicts=""; krz_off=""; krz_ids=" "
 for krz_d in /data/adb/modules/* /data/adb/modules_update/*; do
   [ -d "$krz_d" ] || continue
@@ -100,41 +107,41 @@ for krz_d in /data/adb/modules/* /data/adb/modules_update/*; do
   krz_l=$(krz_provider "$krz_d") || continue
   krz_m="/data/adb/modules/$krz_b"
   if [ -e "$krz_m/remove" ]; then
-    ui_print "- $krz_l: removal pending, gone after the reboot"
+    krz_note "$krz_l: removal pending, gone after the reboot" "$krz_l: ждёт удаления, исчезнет после перезагрузки"; krz_said=1
   elif [ -e "$krz_m/disable" ]; then
     case "$krz_off" in *"$krz_l"*) ;; *) krz_off="$krz_off
-!   $krz_l" ;; esac
+         $krz_l" ;; esac
   else
-    case "$krz_d" in /data/adb/modules_update/*) krz_l="$krz_l, installed, waits for a reboot" ;; esac
+    case "$krz_d" in /data/adb/modules_update/*) krz_l="$krz_l, $(krz_t "installed, waits for a reboot" "установлен, ждёт перезагрузки")" ;; esac
     case "$krz_conflicts" in *"(${krz_b})"*) ;; *) krz_conflicts="$krz_conflicts
-!   $krz_l" ;; esac
+         $krz_l" ;; esac
   fi
 done
 # Magisk's own Zygisk injects Zygote by itself; its saved setting is what the next boot uses.
 if [ "$MAGISK_VER_CODE" ] && magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null | grep -q 'value=1'; then
   krz_conflicts="$krz_conflicts
-!   Magisk's built-in Zygisk (Magisk app > Settings > Zygisk)"
+         $(krz_t "Magisk's built-in Zygisk (Magisk app > Settings > Zygisk)" "встроенный Zygisk Magisk (Magisk > Настройки > Zygisk)")"
 fi
 if [ -n "$krz_conflicts" ]; then
-  ui_print "*********************************************************"
-  ui_print "! Another Zygisk implementation would run next to KriZygisk:$krz_conflicts"
-  ui_print "! Two Zygisk implementations must not run at the same time."
-  ui_print "! Remove it in your root manager (or turn Magisk's Zygisk"
-  ui_print "! off), then install KriZygisk again. Nothing was changed."
-  abort    "*********************************************************"
+  krz_stop "Another Zygisk would run next to KriZygisk:$krz_conflicts" "Рядом с KriZygisk запустился бы другой Zygisk:$krz_conflicts" \
+    "Two Zygisk implementations must not run at the same time." "Два Zygisk не должны работать одновременно." \
+    "Remove it in your root manager (or turn Magisk's Zygisk off)," "Удали его в root-менеджере (или выключи Zygisk в Magisk)" \
+    "then install KriZygisk again. Nothing was changed." "и установи KriZygisk снова. Ничего не изменено."
 fi
 if [ -n "$krz_off" ]; then
-  ui_print "! Installed but disabled Zygisk implementation:$krz_off"
-  ui_print "!   Left as it is. Remove it in your root manager: if it is"
-  ui_print "!   enabled again, KriZygisk does not start next to it."
+  krz_warn "Installed but disabled Zygisk implementation:$krz_off" "Установлен, но выключен другой Zygisk:$krz_off"
+  krz_more "Left as it is. Remove it in your root manager: if it is" "Оставлен как есть. Удали его в root-менеджере: если его"
+  krz_more "enabled again, KriZygisk does not start next to it." "снова включить, KriZygisk рядом с ним не запустится."
+  krz_said=1
 fi
 # YukiSU stages its built-in YukiZygisk in its own directory, and with it switched on its ksud
 # disables other Zygisk modules, this one included. Its on/off state is not readable here.
 krz_ksud=""; for krz_k in /data/adb/ksud /data/adb/ksu/bin/ksud; do [ -f "$krz_k" ] && { krz_ksud="$krz_k"; break; }; done
 krz_yuki=0; [ -n "$krz_ksud" ] && grep -qa -m 1 'yukizygisk' "$krz_ksud" 2>/dev/null && krz_yuki=1
 if [ "$krz_yuki" = 1 ] && { [ -d /data/adb/ksu/lib/yukizygisk ] || [ -d /data/adb/ksu/yukizygisk ]; }; then
-  ui_print "! YukiSU: switch its built-in YukiZygisk off in the YukiSU"
-  ui_print "!   app, or YukiSU disables KriZygisk at the next boot."
+  krz_warn "YukiSU: switch its built-in YukiZygisk off in the YukiSU" "YukiSU: выключи встроенный YukiZygisk в приложении YukiSU,"
+  krz_more "app, or YukiSU disables KriZygisk at the next boot." "иначе YukiSU отключит KriZygisk при следующей загрузке."
+  krz_said=1
 fi
 # Files a removed implementation left behind: a name with "zygisk" that no installed module
 # (in any state, by directory or id) owns, in the places providers keep data and boot scripts.
@@ -163,13 +170,13 @@ mkdir -p /data/adb/krizygisk && chmod 0700 /data/adb/krizygisk
 rm -f /data/adb/krizygisk/leftovers
 [ -d /data/adb/krizygisk/leftovers.d ] && rm -rf /data/adb/krizygisk/leftovers.d
 if [ -n "$krz_left" ]; then
-  ui_print "- Removed, left by a removed Zygisk implementation:"
+  ui_print "      🧹  $(krz_t "Removed, left by a removed Zygisk implementation:" "Удалены хвосты от удалённого Zygisk:")"; krz_said=1
   printf '%s' "$krz_left" | while IFS= read -r krz_p; do
     case "$krz_p" in /data/adb/?*|/data/system_de/?*) ;; *) continue ;; esac
     if rm -rf "$krz_p" 2>/dev/null && [ ! -e "$krz_p" ]; then
-      ui_print "    $krz_p"
+      ui_print "         $krz_p"
     else
-      echo "$krz_p" >> /data/adb/krizygisk/leftovers; ui_print "    kept: $krz_p"
+      echo "$krz_p" >> /data/adb/krizygisk/leftovers; ui_print "         $(krz_t kept: оставлено:) $krz_p"
     fi
   done
 fi
@@ -177,32 +184,26 @@ if [ -f "/data/adb/modules/$MODID/module.prop" ]; then
   krz_prev=$(sed -n 's/^name=//p' "/data/adb/modules/$MODID/module.prop" | head -n 1 | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)
   case "$krz_prev" in
     KriZygisk*) ;;
-    *) ui_print "- Replaces the installed ${krz_prev:-Zygisk module} ($MODID) after the reboot" ;;
+    *) krz_note "replaces the installed ${krz_prev:-Zygisk module} ($MODID) after the reboot" \
+         "заменит установленный ${krz_prev:-Zygisk-модуль} ($MODID) после перезагрузки"; krz_said=1 ;;
   esac
 fi
+[ "$krz_said" = 1 ] || krz_ok "no other Zygisk implementation" "других Zygisk нет"
 
-# check android
+# check android and architecture
 if [ "$API" -lt 25 ]; then
-  ui_print "! Unsupported sdk: $API"
-  abort "! Minimal supported sdk is 25 (Android 7.1)"
-else
-  ui_print "- Device sdk: $API"
+  krz_stop "Unsupported Android: SDK $API" "Android не поддерживается: SDK $API" "The minimum is SDK 25 (Android 7.1)." "Минимум: SDK 25 (Android 7.1)."
 fi
-
-# check architecture
 if [ "$ARCH" != "arm" ] && [ "$ARCH" != "arm64" ] && [ "$ARCH" != "x64" ] && [ "$ARCH" != "riscv64" ]; then
-  abort "! Unsupported platform: $ARCH"
-else
-  ui_print "- Device platform: $ARCH"
+  krz_stop "Unsupported platform: $ARCH" "Платформа не поддерживается: $ARCH"
 fi
+krz_sec "📱" "Device" "Устройство"
+krz_ok "Android SDK $API · $ARCH" "Android SDK $API · $ARCH"
 
-ui_print "- Extracting verify.sh"
+krz_sec "📦" "Install" "Установка"
 unzip -o "$ZIPFILE" 'verify.sh' -d "$TMPDIR" >&2
 if [ ! -f "$TMPDIR/verify.sh" ]; then
-  ui_print "*********************************************************"
-  ui_print "! Unable to extract verify.sh!"
-  ui_print "! This zip may be corrupted, please try downloading again"
-  abort    "*********************************************************"
+  krz_stop "Unable to extract verify.sh" "Не удалось распаковать verify.sh" "The ZIP may be corrupted: download it again." "ZIP может быть повреждён: скачай его заново."
 fi
 . "$TMPDIR/verify.sh"
 extract "$ZIPFILE" 'customize.sh'  "$TMPDIR/.vunzip"
@@ -210,16 +211,13 @@ extract "$ZIPFILE" 'verify.sh'     "$TMPDIR/.vunzip"
 extract "$ZIPFILE" 'sepolicy.rule' "$TMPDIR"
 
 if [ "$KSU" ]; then
-  ui_print "- Checking SELinux patches"
   if ! check_sepolicy "$TMPDIR/sepolicy.rule"; then
-    ui_print "*********************************************************"
-    ui_print "! ksud rejected our SELinux rules!"
-    ui_print "! Please report this along with your ksud version"
-    abort    "*********************************************************"
+    krz_stop "ksud rejected KriZygisk's SELinux rules" "ksud отклонил правила SELinux KriZygisk" \
+      "Please report this with your ksud version." "Сообщи об этом, указав версию ksud."
   fi
+  krz_ok "SELinux rules accepted by ksud" "правила SELinux приняты ksud"
 fi
 
-ui_print "- Extracting module files"
 extract "$ZIPFILE" 'module.prop'               "$MODPATH"
 extract "$ZIPFILE" 'safe-resetprop.sh'         "$MODPATH"
 extract "$ZIPFILE" 'post-fs-data.sh'           "$MODPATH"
@@ -232,9 +230,9 @@ extract "$ZIPFILE" 'emulated-soft-reboot.sh'   "$MODPATH"
 extract "$ZIPFILE" 'diagnostics.sh'            "$MODPATH"
 extract "$ZIPFILE" 'boot-completed.sh'         "$MODPATH"
 extract "$ZIPFILE" 'action.sh'                 "$MODPATH"
-ui_print "- Extracting WebUI files"
 unzip -o "$ZIPFILE" "webroot/*" -x "*.sha256" -d "$MODPATH" >&2
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
+krz_ok "module scripts and WebUI" "скрипты модуля и WebUI"
 
 WORK_DIR="@WORK_DIRECTORY@"
 
@@ -247,7 +245,7 @@ chown system:system "$WORK_DIR"
 # the custom linker and init release after boot on; crash protection is on by default anyway.
 # An update or a reinstall over saved settings keeps the user's config.prop untouched.
 if [ ! -f "$WORK_DIR/config.prop" ] && [ ! -f "/data/adb/modules/$MODID/module.prop" ]; then
-  ui_print "- First install: default settings"
+  krz_note "first install: default settings" "первая установка: настройки по умолчанию"
   printf 'anonymous_memory=1\ncustom_linker=1\ndetach_init_after_boot=1\n' > "$WORK_DIR/config.prop"
 fi
 
@@ -261,7 +259,7 @@ fi
 # NyaZygisk install is kept (it is the user's file) but no longer read; the only property
 # writer is the opt-in safe profile (safe-resetprop.sh, OFF by default).
 if [ -f "$WORK_DIR/spoof.prop" ]; then
-  ui_print "- Found an earlier spoof.prop: kept, but KriZygisk does not apply it"
+  krz_note "an earlier spoof.prop is kept, but KriZygisk does not apply it" "старый spoof.prop оставлен, но KriZygisk его не применяет"
   chmod 0600 "$WORK_DIR/spoof.prop"
   chcon u:object_r:system_file:s0 "$WORK_DIR/spoof.prop"
   chown root:root "$WORK_DIR/spoof.prop"
@@ -273,28 +271,24 @@ mkdir "$MODPATH/bin"
 if [ "$ARCH" = "arm" ]; then mkdir "$MODPATH/lib"; else mkdir "$MODPATH/lib64"; fi
 
 if [ "$ARCH" = "x64" ]; then
-  ui_print "- Extracting x64 libraries"
   extract "$ZIPFILE" 'bin/x86_64/zygiskd' "$MODPATH/bin" true
   mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
   extract "$ZIPFILE" 'lib/x86_64/libzygisk.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/x86_64/libzygisk_ptrace.so' "$MODPATH/bin" true
   mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
 elif [ "$ARCH" = "arm" ]; then
-  ui_print "- Extracting arm libraries"
   extract "$ZIPFILE" 'bin/armeabi-v7a/zygiskd' "$MODPATH/bin" true
   mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd32"
   extract "$ZIPFILE" 'lib/armeabi-v7a/libzygisk.so' "$MODPATH/lib" true
   extract "$ZIPFILE" 'lib/armeabi-v7a/libzygisk_ptrace.so' "$MODPATH/bin" true
   mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace32"
 elif [ "$ARCH" = "arm64" ]; then
-  ui_print "- Extracting arm64 libraries"
   extract "$ZIPFILE" 'bin/arm64-v8a/zygiskd' "$MODPATH/bin" true
   mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
   extract "$ZIPFILE" 'lib/arm64-v8a/libzygisk.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/arm64-v8a/libzygisk_ptrace.so' "$MODPATH/bin" true
   mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
 elif [ "$ARCH" = "riscv64" ]; then
-  ui_print "- Extracting riscv64 libraries"
   extract "$ZIPFILE" 'bin/riscv64/zygiskd' "$MODPATH/bin" true
   mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
   extract "$ZIPFILE" 'lib/riscv64/libzygisk.so' "$MODPATH/lib64" true
@@ -302,36 +296,39 @@ elif [ "$ARCH" = "riscv64" ]; then
   mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
 fi
 
+krz_ok "$ARCH binaries: zygiskd, libzygisk.so, ptrace injector" "бинарники $ARCH: zygiskd, libzygisk.so, ptrace-инжектор"
+
 # A new install is a new attempt: leave the boot guard's safe mode and forget earlier failed
 # boots (the evidence of them stays in /data/adb/krizygisk/diag/prev_boot).
 if [ -f /data/adb/krizygisk/safe_mode ]; then
   rm -f /data/adb/krizygisk/safe_mode
-  ui_print "- Safe mode from earlier failed boots cleared; KriZygisk starts after the reboot"
+  krz_note "safe mode after earlier failed boots cleared" "безопасный режим после неудачных загрузок сброшен"
 fi
 if [ -f /data/adb/krizygisk/diag/boot.state ]; then
   sed -i 's/^failed=.*/failed=0/' /data/adb/krizygisk/diag/boot.state 2>/dev/null
 fi
 
-ui_print "- Setting permissions"
 set_perm_recursive "$MODPATH/bin" 0 0 0755 0755
 [ -d "$MODPATH/lib" ] && set_perm_recursive "$MODPATH/lib" 0 0 0755 0644 u:object_r:system_lib_file:s0
 [ -d "$MODPATH/lib64" ] && set_perm_recursive "$MODPATH/lib64" 0 0 0755 0644 u:object_r:system_lib_file:s0
 set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
 set_perm "$MODPATH/late-load.sh" 0 0 0755
+krz_ok "permissions and SELinux contexts" "права и контексты SELinux"
 
 # If Huawei's Maple is enabled, system_server is created with a special way which is out of Zygisk's control
 HUAWEI_MAPLE_ENABLED=$(grep_prop ro.maple.enable)
 if [ "$HUAWEI_MAPLE_ENABLED" = "1" ]; then
-  ui_print "- Add ro.maple.enable=0"
+  krz_note "Huawei Maple: ro.maple.enable=0 added" "Huawei Maple: добавлено ro.maple.enable=0"
   echo "ro.maple.enable=0" >>"$MODPATH/system.prop"
 fi
 
+krz_done=""
 # Only hot-install on a temp-root (KSU_LATE_LOAD=1) fresh install where no previous
 # KriZygisk/NyaZygisk session is running and no system.prop needs a boot stage. Any in-place
 # upgrade or persistent-root install requires a reboot so a fresh zygote maps the new
 # libzygisk.so cleanly alongside the new monitor and daemon.
 if [ "$KSU" ] && [ "$KSU_LATE_LOAD" = "1" ] && [ ! -d "/data/adb/modules/$MODID" ] && [ ! -f "$MODPATH/system.prop" ]; then
-  ui_print "- Temp-root fresh install: applying without a reboot"
+  krz_done="⚡  $(krz_t "Temp root: applied now, no reboot needed" "Временный root: применено сразу, без перезагрузки")"
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
 elif [ "$KSU" ] && [ -d "/data/adb/modules/$MODID" ]; then
@@ -340,8 +337,15 @@ elif [ "$KSU" ] && [ -d "/data/adb/modules/$MODID" ]; then
   # mixes versions. A userspace restart ("soft reboot", ~20 s, no kernel reboot) then starts
   # the new ones: KriZygisk's WebUI offers it, or enable "Soft reboot after module flash" in
   # KernelSU Next's developer settings. A manager without hot install installs as before.
-  ui_print "- Update: applies with a quick userspace restart (no full reboot needed)"
+  krz_done="🔄  $(krz_t "Update: a quick userspace restart applies it (no full reboot)" "Обновление: включится быстрым перезапуском системы (без полной перезагрузки)")"
   touch "$MODPATH/.hot_upgrade"
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
 fi
+
+ui_print " "
+ui_print "$KRZ_SEP"
+ui_print "  ✅  $(krz_t "KriZygisk $VERSION installed" "KriZygisk $VERSION установлен")"
+ui_print "  ${krz_done:-🔄  $(krz_t "Reboot to activate" "Перезагрузи телефон, чтобы включить")}"
+ui_print "  🌐  $(krz_t "Settings: the KriZygisk WebUI in your root manager" "Настройки: WebUI KriZygisk в root-менеджере")"
+ui_print "$KRZ_SEP"

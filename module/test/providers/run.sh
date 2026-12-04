@@ -13,7 +13,8 @@ pass=0; fail=0
 ok() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/    /'; fi; }
 
 # The block under test, with /data pointed at the fake tree.
-awk '/^# Exactly one Zygisk implementation may run\./{p=1} /^if \[ -f "\/data\/adb\/modules\/\$MODID\/module.prop" \]; then$/{p=0} p' "$SRC" \
+{ awk '/^# Installer output in the style of the ASB installer/{p=1} p; /^# End of the installer output helpers\./{p=0}' "$SRC"
+  awk '/^# Exactly one Zygisk implementation may run\./{p=1} /^if \[ -f "\/data\/adb\/modules\/\$MODID\/module.prop" \]; then$/{p=0} p' "$SRC"; } \
   | sed -e "s#/data/adb#\$KZ_ADB#g" -e "s#/data/system_de#\$KZ_SDE#g" -e 's#@WORK_DIRECTORY@#$KZ_SDE/nyazygisk#g' > "$T/block.sh"
 grep -q 'krz_provider' "$T/block.sh" || { echo "FAIL: block not found in customize.sh"; exit 1; }
 mkdir -p "$T/bin"
