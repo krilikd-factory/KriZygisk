@@ -15,7 +15,7 @@ const ok = (c, m) => { if (c) { pass++; } else { fail++; console.log('FAIL ' + m
 
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 const PROP = 'version=v2.7\nmonitor_status=running\nzygote_64_status=injected\ndaemon_64_status=running\nroot_implementation=KernelSU\ndevice_kernel=6.6.66-android15-8-gabcdef\ndevice_sdk=36\ndevice_abi=arm64-v8a\nmodules_list=[{"name":"lsposed","type":"zygisk","companion":true},{"name":"znmod","type":"next","target":"surfaceflinger"}]\n';
-const MODULES = '@@NZMOD@@ lsposed\nname=LSPosed\nversion=v1.10\nauthor=LSPosed Developers\ndescription=A Riru/Zygisk module\n@@NZMOD@@ znmod\nname=ZN Module\nversion=1\nauthor=someone\n';
+const MODULES = '@@NZMOD@@ lsposed\nname=LSPosed\nversion=v1.10\nauthor=LSPosed Developers\ndescription=A Riru/Zygisk module\n\nkzabi=arm64-v8a.so armeabi-v7a.so README.md\n@@NZMOD@@ znmod\nname=ZN Module\nversion=1\nauthor=someone\n';
 const WATCH_OK = 'schema=1\nwatcher_mode=inotify\nwatcher_watch_state=active\nreload_total=3\nreload_success=2\nreload_unchanged=1\nreload_error=0\ncoalesced_events_total=7\noverflow_total=0\nrewatch_total=0\nlast_result=applied\nlast_error=none\nlast_reload_monotonic_ms=123456\ngeneration=2\n';
 const MEM = 'zygisk-ptrace64 1180\nzygiskd64 1720\nzygiskd64-lsposed 650\nnot-ours 99999\nzygiskd64 x\n';
 const APPS = 'package:com.example.app\npackage:org.very.long.package.name.that.keeps.going.and.going.forever.app\npackage:com.shared.one\n---UIDS---\ncom.example.app 10123\norg.very.long.package.name.that.keeps.going.and.going.forever.app 10124\ncom.shared.one 10200\ncom.shared.two 10200\nandroid 1000\n';
@@ -462,6 +462,11 @@ async function open(browser, opt) {
       heroes: [...document.querySelectorAll('.page-hero .hero-title')].map((e) => e.id).join(), brand: getComputedStyle(document.querySelector('.brand')).overflow }));
     ok(r.ov === 'hero,h-modules' && r.st === 'settings:h-settings,device:v-rom,device:null' && r.heroes === 'h-settings,v-rom' && r.brand === 'visible' && r.tabs === 'overview,settings,device,apps' && !r.folds && r.mods && r.n === '2' && r.names === 'LSPosed,ZN Module',
       'overview shows status and modules; settings and device open with a hero above their controls; the logo glow is not clipped: ' + JSON.stringify(r));
+    // Owner 03.12: each module has a second line: the ABIs of its zygisk/*.so files (other files
+    // ignored) and its module.prop description; a module with neither has no second line.
+    r = await p.evaluate(() => ({ d: [...document.querySelectorAll('#module-list .module')].map((m) => (m.querySelector('.module-desc') || {}).textContent || '-'),
+      abi: (document.querySelector('#module-list .module-desc span') || {}).textContent, cmd: window.__cmds.some((c) => c.includes('echo kzabi=$(ls "$d/zygisk" 2>/dev/null)')) }));
+    ok(r.d.join('|') === 'arm64 · arm32 A Riru/Zygisk module|-' && r.abi === 'arm64 · arm32' && r.cmd, 'module rows show ABIs and description: ' + JSON.stringify(r));
     await p.click('.tabbar button[data-tab="device"]');
     r = await p.evaluate(() => ({ dev: !document.getElementById('view-device').hidden, st: document.getElementById('view-settings').hidden, cur: document.querySelector('.tabbar [aria-current="page"]').dataset.tab,
       dmesg: document.getElementById('dmesg-log').closest('label').getBoundingClientRect().height > 0, kernel: document.getElementById('v-kernel').getBoundingClientRect().height > 0,
@@ -530,7 +535,7 @@ async function open(browser, opt) {
   // status bar). Overview, Settings, Device and Apps show everything without a scroll, and the
   // module card shows all four modules whole.
   {
-    const mods = [1, 2, 3, 4].map((i) => `@@NZMOD@@ m${i}\nname=Module number ${i} with a long name\nversion=v${i}.0 (3119-9d1b1ceb-some-long-build-tag)\nauthor=Author ${i} & co @ forum-developers\ndescription=A long description that would wrap to two or three lines on a phone screen, ${i}\n`).join('');
+    const mods = [1, 2, 3, 4].map((i) => `@@NZMOD@@ m${i}\nname=Module number ${i} with a long name\nversion=v${i}.0 (3119-9d1b1ceb-some-long-build-tag)\nauthor=Author ${i} & co @ forum-developers\ndescription=A long description that would wrap to two or three lines on a phone screen, ${i}\n\nkzabi=arm64-v8a.so armeabi-v7a.so x86_64.so x86.so\n`).join('');
     const status = { prop: PROP.replace(/modules_list=.*\n/, 'modules_list=[' + [1, 2, 3, 4].map((i) => `{"name":"m${i}","type":"zygisk"}`).join() + ']\n'), modules: mods,
       asb: 'installed=1\nversion=V66-test39\nzygisk=present\n', root: 'root=KernelSU\nversion_text=ksud 3.4.2-402-g4db69eac (uapi: 6)\n', kh: 'schema=1\nsusfs=present\nsusfs_version=v2.4.0\nunmount_owner=kernel\n' };
     for (const [w, h] of [[412, 830], [393, 850]]) for (const lang of ['ru', 'en']) {

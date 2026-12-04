@@ -95,7 +95,6 @@ const I18N = {
     theme_light: "Светлая",
     theme_glass: "Liquid Glass",
     modules_none: "Нет активных модулей Zygisk",
-    target: "Цель",
     reloaded: "Обновлено",
     safe_title: "Безопасный режим",
     safe_hint: "Zygisk выключен: {n} загрузки подряд не завершились. Отчёт сохранит их следы.",
@@ -239,7 +238,6 @@ const I18N = {
     theme_light: "Light",
     theme_glass: "Liquid Glass",
     modules_none: "No active Zygisk modules",
-    target: "Target",
     reloaded: "Reloaded",
     safe_title: "Safe mode",
     safe_hint: "Zygisk is off: {n} boots in a row did not complete. A report keeps their evidence.",
@@ -338,6 +336,8 @@ let initialExcluded = null;
 let configWrite = Promise.resolve();
 
 const $ = (id) => document.getElementById(id);
+// Every match of a selector, iterated with forEach.
+const $$ = (sel) => document.querySelectorAll(sel);
 // The small line under the Root and Kernel tiles, made on first use: keeps index.html in its 4 KiB block.
 const tileSub = (id) => $(id + "-sub") || $(id).insertAdjacentElement("afterend", Object.assign(document.createElement("span"), { className: "tile-sub mono", id: id + "-sub" }));
 
@@ -350,7 +350,7 @@ function currentTheme() {
 
 function updateThemeButtons() {
   const theme = currentTheme();
-  document.querySelectorAll("#theme-toggle button[data-theme-choice]").forEach((button) => {
+  $$("#theme-toggle button[data-theme-choice]").forEach((button) => {
     const on = button.dataset.themeChoice === theme;
     button.setAttribute("aria-checked", String(on));
     button.tabIndex = on ? 0 : -1;
@@ -532,16 +532,16 @@ function t(key, vars) {
 
 function applyTranslations() {
   document.documentElement.lang = currentLang;
-  document.querySelectorAll("[data-i18n]").forEach((element) => {
+  $$("[data-i18n]").forEach((element) => {
     element.textContent = t(element.getAttribute("data-i18n"));
   });
-  document.querySelectorAll("[data-i18n-placeholder]").forEach((element) => {
+  $$("[data-i18n-placeholder]").forEach((element) => {
     element.placeholder = t(element.getAttribute("data-i18n-placeholder"));
   });
-  document.querySelectorAll("[data-i18n-aria]").forEach((element) => {
+  $$("[data-i18n-aria]").forEach((element) => {
     element.setAttribute("aria-label", t(element.getAttribute("data-i18n-aria")));
   });
-  document.querySelectorAll("#lang-select button").forEach((button) => {
+  $$("#lang-select button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.lang === currentLang));
   });
   $("v-lang-code").textContent = currentLang.toUpperCase();
@@ -554,7 +554,7 @@ function applyTranslations() {
 
 let currentDenylistMode = "2";
 function updateDenylistButtons() {
-  document.querySelectorAll("#denylist-mode-select button").forEach((button) => {
+  $$("#denylist-mode-select button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.mode === currentDenylistMode));
   });
   $("denylist-mode-hint").textContent = t(`denylist_hint_${currentDenylistMode}`);
@@ -578,7 +578,7 @@ async function createReport() {
 }
 
 function updatePltEngineButtons() {
-  document.querySelectorAll("#plt-engine-select button").forEach((button) => {
+  $$("#plt-engine-select button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.engine === currentPltEngine));
   });
 }
@@ -586,7 +586,7 @@ function updatePltEngineButtons() {
 function setTab(tab) {
   currentTab = tab;
   ["overview", "settings", "device", "apps"].forEach((v) => { $(`view-${v}`).hidden = tab !== v; });
-  document.querySelectorAll(".tabbar button").forEach((button) => {
+  $$(".tabbar button").forEach((button) => {
     if (button.dataset.tab === tab) {
       button.setAttribute("aria-current", "page");
     } else {
@@ -804,6 +804,9 @@ function parseModuleScan(rawText) {
       id: m.id,
       name: props.name || m.id,
       version: props.version || "",
+      desc: props.description || "",
+      // The zygisk/<abi>.so files it ships, short: "arm64 · arm32".
+      abi: ((props.kzabi || "").match(/[\w-]+(?=\.so\b)/g) || []).map((a) => a.replace("-v8a", "").replace("eabi-v7a", "32")).join(" · "),
     };
   });
 }
@@ -876,24 +879,18 @@ function renderModules(modules) {
     if (isNext && mod.target && mod.target !== "zygote") {
       badges.push(`<span class="badge badge-next mono">${escapeHtml(mod.target)}</span>`);
     }
-    return `<article class="module"><h3 class="module-name">${escapeHtml(mod.name)}</h3>${badges.join("")}${mod.version ? `<span class="module-version">${escapeHtml(mod.version)}</span>` : ""}</article>`;
+    return `<article class="module"><h3 class="module-name">${escapeHtml(mod.name)}</h3>${badges.join("")}${mod.version ? `<span class="module-version">${escapeHtml(mod.version)}</span>` : ""}${mod.desc || mod.abi ? `<p class="module-desc">${mod.abi ? `<span class="mono">${mod.abi}</span> ` : ""}${escapeHtml(mod.desc)}</p>` : ""}</article>`;
   }).join("");
 }
 
 // ---------------------------------------------------------------------------
 // Status command
 
+// A missing or broken section reads as "".
 function decodeBase64Utf8(b64) {
-  if (!b64) return "";
   try {
-    const binary = atob(b64.replace(/\s+/g, ""));
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder().decode(bytes);
-  } catch (e) {
-    console.error("Base64 decode error:", e);
+    return new TextDecoder().decode(Uint8Array.from(atob((b64 || "").replace(/\s+/g, "")), (c) => c.charCodeAt(0)));
+  } catch (_) {
     return "";
   }
 }
@@ -920,20 +917,20 @@ function parseSectionOutput(stdout) {
   }
 
   return {
-    prop: decodeBase64Utf8(sections.PROP || ""),
-    root: decodeBase64Utf8(sections.ROOT || ""),
-    rom: decodeBase64Utf8(sections.ROM || ""),
-    config: decodeBase64Utf8(sections.CONFIG || ""),
-    modules: decodeBase64Utf8(sections.MODULES || ""),
-    watch: decodeBase64Utf8(sections.WATCH || ""),
-    hiding: decodeBase64Utf8(sections.KH || ""),
-    crash: decodeBase64Utf8(sections.CP || ""),
-    moduleStatus: decodeBase64Utf8(sections.MS || ""),
-    asb: decodeBase64Utf8(sections.ASB || ""),
-    mem: decodeBase64Utf8(sections.MEM || ""),
-    monitorMode: decodeBase64Utf8(sections.MM || "").trim(),
-    guard: decodeBase64Utf8(sections.BG || ""),
-    apply: decodeBase64Utf8(sections.AP || ""),
+    prop: decodeBase64Utf8(sections.PROP),
+    root: decodeBase64Utf8(sections.ROOT),
+    rom: decodeBase64Utf8(sections.ROM),
+    config: decodeBase64Utf8(sections.CONFIG),
+    modules: decodeBase64Utf8(sections.MODULES),
+    watch: decodeBase64Utf8(sections.WATCH),
+    hiding: decodeBase64Utf8(sections.KH),
+    crash: decodeBase64Utf8(sections.CP),
+    moduleStatus: decodeBase64Utf8(sections.MS),
+    asb: decodeBase64Utf8(sections.ASB),
+    mem: decodeBase64Utf8(sections.MEM),
+    monitorMode: decodeBase64Utf8(sections.MM).trim(),
+    guard: decodeBase64Utf8(sections.BG),
+    apply: decodeBase64Utf8(sections.AP),
   };
 }
 
@@ -1004,7 +1001,7 @@ function unifiedStatusCommand() {
     '      [ "$has_zy" -eq 1 ] || continue',
     `      echo "${MODULE_MARKER}\${d##*/}"`,
     '      cat "$d/module.prop" 2>/dev/null',
-    '      echo',
+    '      echo; echo kzabi=$(ls "$d/zygisk" 2>/dev/null)',
     '    done',
     '  } | base64',
     '  echo "---WATCH---"',
