@@ -1,5 +1,19 @@
 # KriZygisk
 
+## v3.1
+
+- 🔑 Root apps (and the `su` shell they start) see module mounts again: the cached Root mount namespace is a snapshot of its own, not Zygote's, which drops module mounts at its first app fork (AdAway systemless hosts after replacing Zygisk Next). Host test e2e::root_namespace_is_a_snapshot.
+- 🗂 WebUI: module rows show the ABIs of the module's Zygisk libraries and its description (two lines at most); the rows share the card's height; the top cards of Overview, Settings and Device are one size.
+- 🪟 Liquid Glass cards use ASB's glass material and are as bright as ASB's.
+
+---
+
+- 🔑 Root-приложения (и запущенная ими оболочка `su`) снова видят подключения модулей: сохранённое пространство монтирования Root — собственный снимок, а не пространство Zygote, которое теряет подключения модулей при первом запуске приложения (systemless hosts AdAway после замены Zygisk Next).
+- 🗂 WebUI: под именем модуля — ABI его Zygisk-библиотек и описание (не больше двух строк); строки делят высоту карточки; верхние карточки Обзора, Настроек и Устройства одного размера.
+- 🪟 Карточки Liquid Glass используют материал стекла ASB и такие же яркие.
+
+---
+
 ## v3.0
 
 - ⚙️ First install starts with anonymous memory, the custom linker and init release after boot switched on, next to crash protection; updates keep saved settings.
