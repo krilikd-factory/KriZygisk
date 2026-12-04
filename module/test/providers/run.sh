@@ -67,19 +67,19 @@ ok "Magisk's own Zygisk off passes" 'grep -q DONE <<<"$out"'
 fresh; mkdir -p "$T/adb/ksu/lib/yukizygisk"; printf 'xx yukizygisk xx' > "$T/adb/ksud"; inst
 ok "YukiSU built-in YukiZygisk warns" 'grep -q DONE <<<"$out" && grep -q "YukiSU: switch its built-in YukiZygisk off" <<<"$out" && ! grep -q "ksu/lib/yukizygisk" <<<"$out"'
 fresh; mkdir -p "$T/adb/ksu/lib/yukizygisk"; printf 'KernelSU Next' > "$T/adb/ksud"; inst
-ok "a YukiSU payload under another KernelSU is a leftover, moved aside" 'grep -q DONE <<<"$out" && ! grep -q "YukiSU: switch" <<<"$out" && [ ! -e "$T/adb/ksu/lib/yukizygisk" ] && grep -qx "$T/adb/ksu/lib/yukizygisk" "$T"/adb/krizygisk/leftovers.d/*/manifest'
+ok "a YukiSU payload under another KernelSU is a leftover, removed" 'grep -q DONE <<<"$out" && ! grep -q "YukiSU: switch" <<<"$out" && [ ! -e "$T/adb/ksu/lib/yukizygisk" ] && grep -q "    $T/adb/ksu/lib/yukizygisk" <<<"$out" && [ -f "$T/adb/ksud" ]'
 
 fresh; mkdir -p "$T/adb/rezygisk" "$T/adb/service.d" "$T/sde/NeoZygisk" "$T/adb/krizygisk"; : > "$T/adb/service.d/zygisk_fix.sh"
-mod lsposed zygisk_lsposed LSPosed zygisk/arm64-v8a.so; mkdir -p "$T/adb/zygisk_lsposed_cache"; inst
-# No question: they are moved aside under their full path with a manifest; nothing is deleted.
-Q=$(ls -d "$T"/adb/krizygisk/leftovers.d/* 2>/dev/null | head -n 1)
-ok "leftovers are moved aside without asking, reversibly" 'grep -q DONE <<<"$out" && grep -q "Moved aside" <<<"$out" && ! grep -q "Vol" <<<"$out" && [ ! -e "$T/adb/rezygisk" ] && [ -d "$Q$T/adb/rezygisk" ] && [ -f "$Q$T/adb/service.d/zygisk_fix.sh" ] && grep -qx "$T/sde/NeoZygisk" "$Q/manifest" && [ ! -f "$T/adb/krizygisk/leftovers" ]'
-ok "own and owned paths are not leftovers" '! grep -q "krizygisk$\|nyazygisk\|zygisk_lsposed\|/zygisksu$" "$Q/manifest" && [ -d "$T/adb/zygisk_lsposed_cache" ] && [ -d "$T/adb/modules/lsposed" ]'
-ok "moved items are not found again" 'inst; ! grep -q "Moved aside" <<<"$out" && [ ! -f "$T/adb/krizygisk/leftovers" ]'
-# An item that cannot be moved stays listed in leftovers for ASB and the diagnostics.
-mkdir -p "$T/adb/rezygisk"; printf '#!/bin/sh\ncase "$2" in *rezygisk) exit 1;; esac\nexec busybox mv "$@"\n' > "$T/bin/mv"; chmod +x "$T/bin/mv"; inst
-ok "an unmovable item is kept and listed" 'grep -q "kept: $T/adb/rezygisk" <<<"$out" && [ -d "$T/adb/rezygisk" ] && grep -qx "$T/adb/rezygisk" "$T/adb/krizygisk/leftovers"'
-rm -f "$T/bin/mv"; rm -rf "$T/adb/rezygisk"; inst
+mod lsposed zygisk_lsposed LSPosed zygisk/arm64-v8a.so; mkdir -p "$T/adb/zygisk_lsposed_cache" "$T/adb/krizygisk/leftovers.d/20261204-120000/x"; : > "$T/adb/keep_me"; inst
+# No question: they are removed; owned paths, the module's own data and other files stay.
+ok "leftovers are removed without asking" 'grep -q DONE <<<"$out" && grep -q "Removed, left by" <<<"$out" && ! grep -q "Vol" <<<"$out" && [ ! -e "$T/adb/rezygisk" ] && [ ! -e "$T/adb/service.d/zygisk_fix.sh" ] && [ ! -e "$T/sde/NeoZygisk" ] && [ ! -f "$T/adb/krizygisk/leftovers" ]'
+ok "earlier moved-aside folders are removed too" '[ ! -e "$T/adb/krizygisk/leftovers.d" ] && [ -d "$T/adb/krizygisk" ]'
+ok "own and owned paths are kept" '[ -d "$T/adb/zygisk_lsposed_cache" ] && [ -d "$T/adb/modules/lsposed" ] && [ -d "$T/sde/nyazygisk" ] && [ -d "$T/adb/modules_update/zygisksu" ] && [ -f "$T/adb/keep_me" ] && [ -d "$T/adb/service.d" ]'
+ok "removed items are not found again" 'inst; ! grep -q "Removed, left by" <<<"$out" && [ ! -f "$T/adb/krizygisk/leftovers" ]'
+# An item that cannot be removed stays listed in leftovers for ASB and the diagnostics.
+mkdir -p "$T/adb/rezygisk"; printf '#!/bin/sh\ncase "$2" in *rezygisk) exit 1;; esac\nexec busybox rm "$@"\n' > "$T/bin/rm"; chmod +x "$T/bin/rm"; inst
+ok "an unremovable item is kept and listed" 'grep -q "kept: $T/adb/rezygisk" <<<"$out" && [ -d "$T/adb/rezygisk" ] && grep -qx "$T/adb/rezygisk" "$T/adb/krizygisk/leftovers"'
+busybox rm -f "$T/bin/rm"; rm -rf "$T/adb/rezygisk"; inst
 ok "no leftovers: the list is removed" '[ ! -f "$T/adb/krizygisk/leftovers" ]'
 
 echo "providers: $pass passed, $fail failed"

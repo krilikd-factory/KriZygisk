@@ -485,8 +485,7 @@ removes or edits another module:
   YukiZygisk staged warns, since its ksud then disables other Zygisk modules. Leftovers - names
   with "zygisk" under `/data/adb`, its boot-script directories and `/data/system_de` that no
   installed module owns by directory or id, and YukiSU's staged payload under a ksud that is not
-  YukiSU's - are moved aside without a question under their full path with a manifest; what cannot
-  be moved stays listed in `leftovers`.
+  YukiSU's - are removed without a question; what cannot be removed stays listed in `leftovers`.
 - **Boot** (`diagnostics.sh guard`, post-fs-data): with another implementation enabled, the boot
   runs without KriZygisk (`boot_guard.status` `state=rival`, `rival=<names>`), not counted as a
   failed boot; the card, Action and WebUI name it.

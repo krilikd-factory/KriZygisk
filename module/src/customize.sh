@@ -136,10 +136,10 @@ fi
 # Files a removed implementation left behind: a name with "zygisk" that no installed module
 # (in any state, by directory or id) owns, in the places providers keep data and boot scripts.
 # A provider replaced in place by KriZygisk (same id) never ran its own uninstall.sh, so its
-# data stays; a boot script left in service.d still runs at every boot. They are moved, not
-# deleted, without asking (owner 04.12), into /data/adb/krizygisk/leftovers.d/<time>/ under
-# their full path, with a manifest, so moving them back restores them exactly (KriZygisk's own
-# uninstall removes that directory). Whatever cannot be moved stays listed in leftovers.
+# data stays; a boot script left in service.d still runs at every boot. They are removed at
+# every install without asking (owner 04.12: KriZygisk keeps the device clean), and so are the
+# folders earlier versions moved them into (leftovers.d). Only paths under /data/adb and
+# /data/system_de are touched; whatever cannot be removed stays listed in leftovers.
 krz_left=""
 for krz_dir in /data/adb /data/adb/post-fs-data.d /data/adb/service.d /data/adb/post-mount.d /data/adb/boot-completed.d /data/system_de; do
   [ -d "$krz_dir" ] || continue
@@ -157,21 +157,18 @@ done
 "
 done
 mkdir -p /data/adb/krizygisk && chmod 0700 /data/adb/krizygisk
+rm -f /data/adb/krizygisk/leftovers
+[ -d /data/adb/krizygisk/leftovers.d ] && rm -rf /data/adb/krizygisk/leftovers.d
 if [ -n "$krz_left" ]; then
-  ui_print "- Moved aside, left by a removed Zygisk implementation:"
-  krz_q="/data/adb/krizygisk/leftovers.d/$(date +%Y%m%d-%H%M%S)"
-  mkdir -p "$krz_q"
-  rm -f /data/adb/krizygisk/leftovers
+  ui_print "- Removed, left by a removed Zygisk implementation:"
   printf '%s' "$krz_left" | while IFS= read -r krz_p; do
-    if mkdir -p "$krz_q${krz_p%/*}" && mv "$krz_p" "$krz_q$krz_p"; then
-      echo "$krz_p" >> "$krz_q/manifest"; ui_print "    $krz_p"
+    case "$krz_p" in /data/adb/?*|/data/system_de/?*) ;; *) continue ;; esac
+    if rm -rf "$krz_p" 2>/dev/null && [ ! -e "$krz_p" ]; then
+      ui_print "    $krz_p"
     else
       echo "$krz_p" >> /data/adb/krizygisk/leftovers; ui_print "    kept: $krz_p"
     fi
   done
-  ui_print "  Restore: move back from $krz_q (manifest)"
-else
-  rm -f /data/adb/krizygisk/leftovers
 fi
 if [ -f "/data/adb/modules/$MODID/module.prop" ]; then
   krz_prev=$(sed -n 's/^name=//p' "/data/adb/modules/$MODID/module.prop" | head -n 1 | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)
