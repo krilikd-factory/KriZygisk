@@ -5,7 +5,8 @@
 #                                  ended badly (did not complete, or Zygote/system_server crashed)
 #   diagnostics.sh boot-completed  mark this boot as completed
 #   diagnostics.sh guard           post-fs-data, after capture: exit 0 when this boot must run
-#                                  without Zygisk (boot guard / safe mode), 1 otherwise
+#                                  without Zygisk (boot guard / safe mode)
+#                                  or without KriZygisk (another Zygisk is enabled), 1 otherwise
 #   diagnostics.sh safe-now        exit 0 when this boot runs in safe mode (later boot stages)
 #   diagnostics.sh guard-clear     leave safe mode; KriZygisk starts again after a reboot
 #   diagnostics.sh status          human-readable status (the Action button)
@@ -60,7 +61,7 @@ zygote_tombstones() {
 }
 
 write_state() {
-  { echo "boot_id=$1"; echo "completed=$2"; echo "failed=$3"; echo "active=$4"; } > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+  printf 'boot_id=%s\ncompleted=%s\nfailed=%s\nactive=%s\n' "$@" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
 
 capture() {
@@ -84,11 +85,7 @@ capture() {
     tombs=$(zygote_tombstones)
     if [ "$completed" != "1" ] || [ -n "$tombs" ]; then
       rm -rf "$PREV.new" && mkdir -p "$PREV.new"
-      {
-        echo "boot_id=$prev_id"
-        echo "completed=${completed:-0}"
-        echo "captured_at=$(date +%s)"
-      } > "$PREV.new/summary.txt"
+      printf 'boot_id=%s\ncompleted=%s\ncaptured_at=%s\n' "$prev_id" "${completed:-0}" "$(date +%s)" > "$PREV.new/summary.txt"
       for t in $tombs; do
         cp "$t" "$PREV.new/" 2>/dev/null
       done
@@ -111,14 +108,14 @@ boot_completed() {
 }
 
 guard_status() {
-  { echo "schema=1"; echo "state=$1"; echo "failed_boots=$2"; echo "limit=$GUARD_LIMIT"; } > "$WORK_DIR/boot_guard.status.tmp" 2>/dev/null \
+  printf 'schema=1\nstate=%s\nfailed_boots=%s\nlimit=%s\nrival=%s\n' "$1" "$2" "$GUARD_LIMIT" "$3" > "$WORK_DIR/boot_guard.status.tmp" 2>/dev/null \
     && mv "$WORK_DIR/boot_guard.status.tmp" "$WORK_DIR/boot_guard.status" 2>/dev/null
 }
 
-# The card and the runtime status say safe mode until the monitor writes them again. The block
-# names Monitor so the monitor's parser strips it on the next normal start.
+# The card and the runtime status say why Zygisk is off until the monitor writes them again.
+# The block names Monitor so the monitor's parser strips it on the next normal start.
 mark_safe() {
-  card="[🟠 KriZygisk · 🛰️ Monitor ⏸ · 🛟 Safe mode: $1 boots did not complete]"
+  card="[🟠 KriZygisk · 🛰️ Monitor ⏸ · $1]"
   if [ -f "$MODULE_PROP" ]; then
     sed "s/^description=.*/description=$card/" "$MODULE_PROP" > "$MODULE_PROP.tmp" 2>/dev/null \
       && cat "$MODULE_PROP.tmp" > "$MODULE_PROP"
@@ -132,22 +129,42 @@ mark_safe() {
   fi
 }
 
+# Another Zygisk implementation enabled next to this one (installed after KriZygisk, or one
+# that was off switched on again), or Magisk's own Zygisk: the same markers as customize.sh.
+# KriZygisk then sits this boot out and the other one runs alone; it is never touched.
+rivals() {
+  for d in "$MODULES_DIR"/*; do
+    [ "$d" -ef "${0%/*}" ] || [ -e "$d/disable" ] || [ -e "$d/remove" ] && continue
+    grep -qE '^id=((re|yuki|onyx)zygisk|zygisksu)$' "$d/module.prop" 2>/dev/null \
+      || [ -n "$(ls "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/zygisk-ptrace* "$d"/lib*/libzygisk.so 2>/dev/null)" ] || continue
+    printf '%s ' "${d##*/}"
+  done
+  magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null | grep -q 'value=1' && printf magisk
+}
+
 guard() {
   prepare || return 1
   [ "$(state_get boot_id)" = "$(boot_id)" ] || return 1
   failed=$(state_get failed)
   case "$failed" in ''|*[!0-9]*) failed=0 ;; esac
-  if [ ! -f "$SAFE" ]; then
-    if grep -qx 'boot_guard=0' "$WORK_DIR/config.prop" 2>/dev/null || [ "$failed" -lt "$GUARD_LIMIT" ]; then
-      guard_status armed "$failed"
-      return 1
+  set -- $(rivals); r="$*"
+  if [ -n "$r" ]; then
+    guard_status rival "$failed" "$r"
+    mark_safe "⛔ Not started: another Zygisk ($r)"
+  else
+    if [ ! -f "$SAFE" ]; then
+      if grep -qx 'boot_guard=0' "$WORK_DIR/config.prop" 2>/dev/null || [ "$failed" -lt "$GUARD_LIMIT" ]; then
+        guard_status armed "$failed"
+        return 1
+      fi
+      { echo "failed_boots=$failed"; echo "since=$(date +%s)"; } > "$SAFE"
     fi
-    { echo "failed_boots=$failed"; echo "since=$(date +%s)"; } > "$SAFE"
+    n=$(sed -n 's/^failed_boots=//p' "$SAFE" 2>/dev/null | head -n1)
+    guard_status safe "${n:-$failed}"
+    mark_safe "🛟 Safe mode: ${n:-$failed} boots did not complete"
   fi
-  n=$(sed -n 's/^failed_boots=//p' "$SAFE" 2>/dev/null | head -n1)
+  # This boot runs without KriZygisk; active=0 keeps it out of the boot guard's count.
   write_state "$(boot_id)" 0 "$failed" 0
-  guard_status safe "${n:-$failed}"
-  mark_safe "${n:-$failed}"
   return 0
 }
 
@@ -185,22 +202,22 @@ L() { if [ "$LRU" = 1 ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 # the phone and gawk/mawk on a host count the same way): a character is a lead byte plus its
 # continuation bytes (0x80-0xBF); widths and cuts count characters and never split one.
 AWKLIB='
-function iscont(c) { return c >= "\200" && c < "\300" }
-function clen(s,   i, n) { n = 0; for (i = 1; i <= length(s); i++) if (!iscont(substr(s, i, 1))) n++; return n }
-function cbytes(s, k,   i, n) { n = 0; for (i = 1; i <= length(s); i++) if (!iscont(substr(s, i, 1))) { n++; if (n > k) return i - 1 } return length(s) }
-function cut1(s, w,   i, n, c, brk) {   # bytes of the first line of s at most w characters wide
-  n = 0; brk = 0
-  for (i = 1; i <= length(s); i++) {
-    c = substr(s, i, 1); if (iscont(c)) continue
-    n++; if (n > w) break
-    if (n > w / 2 && (c == " " || c == "/" || c == ";" || c == "," || c == "_" || c == "." || c == "-")) brk = (c == " ") ? i - 1 : i
-  }
-  if (n <= w) return length(s)
-  return brk ? brk : cbytes(s, w)
+function iscont(c){return c>="\200"&&c<"\300"}
+function clen(s,i,n){n=0;for(i=1;i<=length(s);i++)if(!iscont(substr(s,i,1)))n++;return n}
+function cbytes(s,k,i,n){n=0;for(i=1;i<=length(s);i++)if(!iscont(substr(s,i,1))){n++;if(n>k)return i-1}return length(s)}
+function cut1(s,w,i,n,c,brk){
+n=0;brk=0
+for(i=1;i<=length(s);i++){
+c=substr(s,i,1);if(iscont(c))continue
+n++;if(n>w)break
+if(n>w/2&&(c==" "||c=="/"||c==";"||c==","||c=="_"||c=="."||c=="-"))brk=(c==" ")?i-1:i
 }
-function emit(s, w, ind,   k) {
-  while (clen(s) > w) { k = cut1(s, w); print substr(s, 1, k); s = substr(s, k + 1); sub(/^ +/, "", s); s = ind s }
-  print s
+if(n<=w)return length(s)
+return brk?brk:cbytes(s,w)
+}
+function emit(s,w,ind,k){
+while(clen(s)>w){k=cut1(s,w);print substr(s,1,k);s=substr(s,k+1);sub(/^ +/,"",s);s=ind s}
+print s
 }'
 # The output is rendered by one awk at the end (one process instead of one per row): row and
 # wrap only tag their lines, plain lines pass through.
@@ -224,7 +241,7 @@ rule() { printf '%s\n' '--------------------------------------------'; }
 
 status() {
   LRU=0; lang_ru && LRU=1
-  ERR=0; WARN=0; UNK=0; NOTES=''
+  ERR=0; WARN=0; UNK=0; NOTES=''; ND=$(L 'нет данных' 'no data'); UV=$(L 'неизвестно' 'unknown')
   note() { NOTES="$NOTES
 - $1"; }
   ver=$(sed -n 's/^version=//p' "$MODULE_PROP" 2>/dev/null | head -n1)
@@ -234,13 +251,16 @@ status() {
     n=$(sed -n 's/^failed_boots=//p' "$SAFE" 2>/dev/null | head -n1)
     ERR=1; note "$(L "Безопасный режим: Zygisk выключен после ${n:-$GUARD_LIMIT} незавершённых загрузок подряд. Повторить: WebUI > «Попробовать снова» или переустановка, затем перезагрузка." "Safe mode: Zygisk is off after ${n:-$GUARD_LIMIT} boots in a row did not complete. To try again: WebUI > Try again, or reinstall, then reboot.")"
   fi
+  # Another Zygisk enabled (guard): this boot runs without KriZygisk.
+  rv=$(value "$WORK_DIR/boot_guard.status" rival)
+  [ -n "$rv" ] && { ERR=1; note "$(L "Не запущен: включён и $rv. Оставьте один Zygisk." "Not started: $rv is on too. Keep one Zygisk.")"; }
   ms=''; [ -f "$rp" ] && ms=$(value "$rp" monitor_status)
   case "$ms" in
     tracing) mon_m='+'; mon_v=$(L 'работает' 'running') ;;
     detached) mon_m='+'; mon_v=$(L 'работает, init отпущен' 'running, init released') ;;
     stopped|exited) mon_m='x'; ERR=1; why=$(value "$rp" monitor_stop_reason)
       mon_v="$(L 'остановлен' 'stopped')${why:+ ($why)}"; note "$(L 'Monitor не работает: Zygisk-модули в новых процессах не загружаются.' 'The monitor is not running: Zygisk modules do not load in new processes.')" ;;
-    *) mon_m='?'; UNK=1; mon_v=$(L 'нет данных' 'no data'); note "$(L 'Состояние Monitor не опубликовано (ещё идёт загрузка или файл состояния недоступен).' 'The monitor has published no state (still booting, or the status file is unavailable).')" ;;
+    *) mon_m='?'; UNK=1; mon_v=$ND; note "$(L 'Состояние Monitor не опубликовано (ещё идёт загрузка или файл состояния недоступен).' 'The monitor has published no state (still booting, or the status file is unavailable).')" ;;
   esac
   zrows=''
   for b in 64 32; do
@@ -249,7 +269,7 @@ status() {
     case "$zs" in
       injected) zm='+'; zv=$(L 'внедрён' 'injected') ;;
       not_injected) zm='x'; ERR=1; zv=$(L 'не внедрён' 'not injected'); note "$(L "Zygote ${b}-bit не внедрён." "Zygote ${b}-bit is not injected.")" ;;
-      *) zm='?'; UNK=1; zv=$(L 'неизвестно' 'unknown') ;;
+      *) zm='?'; UNK=1; zv=$UV ;;
     esac
     ds=$(value "$rp" "daemon_${b}_status")
     case "$ds" in
@@ -261,7 +281,7 @@ status() {
     zrows="$zrows$zm|Zygote ${b}-bit|$zv
 "
   done
-  if [ -z "$zrows" ]; then UNK=1; zrows="?|Zygote|$(L 'нет данных' 'no data')
+  if [ -z "$zrows" ]; then UNK=1; zrows="?|Zygote|$ND
 "; fi
   mm=$(cat "$WORK_DIR/monitor_mode" 2>/dev/null | head -n1)
   if [ -n "$mm" ]; then cm='+'; cv="$mm"; else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
@@ -271,15 +291,15 @@ status() {
     case "$owner" in
       kernel) um='+'; uv="$(L 'ядро' 'kernel')" ;;
       krizygisk|zygisk|module) um='+'; uv='KriZygisk' ;;
-      '') um='?'; UNK=1; uv=$(L 'неизвестно' 'unknown') ;;
+      '') um='?'; UNK=1; uv=$UV ;;
       *) um='+'; uv="$owner" ;;
     esac
     [ -n "$sv" ] && uv="$uv (SUSFS $sv)"
-    [ "$(value "$kh" susfs)" = unknown ] && { [ "$um" = '+' ] && um='?'; UNK=1; uv="$uv, SUSFS: $(L 'неизвестно' 'unknown')"; }
-  else um='?'; UNK=1; uv=$(L 'нет данных' 'no data'); fi
+    [ "$(value "$kh" susfs)" = unknown ] && { [ "$um" = '+' ] && um='?'; UNK=1; uv="$uv, SUSFS: $UV"; }
+  else um='?'; UNK=1; uv=$ND; fi
   cp="$WORK_DIR/crash_protection.status"
   sus=$(sed -n 's/^suspended=//p' "$cp" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
-  if [ ! -f "$cp" ]; then pm='?'; UNK=1; pv=$(L 'нет данных' 'no data')
+  if [ ! -f "$cp" ]; then pm='?'; UNK=1; pv=$ND
   else case "$(value "$cp" enabled)" in
     0) pm='!'; WARN=1; pv=$(L 'выключена' 'off'); note "$(L 'Защита от сбоев выключена: модуль, роняющий Zygote, не будет приостановлен.' 'Crash protection is off: a module that crashes Zygote is not suspended.')" ;;
     1) pm='+'; pv=$(L 'включена' 'on') ;;
@@ -305,7 +325,7 @@ status() {
     unsupported_device|unknown|conflicting) srm='-'; srv=$(L 'неприменимо: не OnePlus' 'n/a: not a OnePlus') ;;
     safe_mode) srm='-'; srv=$(L 'пропущено: Safe mode' 'skipped: Safe mode') ;;
     waiting_boot) srm='?'; UNK=1; srv=$(L 'загрузка ещё не завершена' 'boot not completed yet') ;;
-    *) srm='?'; UNK=1; srv=$(L 'нет данных' 'no data') ;;
+    *) srm='?'; UNK=1; srv=$ND ;;
   esac
   # --- modules -----------------------------------------------------------------------------------
   msf="$WORK_DIR/modules.status"; mrows=''; mcount=0

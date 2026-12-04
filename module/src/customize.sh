@@ -68,28 +68,121 @@ VERSION=$(grep_prop version "${TMPDIR}/module.prop")
 ui_print "- Installing KriZygisk $VERSION"
 ui_print "- KriZygisk: an independent fork of NyaZygisk/NeoZygisk (GPL-3.0)"
 
-# Exactly one Zygisk implementation may be enabled. KriZygisk shares the family id
-# (zygisksu), so it replaces an installed Zygisk Next/NeoZygisk/NyaZygisk in place. Another
-# enabled implementation under its own id (ReZygisk, BreZygisk, YukiZygisk, OnyxZygisk) would
-# run next to it: stop here and say what to do, never disable or remove it ourselves.
-krz_conflicts=""
-for krz_d in /data/adb/modules/*; do
-  [ -d "$krz_d" ] || continue
-  [ -f "$krz_d/module.prop" ] || continue
-  [ -e "$krz_d/disable" ] && continue
-  [ -e "$krz_d/remove" ] && continue
-  krz_id=$(sed -n 's/^id=//p' "$krz_d/module.prop" | head -n 1 | tr -d '\r' | tr '[:upper:]' '[:lower:]')
-  case "$krz_id" in
-    rezygisk|yukizygisk|onyxzygisk) krz_conflicts="$krz_conflicts $krz_id" ;;
+# Exactly one Zygisk implementation may run. KriZygisk shares the family id (zygisksu), so it
+# replaces an installed Zygisk Next/NeoZygisk/NyaZygisk in place. Anything else that injects
+# Zygote would run next to it. This installer never disables, removes or edits another
+# module: it stops for what would run next to KriZygisk after the reboot, warns about what is
+# installed but off, and lists files a removed implementation left behind (kept as they are).
+#
+# A provider is a module other than this one whose id is a known provider id, or that ships a
+# provider's own files (a Zygisk daemon, ptrace injector or libzygisk.so). Zygisk modules
+# (zygisk/*.so: LSPosed, Shamiko, ...) are not providers and are never matched.
+krz_low() { tr -d '\r' | tr '[:upper:]' '[:lower:]'; }
+krz_provider() {  # module dir -> prints a short label when it is a provider
+  krz_i=$(sed -n 's/^id=//p' "$1/module.prop" 2>/dev/null | head -n 1 | krz_low | tr -cd 'a-z0-9._-')
+  case "$krz_i" in
+    rezygisk|yukizygisk|onyxzygisk|zygisksu) ;;
+    # ls prints the ones that exist (and fails if any one is missing, so its output decides).
+    *) [ -n "$(ls "$1"/bin/zygiskd* "$1"/bin/*/zygiskd "$1"/bin/zygisk-ptrace* "$1"/lib*/libzygisk.so "$1"/lib*/*/libzygisk.so 2>/dev/null)" ] || return 1 ;;
   esac
+  krz_n=$(sed -n 's/^name=//p' "$1/module.prop" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9 ._()-' | cut -c1-32)
+  echo "${krz_n:-${1##*/}} (${1##*/})"
+}
+krz_conflicts=""; krz_off=""; krz_ids=" "
+for krz_d in /data/adb/modules/* /data/adb/modules_update/*; do
+  [ -d "$krz_d" ] || continue
+  krz_b=${krz_d##*/}
+  krz_ids="$krz_ids$(printf '%s' "$krz_b" | krz_low) $(sed -n 's/^id=//p' "$krz_d/module.prop" 2>/dev/null | head -n 1 | krz_low | tr -cd 'a-z0-9._-') "
+  [ "$krz_b" = "$MODID" ] && continue
+  krz_l=$(krz_provider "$krz_d") || continue
+  krz_m="/data/adb/modules/$krz_b"
+  if [ -e "$krz_m/remove" ]; then
+    ui_print "- $krz_l: removal pending, gone after the reboot"
+  elif [ -e "$krz_m/disable" ]; then
+    case "$krz_off" in *"$krz_l"*) ;; *) krz_off="$krz_off
+!   $krz_l" ;; esac
+  else
+    case "$krz_d" in /data/adb/modules_update/*) krz_l="$krz_l, installed, waits for a reboot" ;; esac
+    case "$krz_conflicts" in *"(${krz_b})"*) ;; *) krz_conflicts="$krz_conflicts
+!   $krz_l" ;; esac
+  fi
 done
+# Magisk's own Zygisk injects Zygote by itself; its saved setting is what the next boot uses.
+if [ "$MAGISK_VER_CODE" ] && magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null | grep -q 'value=1'; then
+  krz_conflicts="$krz_conflicts
+!   Magisk's built-in Zygisk (Magisk app > Settings > Zygisk)"
+fi
 if [ -n "$krz_conflicts" ]; then
   ui_print "*********************************************************"
-  ui_print "! Another Zygisk implementation is enabled:$krz_conflicts"
+  ui_print "! Another Zygisk implementation would run next to KriZygisk:$krz_conflicts"
   ui_print "! Two Zygisk implementations must not run at the same time."
-  ui_print "! Remove it in your root manager, reboot,"
-  ui_print "! then install KriZygisk again. Nothing was changed."
+  ui_print "! Remove it in your root manager (or turn Magisk's Zygisk"
+  ui_print "! off), then install KriZygisk again. Nothing was changed."
   abort    "*********************************************************"
+fi
+if [ -n "$krz_off" ]; then
+  ui_print "! Installed but disabled Zygisk implementation:$krz_off"
+  ui_print "!   Left as it is. Remove it in your root manager: if it is"
+  ui_print "!   enabled again, KriZygisk does not start next to it."
+fi
+# YukiSU stages its built-in YukiZygisk in its own directory, and with it switched on its ksud
+# disables other Zygisk modules, this one included. Its on/off state is not readable here.
+krz_ksud=""; for krz_k in /data/adb/ksud /data/adb/ksu/bin/ksud; do [ -f "$krz_k" ] && { krz_ksud="$krz_k"; break; }; done
+krz_yuki=0; [ -n "$krz_ksud" ] && grep -qa -m 1 'yukizygisk' "$krz_ksud" 2>/dev/null && krz_yuki=1
+if [ "$krz_yuki" = 1 ] && { [ -d /data/adb/ksu/lib/yukizygisk ] || [ -d /data/adb/ksu/yukizygisk ]; }; then
+  ui_print "! YukiSU: switch its built-in YukiZygisk off in the YukiSU"
+  ui_print "!   app, or YukiSU disables KriZygisk at the next boot."
+fi
+# Files a removed implementation left behind: a name with "zygisk" that no installed module
+# (in any state, by directory or id) owns, in the places providers keep data and boot scripts.
+# A provider replaced in place by KriZygisk (same id) never ran its own uninstall.sh, so its
+# data stays; a boot script left in service.d still runs at every boot. They are listed and
+# kept unless the user presses Vol+ here: then they are moved, not deleted, into
+# /data/adb/krizygisk/leftovers.d/<time>/ under their full path, with a manifest, so moving
+# them back restores them exactly (KriZygisk's own uninstall removes that directory).
+krz_left=""
+for krz_dir in /data/adb /data/adb/post-fs-data.d /data/adb/service.d /data/adb/post-mount.d /data/adb/boot-completed.d /data/system_de; do
+  [ -d "$krz_dir" ] || continue
+  for krz_p in $(ls "$krz_dir" 2>/dev/null | grep -i zygisk); do
+    krz_q=$(printf '%s' "$krz_p" | krz_low)
+    case "$krz_dir/$krz_q" in /data/adb/krizygisk|"@WORK_DIRECTORY@") continue ;; esac
+    krz_own=0
+    for krz_i in $krz_ids; do case "$krz_q" in "$krz_i"*) krz_own=1 ;; esac; done
+    [ "$krz_own" = 1 ] || krz_left="$krz_left$krz_dir/$krz_p
+"
+  done
+done
+[ "$krz_yuki" = 0 ] && for krz_p in /data/adb/ksu/lib/yukizygisk /data/adb/ksu/yukizygisk; do
+  [ -d "$krz_p" ] && krz_left="$krz_left$krz_p
+"
+done
+mkdir -p /data/adb/krizygisk && chmod 0700 /data/adb/krizygisk
+# Vol+ within 10 s; anything else, no key events or no getevent: no.
+krz_vol_up() {
+  command -v getevent >/dev/null 2>&1 || return 1
+  case "$(timeout 10 getevent -lq 2>/dev/null | grep -m 1 -E 'KEY_VOLUME(UP|DOWN) +DOWN')" in *KEY_VOLUMEUP*) return 0 ;; esac
+  return 1
+}
+if [ -n "$krz_left" ]; then
+  ui_print "- Left by a removed Zygisk implementation (not used by any module):"
+  printf '%s' "$krz_left" | while IFS= read -r krz_p; do ui_print "    $krz_p"; done
+  ui_print "  Vol+  move them aside (reversible, nothing is deleted)"
+  ui_print "  Vol-  or wait 10 s: keep them as they are"
+  if krz_vol_up; then
+    krz_q="/data/adb/krizygisk/leftovers.d/$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$krz_q"
+    printf '%s' "$krz_left" | while IFS= read -r krz_p; do
+      mkdir -p "$krz_q${krz_p%/*}" && mv "$krz_p" "$krz_q$krz_p" && echo "$krz_p" >> "$krz_q/manifest" \
+        && ui_print "    moved: $krz_p"
+    done
+    ui_print "  Kept in $krz_q (full paths, manifest); move back to restore."
+    rm -f /data/adb/krizygisk/leftovers
+  else
+    ui_print "  Kept as they are."
+    printf '%s' "$krz_left" > /data/adb/krizygisk/leftovers
+  fi
+else
+  rm -f /data/adb/krizygisk/leftovers
 fi
 if [ -f "/data/adb/modules/$MODID/module.prop" ]; then
   krz_prev=$(sed -n 's/^name=//p' "/data/adb/modules/$MODID/module.prop" | head -n 1 | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)

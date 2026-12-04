@@ -514,6 +514,16 @@ async function open(browser, opt) {
     const am = await open(browser, { status: { bg: 'schema=1\nstate=armed\nfailed_boots=1\n' } });
     ok(await am.p.evaluate(() => document.getElementById('v-safe').hidden), 'no safe-mode block when armed');
     await am.ctx.close();
+    // Another Zygisk enabled: KriZygisk sat this boot out. A warning hero names it; no retry button
+    // (there is nothing to retry until one of the two is removed).
+    const rv = await open(browser, { storage: { 'krizygisk.lang': 'en' }, status: { bg: 'schema=1\nstate=rival\nfailed_boots=0\nlimit=2\nrival=rezygisk magisk\n' } });
+    q = await rv.p.evaluate(() => ({ btn: document.getElementById('v-safe').hidden, cls: document.getElementById('hero').className, title: document.getElementById('hero-title').textContent, sub: document.getElementById('hero-sub').textContent }));
+    ok(q.btn && /tone-warn/.test(q.cls) && q.title === 'Another Zygisk is on' && /did not start: rezygisk magisk\./.test(q.sub), 'rival hero: ' + JSON.stringify(q));
+    await rv.ctx.close();
+    const rr = await open(browser, { storage: { 'krizygisk.lang': 'ru' }, status: { bg: 'schema=1\nstate=rival\nrival=yukizygisk\n' } });
+    q = await rr.p.evaluate(() => document.getElementById('hero-title').textContent + ' | ' + document.getElementById('hero-sub').textContent);
+    ok(/Включён другой Zygisk/.test(q) && /yukizygisk/.test(q), 'rival hero in Russian: ' + q);
+    await rr.ctx.close();
     const n = await open(browser, { status: { mem: '' } });
     ok(await n.p.evaluate(() => document.getElementById('v-mem').hidden), 'no memory line without readings');
     await n.ctx.close();

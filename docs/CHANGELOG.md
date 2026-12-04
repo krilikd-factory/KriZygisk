@@ -1,5 +1,21 @@
 # KriZygisk
 
+## Unreleased
+
+- 🧭 Installing over another Zygisk implementation: the installer stops (nothing changed) when one would run next to KriZygisk after the reboot: an enabled ReZygisk/BreZygisk, YukiZygisk, OnyxZygisk or any module that ships a Zygisk daemon, injector or `libzygisk.so`, one installed and waiting for a reboot, or Magisk's own Zygisk switched on. A disabled one only warns; Zygisk modules (LSPosed, Shamiko, ...) are not providers. Other modules are never disabled or removed. On YukiSU it says to switch the built-in YukiZygisk off, which otherwise disables KriZygisk.
+- 🧹 Leftovers of a removed implementation (a replaced Zygisk Next/NeoZygisk never runs its own uninstall): data and boot scripts with "zygisk" in the name that no installed module owns are listed during the install; Vol+ moves them, not deletes them, into `/data/adb/krizygisk/leftovers.d/<time>/` under their full path with a manifest. Default (Vol−, or 10 s): keep.
+- ⛔ Another Zygisk enabled later (installed after KriZygisk, or switched back on): that boot runs without KriZygisk, the other one runs alone, the card, Action and WebUI say which one, and it does not count as a failed boot. With one left, KriZygisk starts again at the next boot.
+- 🔭 Weekly upstream watch: new YukiZygisk, YukiSU and NyaZygisk commits after the last reviewed ones go into one issue.
+
+---
+
+- 🧭 Установка поверх другого Zygisk: установщик останавливается (ничего не изменено), если после перезагрузки рядом с KriZygisk заработал бы другой: включённый ReZygisk/BreZygisk, YukiZygisk, OnyxZygisk или любой модуль со своим Zygisk-демоном, инжектором или `libzygisk.so`, установленный и ждущий перезагрузки, или включённый Zygisk самого Magisk. Выключенный — только предупреждение; Zygisk-модули (LSPosed, Shamiko, ...) провайдерами не считаются. Чужие модули не выключаются и не удаляются. На YukiSU — подсказка выключить встроенный YukiZygisk, иначе YukiSU выключит KriZygisk.
+- 🧹 Хвосты удалённого Zygisk (заменённый Zygisk Next/NeoZygisk не запускает свой uninstall): данные и boot-скрипты со словом «zygisk», которыми не владеет ни один установленный модуль, показываются при установке; Vol+ переносит их (не удаляет) в `/data/adb/krizygisk/leftovers.d/<время>/` с полным путём и списком. По умолчанию (Vol− или 10 с) — оставить.
+- ⛔ Другой Zygisk включили позже (поставили после KriZygisk или снова включили): эта загрузка идёт без KriZygisk, другой работает один; карточка, Action и WebUI называют его, неудачной загрузкой это не считается. Когда останется один, KriZygisk запустится со следующей загрузки.
+- 🔭 Еженедельное слежение за upstream: новые коммиты YukiZygisk, YukiSU и NyaZygisk после последних разобранных — в одном issue.
+
+---
+
 ## v3.1
 
 - 🔑 Root apps (and the `su` shell they start) see module mounts again: the cached Root mount namespace is a snapshot of its own, not Zygote's, which drops module mounts at its first app fork (AdAway systemless hosts after replacing Zygisk Next). Host test e2e::root_namespace_is_a_snapshot.

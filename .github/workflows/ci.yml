@@ -262,6 +262,12 @@ jobs:
         run: bash module/test/diagnostics/run.sh
       - name: Safe mode in every late entry point
         run: bash module/test/entry_safe/run.sh
+      - name: Upstream watch report format
+        run: python3 .github/scripts/upstream_watch.py --self-test
+      - name: Other Zygisk implementations and leftovers (customize.sh, ash and mksh)
+        run: |
+          bash module/test/providers/run.sh
+          SH=mksh bash module/test/providers/run.sh
       - name: safe-resetprop.sh (sh, mksh, bash)
         run: |
           sh module/test/safe-resetprop/run.sh

@@ -1,0 +1,21 @@
+{
+  "_doc": "Upstreams watched weekly by .github/workflows/upstream-watch.yml. 'reviewed' is the last commit already compared with KriZygisk (UPSTREAM.md says what was taken and why); move it forward after a review and the issue closes itself once nothing is left.",
+  "YukiZygisk": {
+    "repo": "Rouyashiki/YukiZygisk",
+    "reviewed": "0ba2cce21cef76e3a21a20eb7346f755adbc0e55",
+    "reviewed_on": "2026-11-29",
+    "why": "Standalone Zygisk with its own LKM (KernelSU, YukiSU, APatch): inline engine (BTI, W^X), ZN chains, mount namespace order, pure-Zygisk switch, kernel injection."
+  },
+  "YukiSU": {
+    "repo": "Rouyashiki/YukiSU",
+    "reviewed": "8beb0f775291f5e7ace966a3f3cc391691577c66",
+    "reviewed_on": "2026-11-29",
+    "why": "Its ksud stages the built-in YukiZygisk and, with it on, disables other Zygisk modules (KriZygisk included); the installer warns about it."
+  },
+  "NyaZygisk": {
+    "repo": "HSSkyBoy/NyaZygisk",
+    "reviewed": "5ae11b5",
+    "reviewed_on": "2026-12-03",
+    "why": "Direct parent of KriZygisk."
+  }
+}

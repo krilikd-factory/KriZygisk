@@ -208,5 +208,30 @@ printf 'boot_guard=0\n' > "$T/work/config.prop"
 boot b9 >/dev/null; boot b10 >/dev/null
 ok "boot_guard=0 never enters safe mode" '[ "$(boot b11)" = normal ] && grep -qx "failed=3" "$D/boot.state"'
 
+# Another Zygisk next to KriZygisk: that boot runs without KriZygisk, counts as no failed boot,
+# and the other module is never touched. Zygisk modules (zygisk/*.so) are not providers.
+printf 'anonymous_memory=1\n' > "$T/work/config.prop"
+run boot-completed; boot r0 >/dev/null; run boot-completed
+mkdir -p "$T/mods/rezy" "$T/mods/odd/bin" "$T/mods/offp"
+printf 'id=rezygisk\nname=ReZygisk\n' > "$T/mods/rezy/module.prop"
+printf 'id=rezygisk\n' > "$T/mods/offp/module.prop"; : > "$T/mods/offp/disable"
+ok "rival boot runs without KriZygisk" '[ "$(boot r1)" = safe ] && run safe-now && grep -qx "state=rival" "$T/work/boot_guard.status" && grep -qx "rival=rezy" "$T/work/boot_guard.status"'
+ok "rival is not a failed boot" 'grep -qx "active=0" "$D/boot.state" && grep -qx "failed=0" "$D/boot.state" && [ ! -f "$T/kz/safe_mode" ]'
+ok "card names the other Zygisk" 'grep -q "^description=\[🟠 KriZygisk · 🛰️ Monitor ⏸ · ⛔ Not started: another Zygisk (rezy)\]$" "$T/mp/module.prop"'
+ok "the other module is untouched" '[ ! -e "$T/mods/rezy/disable" ] && [ "$(cat "$T/mods/rezy/module.prop")" = "$(printf "id=rezygisk\nname=ReZygisk")" ]'
+st
+ok "status explains the rival, as an error" 'flat "$out" | grep -q "Not started: rezy is on too. Keep one Zygisk." && grep -qx "Result: error" <<<"$out"'
+rm -rf "$T/mods/rezy"; : > "$T/mods/odd/bin/zygiskd64"
+ok "an unknown module with a Zygisk daemon is a provider" '[ "$(boot r2)" = safe ] && grep -qx "rival=odd" "$T/work/boot_guard.status"'
+rm -rf "$T/mods/odd"
+ok "no rival: back to normal, rival cleared" '[ "$(boot r3)" = normal ] && grep -qx "state=armed" "$T/work/boot_guard.status" && grep -qx "rival=" "$T/work/boot_guard.status"'
+run boot-completed
+printf '#!/bin/sh\necho value=1\n' > "$T/bin/magisk"; chmod +x "$T/bin/magisk"
+ok "Magisk built-in Zygisk is a rival" '[ "$(boot r4)" = safe ] && grep -qx "rival=magisk" "$T/work/boot_guard.status"'
+run boot-completed
+printf '#!/bin/sh\necho value=0\n' > "$T/bin/magisk"
+ok "Magisk Zygisk off is no rival" '[ "$(boot r5)" = normal ]'
+rm -f "$T/bin/magisk"
+
 echo "diagnostics: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -418,6 +418,45 @@ mixing) and leaves `.apply_pending`. The WebUI then shows "Apply": a userspace r
 stopped) and the boot stages (new one started; `post-fs-data.sh` clears the mark). Without
 `ksud soft-reboot` the card says to reboot. Managers without hot install install as before.
 
+## YukiZygisk, and other Zygisk implementations on the same phone (2026-12)
+
+YukiZygisk is now a standalone module with its own LKM for KernelSU, YukiSU and APatch, so it can
+meet KriZygisk on the same phone. It is watched weekly with YukiSU and NyaZygisk
+(`.github/workflows/upstream-watch.yml`, `.github/upstream-watch.json`: one issue labelled
+`upstream-watch` with the commits after the last reviewed ones).
+
+Where KriZygisk stands against YukiZygisk (commits 23.11-04.12, KriZygisk at `3323466`):
+
+| YukiZygisk | KriZygisk | Next step |
+|---|---|---|
+| Inline engine with W^X pools, BTI-safe islands, FEAT_CMPBR (28.11) | Dobby with our quiesce and code writes; stubs carry `bti jc`, the return from a Dobby trampoline into the middle of a BTI-guarded function is not verified | K1: a ZN test module inline-hooks a `libc.so` function on the OnePlus 15 (BTI/PAC) and calls the original; on SIGILL, take the BTI-safe relocation (Apache-2.0, attributed as YukiPLT) |
+| ZN inline chains, duplicate guard, unhook of an unloaded library | chains and duplicate guard; no unhook of an already unloaded library | review with the watch |
+| Clean mount namespace before `unshare` (04.12) | same in the `unshare` hook; under `kernel_hiding` the kernel unmounts after setuid | K3: mount-ID gap self-check for a DenyList app |
+| Pure Zygisk switch (01.12) | none | K4: "Zygisk only" without the ZN loader and IPC, after a reboot |
+| Safe mode told apart from a failed injection (27.11-03.12) | crash guard and safe mode; the WebUI now also tells "another Zygisk is on" apart | K5: "injection did not complete" as its own state |
+| Kernel injection without ptrace | ptrace; KRILIKD's exec gate keeps init untraced | K6: after the exec gate is proven on the phone |
+
+Another implementation next to KriZygisk is handled in three places, none of which disables,
+removes or edits another module:
+
+- **Install** (`customize.sh`, not part of the installed size): stops when another implementation
+  would run after the reboot (enabled, or installed and waiting for a reboot, or Magisk's own
+  Zygisk on). A provider is a known id (`rezygisk`, `yukizygisk`, `onyxzygisk`, `zygisksu` under
+  another directory) or a module shipping a Zygisk daemon, ptrace injector or `libzygisk.so`;
+  Zygisk modules (`zygisk/*.so`) are not. A disabled one warns. YukiSU with its built-in
+  YukiZygisk staged warns, since its ksud then disables other Zygisk modules. Leftovers - names
+  with "zygisk" under `/data/adb`, its boot-script directories and `/data/system_de` that no
+  installed module owns by directory or id, and YukiSU's staged payload under a ksud that is not
+  YukiSU's - are listed; Vol+ moves them aside under their full path with a manifest.
+- **Boot** (`diagnostics.sh guard`, post-fs-data): with another implementation enabled, the boot
+  runs without KriZygisk (`boot_guard.status` `state=rival`, `rival=<names>`), not counted as a
+  failed boot; the card, Action and WebUI name it.
+- **ASB** reads `state`, `rival` and the kept leftovers (count and names, never paths) for its
+  device page and asbdiag.
+
+Host tests: `module/test/providers/run.sh` (installer) and `module/test/diagnostics/run.sh`
+(boot), under busybox ash, mksh and dash.
+
 ## Updating the hook engines (manual workflow)
 
 Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,

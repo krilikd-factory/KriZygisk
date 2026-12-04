@@ -1,0 +1,34 @@
+name: Upstream watch
+
+# Once a week: new commits of YukiZygisk, YukiSU and NyaZygisk after the last reviewed ones
+# (.github/upstream-watch.json) go into one issue labelled upstream-watch. Read-only towards the
+# upstreams; it never changes this repository's code.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Only print the report (no issue)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/upstream_watch.py --self-test
+          if [ "${{ inputs.check_only }}" = "true" ]; then
+            python3 .github/scripts/upstream_watch.py
+          else
+            python3 .github/scripts/upstream_watch.py --issue
+          fi
