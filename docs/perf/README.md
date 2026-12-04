@@ -19,3 +19,21 @@ What the script reads: boot event times, `/proc/<pid>/smaps_rollup` and `status`
 of processes whose command line names zygiskd / zygisk-ptrace / zygisk-monitor, and
 `am start -S -W` TotalTime of the system Settings app. What it does not read: serial, IMEI,
 accounts, network identifiers, the package list.
+
+## Choosing the v3.2 defaults: anonymous memory and the custom linker
+
+The first install starts with `anonymous_memory=1` and `custom_linker=1`. Whether that is the
+right default is decided by numbers from the phone, not by expectation. The script records the
+two settings and the boot it ran in, so every result file says what it measured.
+
+1. In the KriZygisk WebUI set *Anonymous memory* and *Custom linker* to the combination under
+   test (start with both on, then both off; one change per round), reboot, wait 3 minutes.
+2. `su -c sh /sdcard/Download/kz_measure.sh <label> 10` with a label per boot
+   (e.g. `on_1`, `on_2`, `on_3`, `off_1`, ...). Reboot between passes: settings apply only to
+   apps started afterwards, and each boot is one sample.
+3. Three boots per combination, then on a computer:
+   `python3 kz_compare.py kz_measure_*.txt`
+   It groups the files by the recorded settings, counts a boot once, and prints the median Settings
+   cold start (with the spread between boots), Zygote64 PSS, the provider's own PSS and
+   `boot_progress_enable_screen` per combination. A gap smaller than the spread is reported as
+   "within spread": the default then stays as it is.

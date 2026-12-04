@@ -15,6 +15,13 @@ rss() { awk '/^VmRSS:/ { print $2; exit }' "/proc/$1/status" 2>/dev/null; }
   echo "label=$LABEL"
   echo "android=$(getprop ro.build.version.release) sdk=$(getprop ro.build.version.sdk) kernel=$(uname -r)"
   echo "uptime_s=$(cut -d' ' -f1 /proc/uptime)"
+  # Which boot and which KriZygisk settings this pass ran under (v3.2 default choice: anonymous
+  # memory and the custom linker on/off). boot_id is a random per-boot value, not a device id.
+  echo "boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+  for k in anonymous_memory custom_linker; do
+    v=$(sed -n "s/^$k=//p" /data/system_de/nyazygisk/config.prop 2>/dev/null | head -n1)
+    echo "config $k=${v:-unset}"
+  done
   # Boot milestones (ms since boot) from the events buffer, if it still holds them.
   logcat -b events -d 2>/dev/null | grep -E 'boot_progress_(start|preload_start|preload_end|system_run|ams_ready|enable_screen)' \
     | sed -n 's/.*\(boot_progress_[a-z_]*\): *\([0-9]*\).*/\1=\2/p' | sort -u
