@@ -11,7 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sched.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -681,6 +683,52 @@ static void module_dir_and_namespaces(void) {
     stop(&w);
 }
 
+// AdAway lost its systemless hosts after KriZygisk replaced Zygisk Next (Bugs topic, 04.12):
+// granted-root apps are switched to the cached Root namespace, and the daemon used to cache it
+// by joining the requester's namespace. That namespace may still be Zygote's own, which Zygote
+// strips of module mounts at its first app fork, so Root lost them too. The Root snapshot is
+// now a copy: a mount the requester drops after caching stays visible in it.
+static int root_ns_child(void) {
+    if (unshare(CLONE_NEWNS) != 0 || mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) return 10;
+    char dir[] = "/tmp/kz-rootns-XXXXXX";
+    if (mkdtemp(dir) == NULL || mount("tmpfs", dir, "tmpfs", 0, "size=64k") != 0) return 11;
+    char *f = xasprintf("%s/hosts", dir);
+    put(f, "module hosts\n");
+    zkd_cache_mount_namespace(getpid());
+    int ns = -1;
+    for (int i = 0; i < 100 && ns < 0; i++) {
+        ns = zkd_update_mount_namespace(ZKD_NS_ROOT);
+        if (ns < 0) usleep(20000);
+    }
+    if (ns < 0) return 12;
+    struct stat a, b;
+    if (fstat(ns, &a) != 0 || stat("/proc/self/ns/mnt", &b) != 0) return 13;
+    if (a.st_ino == b.st_ino) return 14; // joined, not copied
+    if (umount2(dir, MNT_DETACH) != 0) return 15; // Zygote strips the module mount
+    pid_t c = fork();
+    if (c == 0) _exit(setns(ns, CLONE_NEWNS) == 0 && access(f, R_OK) == 0 ? 0 : 1);
+    int st = 0;
+    waitpid(c, &st, 0);
+    rmdir(dir);
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : 16;
+}
+
+static void root_namespace_is_a_snapshot(void) {
+    if (geteuid() != 0) {
+        fprintf(stderr, "root namespace snapshot: skipped (needs root for unshare/mount)\n");
+        return;
+    }
+    struct world w = world();
+    start(&w);
+    pid_t c = fork();
+    if (c == 0) _exit(root_ns_child());
+    int st = 0;
+    waitpid(c, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "child status %d (14: Root ns joined, 16: module mount lost)",
+          WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+    stop(&w);
+}
+
 const struct test_case tests_e2e[] = {
         {"e2e::startup_reports_and_status_files", startup_reports_and_status_files},
         {"e2e::read_modules_memfd_sealed", read_modules_memfd_sealed},
@@ -695,5 +743,6 @@ const struct test_case tests_e2e[] = {
         {"e2e::bad_requests_fail_closed", bad_requests_fail_closed},
         {"e2e::command_line_and_single_instance", command_line_and_single_instance},
         {"e2e::module_dir_and_namespaces", module_dir_and_namespaces},
+        {"e2e::root_namespace_is_a_snapshot", root_namespace_is_a_snapshot},
         {NULL, NULL},
 };

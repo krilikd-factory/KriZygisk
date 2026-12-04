@@ -1,8 +1,8 @@
 // mount.rs: caching the clean and the root mount namespace for the injector.
 //
 // A namespace is kept alive by a descriptor of /proc/<helper>/ns/mnt, taken from a helper child
-// that entered Zygote's namespace (and, for the clean one, unshared and detached every module
-// mount). Every allocation happens before fork(): the child of this multi-threaded daemon makes
+// that entered Zygote's namespace and unshared a copy of it (and, for the clean one, detached
+// every module mount in that copy). Every allocation happens before fork(): the child of this multi-threaded daemon makes
 // async-signal-safe system calls only.
 #include <errno.h>
 #include <fcntl.h>
@@ -159,8 +159,12 @@ bool zd_ns_save(int pid, int type) {
             _exit(2);
         }
         close(fd);
+        // Both namespaces are copies, not the requester's own: system_server asks right after
+        // the fork, often before it has left Zygote's namespace, and Zygote later detaches the
+        // module mounts from that namespace itself. A joined Root namespace lost them too, so a
+        // granted-root app (AdAway's systemless hosts, 04.12) no longer saw its module's files.
+        if (unshare(CLONE_NEWNS) != 0) _exit(3);
         if (type == NS_CLEAN) {
-            if (unshare(CLONE_NEWNS) != 0) _exit(3);
             for (size_t i = 0; i < targets.n; i++) umount2(targets.v[i], MNT_DETACH);
         }
         char sig = 0;
