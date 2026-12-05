@@ -104,7 +104,7 @@ bool wait_for(int ms, bool (*f)(void *), void *ctx) {
 // ---------------------------------------------------------------------------------------------
 // Runner
 
-extern const struct test_case tests_watch[], tests_cg[], tests_kh[], tests_misc[], tests_e2e[];
+extern const struct test_case tests_watch[], tests_cg[], tests_kh[], tests_misc[], tests_magisk[], tests_e2e[];
 
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
@@ -114,7 +114,7 @@ int main(int argc, char **argv) {
         jobs = atoi(argv[2]);
         argi = 3;
     }
-    const struct test_case *groups[] = {tests_misc, tests_watch, tests_cg, tests_kh, tests_e2e};
+    const struct test_case *groups[] = {tests_misc, tests_magisk, tests_watch, tests_cg, tests_kh, tests_e2e};
     const struct test_case *all[256];
     size_t n = 0;
     for (size_t g = 0; g < sizeof(groups) / sizeof(*groups); g++)

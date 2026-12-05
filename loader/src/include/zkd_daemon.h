@@ -75,7 +75,8 @@ bool zkd_ping_heartbeat(void);
 /// entry, otherwise asked over the socket. 0 on failure.
 uint32_t zkd_get_process_flags(uid_t uid);
 
-void zkd_cache_mount_namespace(pid_t pid);
+/// true once the daemon answered that both snapshots (Root, then Clean) are cached.
+bool zkd_cache_mount_namespace(pid_t pid);
 
 /// A descriptor of the cached namespace, or -1.
 int zkd_update_mount_namespace(enum zkd_mount_namespace type);

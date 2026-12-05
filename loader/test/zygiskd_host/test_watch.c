@@ -111,7 +111,7 @@ static struct running *start_with(struct env *e, zd_inotify_init_fn init,
     r->on_initial = on_initial;
     r->cfg = e->cfg;
     struct zd_watch_hooks h = {on_batch, on_failure, r};
-    r->watcher = zd_watch_spawn(e->cfg, e->list, &h, &r->status, init);
+    r->watcher = zd_watch_spawn(e->cfg, e->list, NULL, &h, &r->status, init);
     return r;
 }
 
@@ -863,7 +863,7 @@ static void packages_list_watch_unavailable_keeps_config_watch(void) {
     memset(&status, 0, sizeof(status));
     struct zd_watch_hooks h = {plu_batch, plu_fail, &x};
     char *missing = xasprintf("%s/no-such-dir/packages.list", e.t);
-    struct zd_watcher *w = zd_watch_spawn(e.cfg, missing, &h, &status, zd_inotify_init);
+    struct zd_watcher *w = zd_watch_spawn(e.cfg, missing, NULL, &h, &status, zd_inotify_init);
     CHECK(w != NULL);
     CHECK(wait_for(2000, plu_ge1, &x));
     CHECK(atomic_load(&status.list_watch) == LW_UNAVAILABLE);
@@ -883,20 +883,76 @@ static void classify_list_names_and_self_gone(void) {
     uint8_t b[128];
     const char *n = "packages.list";
     size_t l = rec(b, 3, IN_MOVED_TO, n, 16);
-    CHECK(zd_watch_classify_list(b, l, 3, n).relevant == 1);
+    CHECK(zd_watch_classify_list(b, l, 3, n, -1).relevant == 1);
     l = rec(b, 3, IN_CLOSE_WRITE, n, 16);
-    CHECK(zd_watch_classify_list(b, l, 3, n).relevant == 1);
+    CHECK(zd_watch_classify_list(b, l, 3, n, -1).relevant == 1);
     l = rec(b, 4, IN_MOVED_TO, n, 16);
-    CHECK(zd_watch_classify_list(b, l, 3, n).relevant == 0);
+    CHECK(zd_watch_classify_list(b, l, 3, n, -1).relevant == 0);
     l = rec(b, 3, IN_MOVED_TO, "packages.list.tmp", 24);
-    struct zd_actions a = zd_watch_classify_list(b, l, 3, n);
+    struct zd_actions a = zd_watch_classify_list(b, l, 3, n, -1);
     CHECK(a.relevant == 0 && a.ignored == 1);
     l = rec(b, 3, IN_DELETE_SELF, NULL, 0);
-    CHECK(zd_watch_classify_list(b, l, 3, n).rewatch);
+    CHECK(zd_watch_classify_list(b, l, 3, n, -1).rewatch);
     l = overflow_record(b);
     b[l++] = 9, b[l++] = 9;
-    a = zd_watch_classify_list(b, l, 3, n);
+    a = zd_watch_classify_list(b, l, 3, n, -1);
     CHECK(a.overflow && !a.rewatch);
+}
+
+// Under Magisk the list descriptor also watches magisk.db's directory: a DenyList or root
+// grant change (magisk.db written in place, a journal created and removed) makes a batch,
+// other files there do not, and the packages.list watch keeps working.
+static void magisk_db_watch_batches_on_change(void) {
+    struct env e = env("mdb");
+    char *db = xasprintf("%s/adb/magisk.db", e.t), *adb = xasprintf("%s/adb", e.t);
+    mkdirs(adb);
+    put(db, "v1");
+    struct plu x = {.store = zd_store_new(e.cfg, e.list)};
+    struct zd_watch_status status;
+    memset(&status, 0, sizeof(status));
+    struct zd_watch_hooks h = {plu_batch, plu_fail, &x};
+    struct zd_watcher *w = zd_watch_spawn(e.cfg, e.list, db, &h, &status, zd_inotify_init);
+    CHECK(w != NULL);
+    CHECK(wait_for(2000, plu_ge1, &x));
+    CHECK(atomic_load(&status.list_watch) == LW_ACTIVE && atomic_load(&status.db_watch) == LW_ACTIVE);
+    char *other = xasprintf("%s/adb/modules.img", e.t), *journal = xasprintf("%s-journal", db);
+    put(other, "x");
+    sleep_ms(600);
+    CHECK(atomic_load(&x.n) == 1, "an unrelated file in /data/adb made a batch");
+    // In place, as magiskd writes it (the file stays open there: IN_MODIFY).
+    FILE *f = fopen(db, "r+");
+    CHECK(f != NULL);
+    fputs("v2", f);
+    fflush(f);
+    CHECK(wait_for(2000, plu_ge2, &x), "a magisk.db write made no batch");
+    fclose(f);
+    sleep_ms(600);
+    int n = atomic_load(&x.n);
+    put(journal, "j");
+    CHECK(unlink(journal) == 0);
+    for (int i = 0; i < 100 && atomic_load(&x.n) == n; i++) sleep_ms(20);
+    CHECK(atomic_load(&x.n) > n, "the journal made no batch");
+    struct zd_excl_stats st = zd_store_stats(x.store);
+    char *text = zd_watch_render_status(&status, &st, 0);
+    CHECK(strstr(text, "app_list_watch=active\nmagisk_db_watch=active\n") != NULL, "%s", text);
+    CHECK(zd_watch_stop_and_join(w, 2000));
+    zd_store_free(x.store);
+    free(text), free(other), free(journal), free(db), free(adb);
+    env_free(&e);
+}
+
+static void classify_list_magisk_db_prefix(void) {
+    uint8_t b[128];
+    size_t l = rec(b, 5, IN_MODIFY, "magisk.db-wal", 16);
+    CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).relevant == 1);
+    l = rec(b, 5, IN_DELETE, "magisk.db-journal", 24);
+    CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).relevant == 1);
+    l = rec(b, 5, IN_MODIFY, "packages.list", 16); // the other directory's name, wrong wd
+    CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).ignored == 1);
+    l = rec(b, 3, IN_MODIFY, "packages.list", 16); // IN_MODIFY alone is not a list rewrite
+    CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).ignored == 1);
+    l = rec(b, 5, IN_MODIFY, "magisk", 8);
+    CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).ignored == 1);
 }
 
 const struct test_case tests_watch[] = {
@@ -926,5 +982,7 @@ const struct test_case tests_watch[] = {
         {"tests::packages_list_watch_reconciles_on_change", packages_list_watch_reconciles_on_change},
         {"tests::packages_list_watch_unavailable_keeps_config_watch", packages_list_watch_unavailable_keeps_config_watch},
         {"tests::classify_list_names_and_self_gone", classify_list_names_and_self_gone},
+        {"tests::magisk_db_watch_batches_on_change", magisk_db_watch_batches_on_change},
+        {"tests::classify_list_magisk_db_prefix", classify_list_magisk_db_prefix},
         {NULL, NULL},
 };

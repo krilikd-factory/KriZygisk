@@ -15,13 +15,13 @@ CC="${CC:-clang}"
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/kz_zygiskd_host.XXXXXX")"
 [ -n "${KEEP:-}" ] || trap 'rm -rf "$OUT"' EXIT
 
-PORTABLE=(util ipc settings exclude config_watch crash_guard kernel_hiding pool)
+PORTABLE=(util ipc settings exclude config_watch crash_guard kernel_hiding pool magisk)
 ALL=(main zygiskd companion mount root_impl "${PORTABLE[@]}")
 DEFS=(-D_GNU_SOURCE -DZD_HOST_TEST -DZYGISK_DEBUG -DZKSU_VERSION=\"host-test\"
       -DMIN_APATCH_VERSION=10762 -DMIN_KSU_VERSION=11575 -DMAX_KSU_VERSION=20000 -DMIN_MAGISK_VERSION=26402)
 FLAGS=(-g -O1 -std=gnu18 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers
        "${DEFS[@]}" -pthread -I"$HERE/shim" -I"$SRC/daemon" -I"$HERE")
-TESTS=(test_main test_watch test_cg test_kh test_misc e2e host_paths)
+TESTS=(test_main test_watch test_cg test_kh test_misc test_magisk e2e host_paths)
 CLIENT=(daemon socket_utils) # the loader's own client side of the protocol (loader/src/common)
 
 build() { # name extra-flags...

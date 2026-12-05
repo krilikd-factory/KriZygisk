@@ -432,10 +432,7 @@ static void daemon_scenarios() {
              {accept_(), expect(1), send_(u8(0)), end_(), accept_(), expect(5), send_("\x01\x02"), end_()},
              [] { return flags_str(zygiskd::GetProcessFlags(1)); });
 
-    scenario("cache_ns", {accept_(), expect(1 + 4), end_()}, [] {
-        zygiskd::CacheMountNamespace(4242);
-        return std::string("void");
-    });
+    // CacheMountNamespace now waits for an answer byte: checked in extra_scenarios().
     (void) A_CACHE_NS;
 
     scenario("update_ns_not_cached", {accept_(), expect(2), send_(u8(0)), end_()},
@@ -799,6 +796,11 @@ static void extra_scenarios() {
     scenario("report_module_loads_refused", {accept_(), expect(1 + 8 + 13 + 8), send_(u8(0)), end_()}, [] {
         return std::to_string(zkd_report_module_loads("system_server", nullptr, nullptr, 0));
     });
+    // CacheMountNamespace waits for the daemon's answer (both snapshots cached, or not).
+    auto cache_ns = [] { return std::to_string(zkd_cache_mount_namespace(4242)); };
+    scenario("cache_ns_ack", {accept_(), expect(1 + 4), send_(u8(1)), end_()}, cache_ns);
+    scenario("cache_ns_refused", {accept_(), expect(1 + 4), send_(u8(0)), end_()}, cache_ns);
+    scenario("cache_ns_no_answer", {accept_(), expect(1 + 4), end_()}, cache_ns);
     auto plan = [] {
         auto p = zygiskd::GetZnPlan("com.example", "/system/bin/app_process64", 1);
         std::string r = std::to_string(p.size()) + ":";

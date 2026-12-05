@@ -275,6 +275,8 @@ jobs:
         run: bash loader/test/jni_sigs_host/run.sh
       - name: Thread quiesce
         run: bash loader/test/quiesce_host/run.sh
+      - name: Mounts Zygote keeps
+        run: bash loader/test/zygote_unmount_host/run.sh
       - name: diagnostics.sh (busybox ash)
         run: bash module/test/diagnostics/run.sh
       - name: Safe mode in every late entry point

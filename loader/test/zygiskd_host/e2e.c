@@ -85,12 +85,17 @@ static struct world world(void) {
     mkdirs(sys), mkdirs(bin);
     put(w.list, LIST);
     put(w.cfg, "exclude_apps=com.example.alpha\n");
-    char *magisk = join(bin, "magisk"), *pm = join(bin, "pm");
-    script(magisk, "case \"$1\" in -V) echo 26402;; -v) echo '26.4:MAGISK:R';;\n"
-                   "--sqlite) case \"$2\" in *policies*uid=10077*) echo 1;; *requester*) echo value=com.kz.nomanager;;\n"
-                   "*denylist*com.deny.app*) echo 1;; esac;; esac");
-    script(pm, "[ \"$4\" = 10088 ] && echo package:com.deny.app");
-    free(magisk), free(pm), free(sys), free(bin);
+    // No `pm`: the DenyList is resolved through packages.list. The policies answer and a
+    // failing magiskd (sqlite_fails) are files the cases change.
+    char *magisk = join(bin, "magisk"), *pol = join(bin, "policies"), *db = join(w.root, "data/adb/magisk.db");
+    put(pol, "uid=10077\n");
+    put(db, "db");
+    char *body = xasprintf("case \"$1\" in -V) echo 26402;; -v) echo '26.4:MAGISK:R';;\n"
+                           "--sqlite) [ -f '%s/sqlite_fails' ] && exit 1; case \"$2\" in *policies*) cat '%s';;\n"
+                           "*requester*) echo value=com.kz.nomanager;; *denylist*) echo package_name=com.deny.app;; esac;; esac",
+                           bin, pol);
+    script(magisk, body);
+    free(body), free(magisk), free(pol), free(db), free(sys), free(bin);
     w.lib = xstrdup(getenv("ZD_TESTMOD"));
     w.znlib = xstrdup(getenv("ZD_TESTZN"));
     add_module(&w, "modA", w.lib);
@@ -334,6 +339,71 @@ static void process_flags_and_shared_cache(void) {
     stop(&w);
 }
 
+static bool shm_has(int shm, uint32_t uid) {
+    bool found;
+    shm_flags(shm, uid, &found);
+    return found;
+}
+
+struct shm_gone {
+    int shm;
+    uint32_t uid;
+};
+static bool shm_gone(void *p) {
+    struct shm_gone *g = p;
+    return !shm_has(g->shm, g->uid);
+}
+static bool shm_there(void *p) { return !shm_gone(p); }
+
+// A root grant changed in the Magisk app: magisk.db is written, the watcher reads it again and
+// clears the shared cache, so Zygote does not keep the old answer (before f1e7add's port the
+// cache kept it until something else cleared it).
+static void magisk_db_change_clears_cached_flags(void) {
+    struct world w = world();
+    start(&w);
+    char *ws = join(w.cfgdir, "watcher.status");
+    wait_file_has(ws, "magisk_db_watch=active", 3000);
+    uint32_t base = F_WANT_REPORT | F_ROOT_IS_MAGISK;
+    CHECK(zkd_get_process_flags(10077) == (base | F_GRANTED_ROOT));
+    int shm = zkd_get_shared_memory_fd();
+    struct shm_gone g = {shm, 10077};
+    CHECK(shm >= 0 && wait_for(3000, shm_there, &g), "the answer was not cached");
+    char *pol = join(w.root, "bin/policies"), *db = join(w.root, "data/adb/magisk.db");
+    put(pol, "uid=10050\n");
+    put(db, "db changed");
+    CHECK(wait_for(3000, shm_gone, &g), "the cached answer stayed after magisk.db changed");
+    CHECK(zkd_get_process_flags(10077) == base);
+    CHECK(zkd_get_process_flags(10050) == (base | F_GRANTED_ROOT));
+    close(shm);
+    free(pol), free(db), free(ws);
+    stop(&w);
+}
+
+// magiskd not answering yet: the flags go out without the Magisk answers and are not cached;
+// once magisk.db can be read they are right and cached.
+static void unread_magisk_db_is_not_cached(void) {
+    struct world w = world();
+    char *fails = join(w.root, "bin/sqlite_fails"), *db = join(w.root, "data/adb/magisk.db");
+    put(fails, "");
+    start(&w);
+    char *ws = join(w.cfgdir, "watcher.status");
+    wait_file_has(ws, "magisk_db_watch=active", 3000);
+    uint32_t base = F_WANT_REPORT | F_ROOT_IS_MAGISK;
+    CHECK(zkd_get_process_flags(10077) == base);
+    int shm = zkd_get_shared_memory_fd();
+    sleep_ms(300); // a cache insert would follow the answer
+    CHECK(shm >= 0 && !shm_has(shm, 10077), "an answer without magisk.db was cached");
+    CHECK(unlink(fails) == 0);
+    CHECK(zkd_get_process_flags(10077) == (base | F_GRANTED_ROOT));
+    // The daemon caches after it answered: wait for it.
+    struct shm_gone g = {shm, 10077};
+    CHECK(wait_for(3000, shm_there, &g), "the answer after magisk.db was read is not cached");
+    CHECK(has_log(&w, "W zygiskd64: magisk.db unreadable; keeping the last answers"));
+    close(shm);
+    free(fails), free(db), free(ws);
+    stop(&w);
+}
+
 static void report_module_loads_writes_status(void) {
     struct world w = world();
     start(&w);
@@ -379,7 +449,7 @@ static void untrusted_peer_is_refused(void) {
     waitpid(c, &st, 0);
     CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "child failed");
     CHECK(has_log(&w, "W zygiskd64: ReadModules: rejecting request from untrusted peer Some(10123)"));
-    CHECK(has_log(&w, "W zygiskd64: GetProcessFlags: rejecting request from non-root peer for uid 10077"));
+    CHECK(has_log(&w, "W zygiskd64: GetProcessFlags: rejecting request from non-root peer Some(10123)"));
     stop(&w);
 }
 
@@ -666,9 +736,11 @@ static void module_dir_and_namespaces(void) {
     CHECK(fstatat(d, "zygisk/x86_64.so", &st, 0) == 0, "not the module directory");
     close(d);
     CHECK(zkd_update_mount_namespace(ZKD_NS_CLEAN) < 0, "nothing cached yet");
-    // Caching needs CAP_SYS_ADMIN (setns/unshare); either way it must answer, not hang.
-    zkd_cache_mount_namespace(getpid());
+    // Caching needs CAP_SYS_ADMIN (setns/unshare); either way it must answer, not hang, and
+    // the answer says whether the snapshots are there.
+    bool cached = zkd_cache_mount_namespace(getpid());
     int ns = zkd_update_mount_namespace(ZKD_NS_ROOT);
+    CHECK(cached == (ns >= 0), "answered %d, Root ns %d", cached, ns);
     if (ns >= 0) {
         char p[64], l[64];
         snprintf(p, sizeof(p), "/proc/self/fd/%d", ns);
@@ -694,12 +766,9 @@ static int root_ns_child(void) {
     if (mkdtemp(dir) == NULL || mount("tmpfs", dir, "tmpfs", 0, "size=64k") != 0) return 11;
     char *f = xasprintf("%s/hosts", dir);
     put(f, "module hosts\n");
-    zkd_cache_mount_namespace(getpid());
-    int ns = -1;
-    for (int i = 0; i < 100 && ns < 0; i++) {
-        ns = zkd_update_mount_namespace(ZKD_NS_ROOT);
-        if (ns < 0) usleep(20000);
-    }
+    // The answer comes once both snapshots exist (NyaZygisk 0840a99): no retry needed.
+    if (!zkd_cache_mount_namespace(getpid())) return 17;
+    int ns = zkd_update_mount_namespace(ZKD_NS_ROOT);
     if (ns < 0) return 12;
     struct stat a, b;
     if (fstat(ns, &a) != 0 || stat("/proc/self/ns/mnt", &b) != 0) return 13;
@@ -729,10 +798,56 @@ static void root_namespace_is_a_snapshot(void) {
     stop(&w);
 }
 
+// The Clean snapshot detaches module mounts in its own copy. A copy of a shared mount is a
+// peer of the original, so without MS_SLAVE in the helper that unmount reached the requester's
+// namespace too (NyaZygisk 0840a99): here the requester's "magisk" mount must survive.
+static int clean_ns_child(void) {
+    if (unshare(CLONE_NEWNS) != 0 || mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) return 10;
+    // Unmounts propagate through the parent: the module mount sits on a shared parent.
+    char dir[] = "/tmp/kz-cleanns-XXXXXX";
+    if (mkdtemp(dir) == NULL || mount("tmpfs", dir, "tmpfs", 0, "size=64k") != 0) return 11;
+    char *sub = xasprintf("%s/m", dir), *f = xasprintf("%s/m/su", dir);
+    if (mount(NULL, dir, NULL, MS_SHARED, NULL) != 0 || mkdir(sub, 0755) != 0 ||
+        mount("magisk", sub, "tmpfs", 0, "size=64k") != 0)
+        return 12;
+    put(f, "module file\n");
+    if (!zkd_cache_mount_namespace(getpid())) return 13;
+    int ns = zkd_update_mount_namespace(ZKD_NS_CLEAN);
+    if (ns < 0) return 14;
+    pid_t c = fork();
+    if (c == 0) _exit(setns(ns, CLONE_NEWNS) == 0 && access(f, F_OK) != 0 ? 0 : 1);
+    int st = 0;
+    waitpid(c, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) return 15; // still mounted in the Clean copy
+    int r = access(f, R_OK) == 0 ? 0 : 16;                 // gone from the requester as well
+    umount2(sub, MNT_DETACH);
+    umount2(dir, MNT_DETACH);
+    rmdir(dir);
+    return r;
+}
+
+static void clean_namespace_unmount_stays_inside(void) {
+    if (geteuid() != 0) {
+        fprintf(stderr, "clean namespace propagation: skipped (needs root for unshare/mount)\n");
+        return;
+    }
+    struct world w = world();
+    start(&w);
+    pid_t c = fork();
+    if (c == 0) _exit(clean_ns_child());
+    int st = 0;
+    waitpid(c, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "child status %d (15: not detached in Clean, 16: detached in the requester)",
+          WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+    stop(&w);
+}
+
 const struct test_case tests_e2e[] = {
         {"e2e::startup_reports_and_status_files", startup_reports_and_status_files},
         {"e2e::read_modules_memfd_sealed", read_modules_memfd_sealed},
         {"e2e::process_flags_and_shared_cache", process_flags_and_shared_cache},
+        {"e2e::magisk_db_change_clears_cached_flags", magisk_db_change_clears_cached_flags},
+        {"e2e::unread_magisk_db_is_not_cached", unread_magisk_db_is_not_cached},
         {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
         {"e2e::untrusted_peer_is_refused", untrusted_peer_is_refused},
         {"e2e::zn_plan_and_report", zn_plan_and_report},
@@ -744,5 +859,6 @@ const struct test_case tests_e2e[] = {
         {"e2e::command_line_and_single_instance", command_line_and_single_instance},
         {"e2e::module_dir_and_namespaces", module_dir_and_namespaces},
         {"e2e::root_namespace_is_a_snapshot", root_namespace_is_a_snapshot},
+        {"e2e::clean_namespace_unmount_stays_inside", clean_namespace_unmount_stays_inside},
         {NULL, NULL},
 };

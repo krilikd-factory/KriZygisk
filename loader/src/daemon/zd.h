@@ -22,18 +22,24 @@
 #ifdef ZD_HOST_TEST
 // Host test builds: the same paths under $ZD_ROOT (loader/test/zygiskd_host/host_shim.c).
 extern const char *zd_path_config, *zd_path_config_dir, *zd_path_packages, *zd_path_modules,
-        *zd_path_tombstones;
+        *zd_path_tombstones, *zd_path_magisk_db, *zd_path_magisk_wal, *zd_path_user_de;
 #define ZD_CONFIG_PATH zd_path_config
 #define ZD_CONFIG_DIR zd_path_config_dir
 #define ZD_PACKAGES_LIST_PATH zd_path_packages
 #define ZD_MODULES_DIR zd_path_modules
 #define ZD_TOMBSTONE_DIR zd_path_tombstones
+#define ZD_MAGISK_DB zd_path_magisk_db
+#define ZD_MAGISK_WAL zd_path_magisk_wal
+#define ZD_USER_DE zd_path_user_de
 #else
 #define ZD_CONFIG_PATH "/data/system_de/nyazygisk/config.prop"
 #define ZD_CONFIG_DIR "/data/system_de/nyazygisk"
 #define ZD_PACKAGES_LIST_PATH "/data/system/packages.list"
 #define ZD_MODULES_DIR "/data/adb/modules"
 #define ZD_TOMBSTONE_DIR "/data/tombstones"
+#define ZD_MAGISK_DB "/data/adb/magisk.db"
+#define ZD_MAGISK_WAL ZD_MAGISK_DB "-wal"
+#define ZD_USER_DE "/data/user_de/0"
 #endif
 
 #if defined(__LP64__)
@@ -157,7 +163,7 @@ struct zd_spawn {
 /// for STDIO_PIPE), or -1 with errno.
 pid_t zd_spawn(const struct zd_spawn *s, int *out_fd);
 /// Command::output with stdout piped (stdin inherited, stderr per `err`); NULL if the spawn
-/// failed or the output is not UTF-8.
+/// failed, the tool did not exit with 0 or the output is not UTF-8.
 char *zd_run_capture(const char *prog, char *const *argv, uint8_t err, size_t *len);
 
 /// Hands freed heap back to the kernel (bionic mallopt M_PURGE_ALL / M_PURGE, looked up at
@@ -275,6 +281,13 @@ struct zd_fp {
     int64_t mtime_s, mtime_ns, ctime_s, ctime_ns;
 };
 
+/// Inode, size and both times of `path` (all zero, padding included, when it cannot be stat'ed),
+/// so two fingerprints compare with memcmp.
+struct zd_fp zd_fingerprint(const char *path);
+/// The app ids of `pkgs` (sorted) in packages.list at `list`, as ZD_APP_ID_BITS bits from
+/// 10000; a shared uid needs all its packages listed, or one with `any`. LE_* on failure.
+uint8_t zd_resolve_app_ids(const struct strv *pkgs, const char *list, uint8_t *bits, bool any);
+
 struct zd_excl_stats {
     uint64_t reload_total, reload_success, reload_unchanged, reload_error;
     bool has_last_result;
@@ -330,7 +343,7 @@ enum { WS_ACTIVE, WS_ANCESTOR, WS_LOST };
 enum { LW_OFF, LW_ACTIVE, LW_UNAVAILABLE };
 enum { TRIG_INITIAL, TRIG_EVENTS, TRIG_FULL };
 struct zd_watch_status {
-    atomic_uchar mode, watch_state, list_watch, last_error;
+    atomic_uchar mode, watch_state, list_watch, last_error, db_watch;
     _Atomic uint64_t coalesced_events_total, overflow_total, rewatch_total, batches_total,
             wakeups_total, ignored_events_total, interrupted_total;
 };
@@ -348,8 +361,8 @@ typedef int (*zd_inotify_init_fn)(void);
 int zd_inotify_init(void);
 struct zd_watcher;
 /// Starts the watcher thread; NULL (status degraded, on_failure run) when inotify is
-/// unavailable.
-struct zd_watcher *zd_watch_spawn(const char *config, const char *list,
+/// unavailable. `list` and `db` (files named with that prefix in its directory) are optional.
+struct zd_watcher *zd_watch_spawn(const char *config, const char *list, const char *db,
                                   const struct zd_watch_hooks *hooks,
                                   struct zd_watch_status *status, zd_inotify_init_fn init);
 /// Wakes and joins the thread within `timeout_ms`; frees the handle when it did.
@@ -365,7 +378,7 @@ struct zd_actions {
 struct zd_actions zd_watch_classify(const uint8_t *buf, size_t n, int dir_wd, int anc_wd,
                                     const char *config_name, const char *anc_next);
 struct zd_actions zd_watch_classify_list(const uint8_t *buf, size_t n, int list_wd,
-                                         const char *list_name);
+                                         const char *list_name, int db_wd);
 char *zd_watch_render_status(const struct zd_watch_status *w, const struct zd_excl_stats *s,
                              uint64_t generation);
 
@@ -472,6 +485,21 @@ bool zd_pool_submit(struct zd_pool *p, intptr_t job);
 size_t zd_pool_workers(struct zd_pool *p);
 
 // ---------------------------------------------------------------------------------------------
+// magisk.c: Magisk's answers from one snapshot of magisk.db and packages.list
+
+enum { ZD_V_NONE, ZD_V_SUPPORTED, ZD_V_TOO_OLD };
+enum { ZD_MG_GRANTED, ZD_MG_DENIED, ZD_MG_MANAGER };
+int zd_mg_detect(void);
+/// Reads magisk.db (`magisk --sqlite`) and packages.list again if their files changed; true
+/// when an answer may have changed (the generation rose).
+bool zd_mg_refresh(void);
+/// Whether magisk.db was read at least once.
+bool zd_mg_loaded(void);
+uint64_t zd_mg_generation(void);
+/// ZD_MG_*: granted root, on the DenyList (by app id), the manager.
+bool zd_mg_query(int what, int32_t uid);
+
+// ---------------------------------------------------------------------------------------------
 // Android-only parts: root_impl.c, mount.c, companion.c, zygiskd.c, main.c
 
 enum { ROOT_NONE, ROOT_TOO_OLD, ROOT_MULTIPLE, ROOT_APATCH, ROOT_KERNELSU, ROOT_MAGISK };
@@ -482,6 +510,13 @@ bool zd_root_uid_granted_root(int32_t uid);
 bool zd_root_uid_should_umount(int32_t uid);
 bool zd_root_uid_is_manager(int32_t uid);
 void zd_root_take_over_umount(void);
+/// Magisk: re-reads magisk.db and packages.list if their files changed; true when an answer
+/// may have changed (the shared cache is stale). Other roots: false.
+bool zd_root_refresh(void);
+/// Rises whenever zd_root_refresh reports a change (0 for roots without a snapshot).
+uint64_t zd_root_generation(void);
+/// Whether answers may go into the shared cache: Magisk's once magisk.db was read.
+bool zd_root_cacheable(void);
 void zd_root_hand_umount_to_kernel(void);
 
 enum { NS_CLEAN = 0, NS_ROOT = 1 };

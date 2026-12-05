@@ -184,15 +184,20 @@ uint32_t zkd_get_process_flags(uid_t uid) {
     return flags;
 }
 
-void zkd_cache_mount_namespace(pid_t pid) {
+// Waits for the daemon's 1-byte answer (NyaZygisk 0840a99): the caller, system_server right
+// after its fork, goes on only once both snapshots exist, so Zygote cannot be asked to fork an
+// app (and detach module mounts from its own namespace) before the Root copy was taken.
+bool zkd_cache_mount_namespace(pid_t pid) {
     int fd = zkd_connect(1);
     if (fd == -1) {
         PLOGE("CacheMountNamespace");
-        return;
+        return false;
     }
-    zkd_write_u8(fd, ZKD_CACHE_MOUNT_NAMESPACE);
-    zkd_write_u32(fd, (uint32_t) pid);
+    // A refusal or failure is logged by the daemon.
+    bool ok = zkd_write_u8(fd, ZKD_CACHE_MOUNT_NAMESPACE) && zkd_write_u32(fd, (uint32_t) pid) &&
+              zkd_read_u8(fd) == 1;
     close_keep_errno(fd);
+    return ok;
 }
 
 int zkd_update_mount_namespace(enum zkd_mount_namespace type) {

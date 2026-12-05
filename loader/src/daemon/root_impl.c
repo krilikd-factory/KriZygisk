@@ -1,5 +1,6 @@
 // root_impl/{mod,apatch,kernelsu,magisk}.rs: which root solution is active, detected once at
-// startup, and its answers about uids (root grant, DenyList/umount list, manager).
+// startup, and its answers about uids (root grant, DenyList/umount list, manager). Magisk's
+// are in magisk.c.
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -30,7 +31,9 @@ static bool uid_owns(const char *path, int32_t uid) {
 // ---------------------------------------------------------------------------------------------
 // APatch
 
-enum { V_NONE, V_SUPPORTED, V_TOO_OLD };
+#define V_NONE ZD_V_NONE
+#define V_SUPPORTED ZD_V_SUPPORTED
+#define V_TOO_OLD ZD_V_TOO_OLD
 
 static int apatch_detect(void) {
     char *argv[] = {"apd", "-V", NULL};
@@ -234,121 +237,12 @@ static void ksu_set_kernel_umount(bool on) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Magisk
-
-static const char *magisk_pkg; // the detected variant's package
-
-static char *magisk(char *const *argv) { return zd_run_capture("magisk", argv, STDIO_NULL, NULL); }
-
-static int magisk_detect(void) {
-    char *argv[] = {"magisk", "-V", NULL};
-    char *out = magisk(argv);
-    if (out == NULL) return V_NONE;
-    const char *p = out;
-    size_t n = strlen(out);
-    trim(&p, &n);
-    int64_t v;
-    bool ok = parse_int(p, n, INT32_MIN, INT32_MAX, &v);
-    free(out);
-    if (!ok) return V_NONE;
-    // As a side effect of a successful version check, the variant is cached.
-    char *argv2[] = {"magisk", "-v", NULL};
-    char *var = magisk(argv2);
-    magisk_pkg = "com.topjohnwu.magisk";
-    if (var && strstr(var, "alpha")) {
-        LOGI("Detected Magisk variant: %s", "alpha");
-        magisk_pkg = "io.github.vvb2060.magisk";
-    } else if (var && strstr(var, "kitsune")) {
-        LOGI("Detected Magisk variant: %s", "kitsune");
-        magisk_pkg = "io.github.huskydg.magisk";
-    } else {
-        LOGI("Detected official Magisk variant.");
-    }
-    free(var);
-    return v >= MIN_MAGISK_VERSION ? V_SUPPORTED : V_TOO_OLD;
-}
-
-static bool magisk_sqlite_nonempty(const char *query) {
-    char *argv[] = {"magisk", "--sqlite", (char *) query, NULL};
-    char *out = magisk(argv);
-    if (out == NULL) return false;
-    const char *p = out;
-    size_t n = strlen(out);
-    trim(&p, &n);
-    free(out);
-    return n != 0;
-}
-
-static bool magisk_granted_root(int32_t uid) {
-    char q[96];
-    snprintf(q, sizeof(q), "SELECT 1 FROM policies WHERE uid=%d AND policy=2 LIMIT 1", uid);
-    return magisk_sqlite_nonempty(q);
-}
-
-static bool magisk_should_umount(int32_t uid) {
-    char u[16];
-    snprintf(u, sizeof(u), "%d", uid);
-    char *argv[] = {"pm", "list", "packages", "--uid", u, NULL};
-    char *list = zd_run_capture("pm", argv, STDIO_NULL, NULL);
-    if (list == NULL) return false;
-    char *pkg = NULL;
-    const char *cur = list, *end = list + strlen(list), *l;
-    size_t len;
-    while (next_line(&cur, end, &l, &len)) {
-        trim(&l, &len);
-        if (starts_lit(l, len, "package:")) {
-            const char *s = l + 8, *sp = memchr(s, ' ', len - 8);
-            pkg = xstrndup(s, sp ? (size_t) (sp - s) : len - 8);
-            break;
-        }
-    }
-    free(list);
-    if (pkg == NULL) return false;
-    char *q = xasprintf("SELECT 1 FROM denylist WHERE package_name=\"%s\" LIMIT 1", pkg);
-    bool r = magisk_sqlite_nonempty(q);
-    free(q);
-    free(pkg);
-    return r;
-}
-
-static bool magisk_is_manager(int32_t uid) {
-    // The 'requester' package from the database first, the cached variant as the fallback.
-    char *argv[] = {"magisk", "--sqlite", "SELECT value FROM strings WHERE key=\"requester\" LIMIT 1", NULL};
-    char *out = magisk(argv);
-    if (out != NULL) {
-        const char *p = out;
-        size_t n = strlen(out);
-        trim(&p, &n);
-        if (starts_lit(p, n, "value=")) {
-            char *path = xasprintf("/data/user_de/0/%.*s", (int) (n - 6), p + 6);
-            struct stat st;
-            bool have = stat(path, &st) == 0;
-            free(path);
-            if (have) {
-                free(out);
-                return st.st_uid == (uid_t) uid;
-            }
-        }
-        free(out);
-    }
-    if (magisk_pkg != NULL) {
-        char *path = xasprintf("/data/user_de/0/%s", magisk_pkg);
-        struct stat st;
-        bool have = stat(path, &st) == 0;
-        free(path);
-        if (have) return st.st_uid == (uid_t) uid;
-    }
-    LOGD("Could not determine Magisk manager UID.");
-    return false;
-}
-
-// ---------------------------------------------------------------------------------------------
 // Dispatch
 
 void zd_root_setup(void) {
     int ap = apatch_detect();
     ksu_version = ksu_detect();
-    int mg = magisk_detect();
+    int mg = zd_mg_detect();
     int count = (ap != V_NONE) + (ksu_version != V_NONE) + (mg != V_NONE);
     if (count > 1) g_root = ROOT_MULTIPLE;
     else if (ap != V_NONE) g_root = ap == V_SUPPORTED ? ROOT_APATCH : ROOT_TOO_OLD;
@@ -361,7 +255,7 @@ bool zd_root_uid_granted_root(int32_t uid) {
     switch (g_root) {
         case ROOT_APATCH: return apatch_query(uid, true);
         case ROOT_KERNELSU: return ksu_granted_root(uid);
-        case ROOT_MAGISK: return magisk_granted_root(uid);
+        case ROOT_MAGISK: return zd_mg_query(ZD_MG_GRANTED, uid);
         default: return false;
     }
 }
@@ -370,7 +264,7 @@ bool zd_root_uid_should_umount(int32_t uid) {
     switch (g_root) {
         case ROOT_APATCH: return apatch_query(uid, false);
         case ROOT_KERNELSU: return ksu_should_umount(uid);
-        case ROOT_MAGISK: return magisk_should_umount(uid);
+        case ROOT_MAGISK: return zd_mg_query(ZD_MG_DENIED, uid);
         default: return false;
     }
 }
@@ -379,10 +273,16 @@ bool zd_root_uid_is_manager(int32_t uid) {
     switch (g_root) {
         case ROOT_APATCH: return uid_owns("/data/user_de/0/me.bmax.apatch", uid);
         case ROOT_KERNELSU: return ksu_is_manager(uid);
-        case ROOT_MAGISK: return magisk_is_manager(uid);
+        case ROOT_MAGISK: return zd_mg_query(ZD_MG_MANAGER, uid);
         default: return false;
     }
 }
+
+bool zd_root_refresh(void) { return g_root == ROOT_MAGISK && zd_mg_refresh(); }
+
+uint64_t zd_root_generation(void) { return g_root == ROOT_MAGISK ? zd_mg_generation() : 0; }
+
+bool zd_root_cacheable(void) { return g_root != ROOT_MAGISK || zd_mg_loaded(); }
 
 void zd_root_take_over_umount(void) {
     if (g_root == ROOT_KERNELSU) ksu_set_kernel_umount(false);

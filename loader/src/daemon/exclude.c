@@ -157,7 +157,7 @@ static bool pkg_in(const struct strv *pkgs, const char *s, size_t n) {
     return false;
 }
 
-static uint8_t resolve_app_ids(const struct strv *pkgs, const char *list, uint8_t *bits) {
+uint8_t zd_resolve_app_ids(const struct strv *pkgs, const char *list, uint8_t *bits, bool any) {
     memset(bits, 0, ZD_APP_ID_BITS / 8);
     if (pkgs->n == 0) return LE_NONE;
     char *text;
@@ -165,7 +165,7 @@ static uint8_t resolve_app_ids(const struct strv *pkgs, const char *list, uint8_
     uint8_t e;
     if (read_bounded(list, MAX_PACKAGES_LIST_BYTES, &text, &n, &e) != 1) return LE_PACKAGES_LIST;
     // packages.list: "<package> <uid> <debuggable> <dataDir> <seinfo> <gids>". Packages sharing
-    // one uid are all excluded or none is.
+    // one uid are all excluded or none is; with `any`, one listed package puts the uid on.
     uint32_t *total = calloc(ZD_APP_ID_BITS, sizeof(uint32_t));
     uint32_t *excluded = calloc(ZD_APP_ID_BITS, sizeof(uint32_t));
     if (total == NULL || excluded == NULL) abort();
@@ -183,7 +183,8 @@ static uint8_t resolve_app_ids(const struct strv *pkgs, const char *list, uint8_
         if (pkg_in(pkgs, name, nl)) excluded[app_id - AID_APP_START]++;
     }
     for (size_t i = 0; i < ZD_APP_ID_BITS; i++)
-        if (excluded[i] > 0 && total[i] == excluded[i]) bits[i / 8] |= (uint8_t) (1u << (i % 8));
+        if (excluded[i] > 0 && (any || total[i] == excluded[i]))
+            bits[i / 8] |= (uint8_t) (1u << (i % 8));
     free(total);
     free(excluded);
     free(text);
@@ -198,7 +199,7 @@ static bool monotonic_ms(uint64_t *out) {
 }
 
 // Inode, size and both times: the gate that keeps a lookup from re-reading unchanged files.
-static struct zd_fp fingerprint(const char *path) {
+struct zd_fp zd_fingerprint(const char *path) {
     struct zd_fp f;
     memset(&f, 0, sizeof(f));
     struct stat st;
@@ -214,11 +215,9 @@ static struct zd_fp fingerprint(const char *path) {
     return f;
 }
 
+// zd_fingerprint zeroes the whole struct first, so memcmp compares exactly the fields.
 static bool fp_eq(const struct zd_fp *a, const struct zd_fp *b) {
-    return a->some == b->some &&
-           (!a->some || (a->dev == b->dev && a->ino == b->ino && a->size == b->size &&
-                         a->mtime_s == b->mtime_s && a->mtime_ns == b->mtime_ns &&
-                         a->ctime_s == b->ctime_s && a->ctime_ns == b->ctime_ns));
+    return memcmp(a, b, sizeof(*a)) == 0;
 }
 
 static bool config_eq(const struct zd_excl_config *a, const struct zd_excl_config *b) {
@@ -263,9 +262,9 @@ void zd_store_set_degraded(struct zd_store *s, bool on) { atomic_store(&s->degra
 bool zd_store_degraded(struct zd_store *s) { return atomic_load(&s->degraded); }
 
 static struct zd_rc reconcile_locked(struct zd_store *s, bool force) {
-    struct zd_fp cfg_fp = fingerprint(s->config);
+    struct zd_fp cfg_fp = zd_fingerprint(s->config);
     struct zd_fp list_fp =
-            s->active.pkgs.n == 0 && s->initialized ? s->list_fp : fingerprint(s->list);
+            s->active.pkgs.n == 0 && s->initialized ? s->list_fp : zd_fingerprint(s->list);
     if (!force && s->initialized) {
         bool list_same = s->active.pkgs.n == 0 || fp_eq(&list_fp, &s->list_fp);
         if ((fp_eq(&cfg_fp, &s->config_fp) && list_same) ||
@@ -290,8 +289,8 @@ static struct zd_rc reconcile_locked(struct zd_store *s, bool force) {
     uint8_t bits[ZD_APP_ID_BITS / 8];
     struct zd_fp list_fp_now;
     if (err == LE_NONE) {
-        list_fp_now = fingerprint(s->list);
-        err = resolve_app_ids(&cfg.pkgs, s->list, bits);
+        list_fp_now = zd_fingerprint(s->list);
+        err = zd_resolve_app_ids(&cfg.pkgs, s->list, bits, false);
         if (err != LE_NONE) zd_excl_config_free(&cfg);
     }
     struct zd_rc result;

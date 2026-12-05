@@ -58,6 +58,7 @@ static void *ns_dlopen(const char *path, int flags) {
 
 typedef void (*companion_entry_fn)(int);
 
+// One client connection for a module's entry (Zygisk) or onModuleConnected (ZN, may be NULL).
 struct client {
     int fd;
     companion_entry_fn entry;
@@ -82,6 +83,44 @@ static void *handle_client(void *arg) {
 
 static const char *recv_error(int r) {
     return r == -2 ? "0 bytes read" : r == -3 ? "bad control message" : strerror(errno);
+}
+
+// Both companions after loading: the success reply, `loaded` (ZN), then one thread per client
+// descriptor the daemon hands over, until the daemon's end closes. `what` names it in the logs.
+static bool serve(int fd, const char *failed, const char *what, const char *name,
+                  void (*loaded)(void), void *(*thread)(void *), companion_entry_fn fn) {
+    if (!zd_write_u8(fd, 1)) {
+        LOGE("%s: Failed to send success reply", failed);
+        return false;
+    }
+    if (loaded) loaded();
+    for (;;) {
+        if (!zd_is_socket_alive(fd)) {
+            LOGI("Daemon socket closed, terminating %s for `%s`.", what, name);
+            return true;
+        }
+        int client = zd_recv_fd_passfd(fd);
+        if (client < 0) {
+            LOGE("%s: Failed to receive client FD: %s", failed, recv_error(client));
+            return false;
+        }
+        LOGV("New %s request for `%s` on fd=%d", what, name, client);
+        // A disconnected client must not bring the companion down for every other app.
+        if (!zd_write_u8(client, 1)) {
+            LOGW("Failed to write ack to %s client for `%s`: %s", what, name, strerror(errno));
+            close(client);
+            continue;
+        }
+        struct client *c = malloc(sizeof(*c));
+        if (c == NULL) abort();
+        c->fd = client;
+        c->entry = fn;
+        if (!zd_thread(thread, c, HANDLER_STACK, NULL)) {
+            LOGE("Failed to spawn %s handler thread for `%s`: %s", what, name, strerror(errno));
+            close(client);
+            free(c);
+        }
+    }
 }
 
 static bool run_companion(int fd) {
@@ -111,46 +150,14 @@ static bool run_companion(int fd) {
     if (entry == NULL) {
         LOGD("Module `%s` has no companion entry point.", name);
         bool ok = zd_write_u8(fd, 0);
-        if (!ok) LOGE("Companion process failed: Failed to send 'no entry' reply");
+        if (!ok) LOGE("%s: Failed to send 'no entry' reply", "Companion process failed");
         free(name);
         return ok;
     }
     LOGD("Companion entry point found for module `%s`", name);
-    if (!zd_write_u8(fd, 1)) {
-        LOGE("Companion process failed: Failed to send success reply");
-        free(name);
-        return false;
-    }
-    for (;;) {
-        if (!zd_is_socket_alive(fd)) {
-            LOGI("Daemon socket closed, terminating companion for `%s`.", name);
-            break;
-        }
-        int client = zd_recv_fd_passfd(fd);
-        if (client < 0) {
-            LOGE("Companion process failed: Failed to receive client FD: %s", recv_error(client));
-            free(name);
-            return false;
-        }
-        LOGV("New companion request for module `%s` on fd=`%d`", name, client);
-        // A disconnected client must not bring the companion down for every other app.
-        if (!zd_write_u8(client, 1)) {
-            LOGW("Failed to write ack to companion client for `%s`: %s", name, strerror(errno));
-            close(client);
-            continue;
-        }
-        struct client *c = malloc(sizeof(*c));
-        if (c == NULL) abort();
-        c->fd = client;
-        c->entry = entry;
-        if (!zd_thread(handle_client, c, HANDLER_STACK, NULL)) {
-            LOGE("Failed to spawn companion handler thread for `%s`: %s", name, strerror(errno));
-            close(client);
-            free(c);
-        }
-    }
+    bool ok = serve(fd, "Companion process failed", "companion", name, NULL, handle_client, entry);
     free(name);
-    return true;
+    return ok;
 }
 
 void zd_companion_entry(int fd) {
@@ -168,16 +175,11 @@ struct zn_companion_module {
     void (*on_module_connected)(int fd);
 };
 
-struct zn_client {
-    int fd;
-    void (*cb)(int);
-};
-
 static void *zn_handle(void *arg) {
-    struct zn_client c = *(struct zn_client *) arg;
+    struct client c = *(struct client *) arg;
     free(arg);
     // onModuleConnected owns and must close this fd itself (ZN API contract).
-    if (c.cb) c.cb(c.fd);
+    if (c.entry) c.entry(c.fd);
     else close(c.fd);
     return NULL;
 }
@@ -193,46 +195,13 @@ static bool run_zn_companion(const char *lib_path, int fd) {
     if (m == NULL) {
         LOGD("ZN module `%s` has no companion entry point.", lib_path);
         bool ok = zd_write_u8(fd, 0);
-        if (!ok) LOGE("ZN companion process failed: Failed to send 'no entry' reply");
+        if (!ok) LOGE("%s: Failed to send 'no entry' reply", "ZN companion process failed");
         return ok;
     }
-    void (*on_loaded)(void) = m->on_companion_loaded;
-    void (*on_connected)(int) = m->on_module_connected;
     LOGD("ZN companion entry point found for `%s`", lib_path);
-    if (!zd_write_u8(fd, 1)) {
-        LOGE("ZN companion process failed: Failed to send success reply");
-        return false;
-    }
-    if (on_loaded) on_loaded();
     // Each descriptor from the daemon is one connectCompanion() call of a module instance.
-    for (;;) {
-        if (!zd_is_socket_alive(fd)) {
-            LOGI("Daemon socket closed, terminating ZN companion for `%s`.", lib_path);
-            break;
-        }
-        int client = zd_recv_fd_passfd(fd);
-        if (client < 0) {
-            LOGE("ZN companion process failed: Failed to receive client FD: %s", recv_error(client));
-            return false;
-        }
-        LOGV("New ZN companion request for `%s` on fd=%d", lib_path, client);
-        uint8_t ack = 1;
-        if (write(client, &ack, 1) != 1) {
-            LOGE("Failed to write ack to ZN companion client for `%s`: fd=%d", lib_path, client);
-            close(client);
-            continue;
-        }
-        struct zn_client *c = malloc(sizeof(*c));
-        if (c == NULL) abort();
-        c->fd = client;
-        c->cb = on_connected;
-        if (!zd_thread(zn_handle, c, HANDLER_STACK, NULL)) {
-            LOGE("Failed to spawn ZN companion handler thread for `%s`: %s", lib_path, strerror(errno));
-            close(client);
-            free(c);
-        }
-    }
-    return true;
+    return serve(fd, "ZN companion process failed", "ZN companion", lib_path,
+                 m->on_companion_loaded, zn_handle, m->on_module_connected);
 }
 
 void zd_zn_companion_entry(const char *lib_path, int fd) {

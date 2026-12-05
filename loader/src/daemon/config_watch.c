@@ -12,6 +12,9 @@
 // - A failure of the watcher is reported to the caller (per-request reads, no shared cache).
 // - packages.list is watched on a second inotify descriptor; if that fails it is dropped
 //   (app_list_watch=unavailable) and re-tried only when the config watches are rebuilt.
+// - Under Magisk the same descriptor also watches magisk.db's directory (magisk.db and its
+//   -wal/-journal files, by the name prefix: a DenyList or root grant change), magisk_db_watch
+//   in the status.
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -31,6 +34,9 @@
     (IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_MOVED_FROM | IN_DELETE_SELF | IN_MOVE_SELF |    \
      IN_ONLYDIR)
 #define FILE_EVENTS (IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_MOVED_FROM)
+// magisk.db stays open in magiskd: its writes are IN_MODIFY, a journal comes and goes.
+#define DB_EVENTS (FILE_EVENTS | IN_MODIFY | IN_CREATE)
+#define DB_DIR_MASK (LIST_DIR_MASK | DB_EVENTS)
 #define SELF_GONE (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED)
 
 enum { ERR_INIT = 1, ERR_WATCH = 2, ERR_POLL = 3, ERR_READ = 4 };
@@ -79,7 +85,8 @@ struct zd_watcher {
     int dir_wd, anc_wd;
     char *anc_next;
     char *list_dir, *list_name; // NULL: not watched
-    int list_ino, list_wd;
+    char *db_dir;               // magisk.db's directory; NULL: not watched
+    int list_ino, list_wd, db_wd;
     zd_inotify_init_fn init;
     struct zd_watch_status *status;
     struct zd_watch_hooks hooks;
@@ -143,24 +150,22 @@ static bool establish(struct zd_watcher *w) {
 static void drop_list(struct zd_watcher *w) {
     if (w->list_ino >= 0) close(w->list_ino);
     w->list_ino = -1;
-    w->list_wd = -1;
-    atomic_store(&w->status->list_watch, LW_UNAVAILABLE);
+    w->list_wd = w->db_wd = -1;
+    if (w->list_name) atomic_store(&w->status->list_watch, LW_UNAVAILABLE);
+    if (w->db_dir) atomic_store(&w->status->db_watch, LW_UNAVAILABLE);
 }
 
 static void arm_list(struct zd_watcher *w) {
-    if (w->list_name == NULL || w->list_ino >= 0) return;
-    int fd = w->init();
-    if (fd >= 0) {
-        int wd = add_watch(fd, w->list_dir, LIST_DIR_MASK);
-        if (wd >= 0) {
-            w->list_ino = fd;
-            w->list_wd = wd;
-            atomic_store(&w->status->list_watch, LW_ACTIVE);
-            return;
-        }
-        close(fd);
-    }
+    if ((w->list_name == NULL && w->db_dir == NULL) || w->list_ino >= 0) return;
     drop_list(w);
+    int fd = w->init();
+    if (fd < 0) return;
+    if (w->list_name && (w->list_wd = add_watch(fd, w->list_dir, LIST_DIR_MASK)) >= 0)
+        atomic_store(&w->status->list_watch, LW_ACTIVE);
+    if (w->db_dir && (w->db_wd = add_watch(fd, w->db_dir, DB_DIR_MASK)) >= 0)
+        atomic_store(&w->status->db_watch, LW_ACTIVE);
+    if (w->list_wd >= 0 || w->db_wd >= 0) w->list_ino = fd;
+    else close(fd);
 }
 
 struct zd_actions zd_watch_classify(const uint8_t *buf, size_t n, int dir_wd, int anc_wd,
@@ -196,7 +201,7 @@ struct zd_actions zd_watch_classify(const uint8_t *buf, size_t n, int dir_wd, in
 }
 
 struct zd_actions zd_watch_classify_list(const uint8_t *buf, size_t n, int list_wd,
-                                         const char *list_name) {
+                                         const char *list_name, int db_wd) {
     struct zd_actions a = {0};
     const size_t head = sizeof(struct inotify_event);
     size_t off = 0;
@@ -208,10 +213,13 @@ struct zd_actions zd_watch_classify_list(const uint8_t *buf, size_t n, int list_
         const char *raw = (const char *) buf + off + head;
         size_t nl = strnlen(raw, ev.len);
         off = end;
+        bool db = ev.wd == db_wd && db_wd >= 0;
         if (ev.mask & IN_Q_OVERFLOW) a.overflow = true;
-        else if (ev.wd != list_wd || list_wd < 0) a.ignored++;
+        else if ((ev.wd != list_wd || list_wd < 0) && !db) a.ignored++;
         else if (ev.mask & SELF_GONE) a.rewatch = true;
-        else if (eq_lit(raw, nl, list_name) && (ev.mask & FILE_EVENTS)) a.relevant++;
+        else if (db ? starts_lit(raw, nl, "magisk.db") && (ev.mask & DB_EVENTS)
+                    : eq_lit(raw, nl, list_name) && (ev.mask & FILE_EVENTS))
+            a.relevant++;
         else a.ignored++;
     }
     return a;
@@ -237,7 +245,7 @@ static bool drain(struct zd_watcher *w, int fd, bool list, uint8_t *buf, size_t 
         }
         if (n == 0) return true;
         struct zd_actions a =
-                list ? zd_watch_classify_list(buf, (size_t) n, w->list_wd, w->list_name)
+                list ? zd_watch_classify_list(buf, (size_t) n, w->list_wd, w->list_name, w->db_wd)
                      : zd_watch_classify(buf, (size_t) n, w->dir_wd, w->anc_wd, w->config_name,
                                          w->anc_next);
         add_actions(total, &a);
@@ -387,7 +395,7 @@ static void *watch_thread(void *p) {
     return NULL;
 }
 
-struct zd_watcher *zd_watch_spawn(const char *config, const char *list,
+struct zd_watcher *zd_watch_spawn(const char *config, const char *list, const char *db,
                                   const struct zd_watch_hooks *hooks,
                                   struct zd_watch_status *status, zd_inotify_init_fn init) {
     int ino = init();
@@ -406,7 +414,7 @@ struct zd_watcher *zd_watch_spawn(const char *config, const char *list,
     w->init = init;
     w->status = status;
     w->hooks = *hooks;
-    w->dir_wd = w->anc_wd = w->list_wd = -1;
+    w->dir_wd = w->anc_wd = w->list_wd = w->db_wd = -1;
     w->list_ino = -1;
     w->anc_next = xstrdup("");
     char *dir = path_parent(config);
@@ -421,6 +429,7 @@ struct zd_watcher *zd_watch_spawn(const char *config, const char *list,
             free(ld);
         }
     }
+    if (db) w->db_dir = path_parent(db);
     atomic_init(&w->finished, false);
 #ifdef ZD_HOST_TEST
     int p[2] = {-1, -1};
@@ -449,6 +458,7 @@ struct zd_watcher *zd_watch_spawn(const char *config, const char *list,
         free(w->config_name);
         free(w->list_dir);
         free(w->list_name);
+        free(w->db_dir);
         free(w);
         return NULL;
     }
@@ -476,6 +486,7 @@ bool zd_watch_stop_and_join(struct zd_watcher *w, int timeout_ms) {
     free(w->config_name);
     free(w->list_dir);
     free(w->list_name);
+    free(w->db_dir);
     free(w);
     return true;
 }
@@ -495,6 +506,8 @@ char *zd_watch_render_status(const struct zd_watch_status *w, const struct zd_ex
     sb_addf(&b, "schema=1\nwatcher_mode=%s\nwatcher_watch_state=%s\napp_list_watch=%s\n",
             zd_wm_code(mode), zd_ws_code(atomic_load(&w->watch_state)),
             zd_lw_code(atomic_load(&w->list_watch)));
+    uint8_t db = atomic_load(&w->db_watch);
+    if (db != LW_OFF) sb_addf(&b, "magisk_db_watch=%s\n", zd_lw_code(db));
     sb_addf(&b, "reload_total=%llu\nreload_success=%llu\nreload_unchanged=%llu\nreload_error=%llu\n",
             (unsigned long long) s->reload_total, (unsigned long long) s->reload_success,
             (unsigned long long) s->reload_unchanged, (unsigned long long) s->reload_error);

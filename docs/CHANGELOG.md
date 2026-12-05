@@ -8,6 +8,7 @@
 - ⛔ Another Zygisk enabled later (installed after KriZygisk, or switched back on): that boot runs without KriZygisk, the other one runs alone, the card, Action and WebUI say which one, and it does not count as a failed boot. With one left, KriZygisk starts again at the next boot.
 - 🔭 Weekly upstream watch: new YukiZygisk, YukiSU and NyaZygisk commits after the last reviewed ones go into one issue.
 - 🧪 BTI probe (separate one-time module, not in the ZIP): tells whether an inline hook of a ZN module survives on BTI-guarded libc pages of an arm64 phone, stock and with the prepared fix. OnePlus 15 answered: stock hooks work (Dobby restores the patched page without PROT_BTI), no port needed.
+- 🧲 Magisk: process flags no longer start `pm` (a Java VM) and up to three `magisk --sqlite` per app at boot; one snapshot of magisk.db and packages.list is read again only when they change, a DenyList or root-grant change drops the cached flags at once (magisk.db is watched), and a failed `magisk` keeps the last answers. The cached Clean and Root namespaces are slaves, so Clean's unmounts no longer reach Zygote's or init's mounts, and system_server waits until both are cached. From NyaZygisk 0840a99 and f1e7add; the installed size does not grow.
 
 ---
 
@@ -17,6 +18,7 @@
 - ⛔ Другой Zygisk включили позже (поставили после KriZygisk или снова включили): эта загрузка идёт без KriZygisk, другой работает один; карточка, Action и WebUI называют его, неудачной загрузкой это не считается. Когда останется один, KriZygisk запустится со следующей загрузки.
 - 🔭 Еженедельное слежение за upstream: новые коммиты YukiZygisk, YukiSU и NyaZygisk после последних разобранных — в одном issue.
 - 🧪 Проба BTI (отдельный разовый модуль, не в ZIP): проверяет, переживает ли inline-хук ZN-модуля страницы libc под защитой BTI на arm64-телефоне — как сейчас и с подготовленным исправлением. OnePlus 15 ответил: обычные хуки работают (Dobby возвращает странице права без PROT_BTI), переносить ничего не нужно.
+- 🧲 Magisk: флаги процессов больше не запускают `pm` (Java VM) и до трёх `magisk --sqlite` на каждое приложение при загрузке; один снимок magisk.db и packages.list перечитывается только при их изменении, изменение DenyList или выдачи root сразу сбрасывает кэш флагов (magisk.db отслеживается), а при сбое `magisk` остаются прежние ответы. Сохранённые пространства Clean и Root стали slave, поэтому размонтирования в Clean больше не задевают подключения Zygote и init, а system_server ждёт, пока сохранятся оба. Из NyaZygisk 0840a99 и f1e7add; размер установки не вырос.
 
 ---
 

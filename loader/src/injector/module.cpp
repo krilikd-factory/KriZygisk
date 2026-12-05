@@ -24,6 +24,7 @@
 #include "solist.hpp"
 #include "misc.hpp"
 #include "zygisk.hpp"
+#include "zygote_unmount.hpp"
 #include "zn_api.hpp"
 #include "zn_hook.hpp"
 
@@ -716,31 +717,12 @@ bool abort_zygote_unmount(const std::vector<mount_info> &traces, uint32_t info_f
         return true;
     }
 
-    // Font overlay modules may mount files that the framework needs during early boot.
-    // Detaching them from zygote can cause crashes; fall back to per-process setns instead.
-    bool has_font_overlay = std::any_of(traces.begin(), traces.end(), [](const mount_info &trace) {
-        return trace.target.find("/font") != std::string::npos;
-    });
-    if (has_font_overlay) {
-        LOGV("abort unmounting zygote: font overlay detected");
-        return true;
-    }
-
-    // Protect /product overlays from direct zygote unmount.
-    // Only /product/bin is safe to unmount (system binaries, not resource overlays).
     bool is_magisk = info_flags & PROCESS_ROOT_IS_MAGISK;
-    bool has_product_overlay = std::any_of(traces.begin(), traces.end(), [&](const mount_info &trace) {
-        if (!trace.target.starts_with("/product")) return false;
-        if (trace.target.starts_with("/product/bin")) return false;
-        if (!is_magisk && trace.target != "/product") return false;
-        return true;
+    return std::any_of(traces.begin(), traces.end(), [&](const mount_info &trace) {
+        const char *why = zygote_keeps_mount(trace.target, trace.vfs_options, is_magisk);
+        if (why) LOGV("abort unmounting zygote: %s (%s)", why, trace.target.c_str());
+        return why != nullptr;
     });
-    if (has_product_overlay) {
-        LOGV("abort unmounting zygote: /product overlay detected");
-        return true;
-    }
-
-    return false;
 }
 
 void ZygiskContext::nativeForkAndSpecialize_pre() {

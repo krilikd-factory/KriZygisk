@@ -75,6 +75,14 @@ if ! grep -A3 '^== zn_plan_implausible_count$' "$OUT/extra.txt" | grep -q 'resul
     sed -n '/^== zn_plan_/,$p' "$OUT/extra.txt" | head -40
     fail=1
 fi
+# CacheMountNamespace: the 5-byte request, then true only on an answer byte of 1.
+if ! grep -q 'daemon: \[conn\]0292100000|' "$OUT/extra.txt" || ! grep -A2 '^== cache_ns_ack$' "$OUT/extra.txt" | grep -q 'result: 1$' \
+    || ! grep -A3 '^== cache_ns_refused$' "$OUT/extra.txt" | grep -q 'result: 0$' \
+    || ! grep -A3 '^== cache_ns_no_answer$' "$OUT/extra.txt" | grep -q 'result: 0$'; then
+    echo "FAIL: CacheMountNamespace answer"
+    sed -n '/^== cache_ns/,/^== zn_plan/p' "$OUT/extra.txt"
+    fail=1
+fi
 if ! diff -u "$OUT/old.txt" "$OUT/new.txt" > "$OUT/diff.txt"; then
     echo "FAIL: C transcript differs from the C++ reference ($BASE):"
     cat "$OUT/diff.txt"
@@ -95,5 +103,5 @@ if grep 'leaked fds:' "$OUT/new.txt" | grep -vq 'leaked fds: 0$'; then
     grep -B4 'leaked fds: [^0]' "$OUT/new.txt"
     fail=1
 fi
-[ "$fail" -eq 0 ] && echo "common_host: $scenarios scenarios, C == C++ ($BASE), ASan/UBSan clean; 4 new-request checks"
+[ "$fail" -eq 0 ] && echo "common_host: $scenarios scenarios, C == C++ ($BASE), ASan/UBSan clean; 5 new-request checks"
 exit "$fail"

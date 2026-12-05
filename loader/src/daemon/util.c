@@ -598,9 +598,11 @@ char *zd_run_capture(const char *prog, char *const *argv, uint8_t err, size_t *l
         if (b.len < 1024 * 1024) sb_add(&b, buf, (size_t) r);
     }
     close(fd);
-    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
     }
-    if (!utf8_valid(sb_str(&b), b.len)) {
+    // A tool that failed (non-zero exit, killed) has no answer (NyaZygisk f1e7add).
+    if (st != 0 || !utf8_valid(sb_str(&b), b.len)) {
         sb_free(&b);
         return NULL;
     }

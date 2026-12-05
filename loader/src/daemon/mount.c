@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -164,6 +165,11 @@ bool zd_ns_save(int pid, int type) {
         // module mounts from that namespace itself. A joined Root namespace lost them too, so a
         // granted-root app (AdAway's systemless hosts, 04.12) no longer saw its module's files.
         if (unshare(CLONE_NEWNS) != 0) _exit(3);
+        // Slaves (NyaZygisk 0840a99): a copy of a shared mount is a peer of the original, so
+        // the Clean copy's unmounts below would reach the requester's namespace (and init's
+        // where they are peers). A slave still receives what init mounts later (vold). The raw
+        // syscall keeps mount() out of the import table.
+        syscall(SYS_mount, NULL, "/", NULL, MS_SLAVE | MS_REC, NULL);
         if (type == NS_CLEAN) {
             for (size_t i = 0; i < targets.n; i++) umount2(targets.v[i], MNT_DETACH);
         }

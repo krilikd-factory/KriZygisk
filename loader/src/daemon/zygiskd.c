@@ -295,13 +295,18 @@ struct shm_insert {
     uint32_t uid, flags;
 };
 
+// The exclusion and root-snapshot generations together: both only rise, so the sum is unchanged
+// exactly when neither changed.
 static uint64_t excl_generation(void *ctx) {
     (void) ctx;
-    return zd_store_generation(zd_excl());
+    return zd_store_generation(zd_excl()) + zd_root_generation();
 }
+// Magisk answers are cached only once magisk.db was read and while it is watched: nothing else
+// would clear them after a DenyList or root grant change.
 static bool cache_allowed(void *ctx) {
     (void) ctx;
-    return atomic_load(&g_cache_allowed);
+    return atomic_load(&g_cache_allowed) && zd_root_cacheable() &&
+           (zd_root_get() != ROOT_MAGISK || atomic_load(&g_watch_status.db_watch) == LW_ACTIVE);
 }
 
 static void shm_insert(void *ctx) {
@@ -433,7 +438,8 @@ static void on_batch(void *ctx, int trigger) {
     (void) ctx;
     // Publish first (generation up), then clear the cache.
     struct zd_rc r = zd_store_reconcile(zd_excl());
-    if (zd_rc_changed(r)) invalidate_process_flag_cache();
+    bool root = zd_root_refresh();
+    if (root || zd_rc_changed(r)) invalidate_process_flag_cache();
     atomic_store(&g_cache_allowed, true);
     reload_denylist_mode();
     write_watcher_status(true);
@@ -457,7 +463,8 @@ static void spawn_config_watcher(void) {
     if (atomic_exchange(&started, true)) return;
     atomic_store(&g_watch_status_set, true);
     struct zd_watch_hooks h = {on_batch, on_failure, NULL};
-    zd_watch_spawn(ZD_CONFIG_PATH, ZD_PACKAGES_LIST_PATH, &h, &g_watch_status, zd_inotify_init);
+    const char *db = zd_root_get() == ROOT_MAGISK ? ZD_MAGISK_DB : NULL;
+    zd_watch_spawn(ZD_CONFIG_PATH, ZD_PACKAGES_LIST_PATH, db, &h, &g_watch_status, zd_inotify_init);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1164,21 +1171,18 @@ static void write_zn_state_file(void) {
 
 static bool trusted(int64_t peer) { return peer == 0 || peer == AID_SYSTEM; }
 
-static bool handle_get_process_flags(int fd, int64_t peer) {
+// Legitimate callers ask while still zygote/root; a specialized app must not probe other uids,
+// so it gets an empty, uncached answer (gate).
+static bool handle_get_process_flags(int fd) {
     uint32_t raw;
     RD(zd_read_u32(fd, &raw), "read uid");
     int32_t uid = (int32_t) raw;
-    // Legitimate callers ask while still zygote/root; a specialized app must not probe other
-    // uids, so it gets an empty, uncached answer.
-    if (peer != 0) {
-        LOGW("GetProcessFlags: rejecting request from non-root peer for uid %d", uid);
-        WR(zd_write_u32(fd, 0));
-        return true;
-    }
     uint32_t flags = 0;
     bool kernel_owns = zd_kh_kernel_owns();
-    // The exclusion generation this answer is computed from (see cache_guard).
-    uint64_t gen = zd_store_generation(zd_excl());
+    // Magisk: a changed magisk.db or packages.list is read again first.
+    if (zd_root_refresh()) invalidate_process_flag_cache();
+    // The generations this answer is computed from (see cache_guard).
+    uint64_t rgen = zd_root_generation(), gen = zd_store_generation(zd_excl());
     if (zd_root_uid_is_manager(uid)) {
         flags |= PROCESS_IS_MANAGER;
     } else {
@@ -1215,20 +1219,15 @@ static bool handle_get_process_flags(int fd, int64_t peer) {
     }
     LOGV("Flags for UID %d: %#x", uid, flags);
     WR(zd_write_u32(fd, flags));
-    if (uid >= 0) cache_process_flags((uint32_t) uid, flags, gen);
+    if (uid >= 0) cache_process_flags((uint32_t) uid, flags, gen + rgen);
     return true;
 }
 
-static bool handle_update_mount_namespace(int fd, int64_t peer) {
+// Only zygote/root mid-specialize needs these (setns needs CAP_SYS_ADMIN anyway; gate).
+static bool handle_update_mount_namespace(int fd) {
     uint8_t type;
     RD(zd_read_u8(fd, &type), "read namespace");
     if (type > NS_ROOT) return fail("Invalid MountNamespace value: %u", type);
-    // Only zygote/root mid-specialize needs these (setns needs CAP_SYS_ADMIN anyway).
-    if (peer != 0) {
-        LOGW("UpdateMountNamespace: rejecting request from non-root peer");
-        WR(zd_write_u8(fd, 0));
-        return true;
-    }
     void *ref;
     int ns = zd_ns_get(type, &ref);
     if (ns >= 0) {
@@ -1548,46 +1547,60 @@ static bool notify_controller(int32_t value) {
     return true;
 }
 
+// Who may ask (G_TRUSTED: root or system; G_ROOT: root), and what a refused peer reads.
+enum { G_TRUSTED = 1, G_ROOT = 2, G_U8 = 4, G_USIZE = 8, G_U32 = 16 };
+static const uint8_t gate[ACTION_COUNT] = {
+        [PING_HEARTBEAT] = G_TRUSTED,
+        [GET_PROCESS_FLAGS] = G_ROOT | G_U32,
+        [UPDATE_MOUNT_NAMESPACE] = G_ROOT | G_U8,
+        [CACHE_MOUNT_NAMESPACE] = G_TRUSTED | G_U8,
+        [READ_MODULES] = G_TRUSTED | G_USIZE,
+        [GET_MODULE_DIR] = G_TRUSTED,
+        [ZYGOTE_RESTART] = G_ROOT,
+        [SYSTEM_SERVER_STARTED_ACTION] = G_TRUSTED,
+        [GET_SHARED_MEMORY_FD] = G_ROOT | G_U8,
+        [GET_ZN_PLAN] = G_TRUSTED | G_USIZE,
+        [REPORT_ZN_MODULE] = G_TRUSTED | G_U8,
+        [REFRESH_MODULES] = G_ROOT | G_U8,
+        [REGISTER_ZN_COMPANION_BROKER] = G_ROOT | G_U8,
+        [REPORT_MODULE_LOADS] = G_TRUSTED | G_U8,
+};
+static const char *const names[ACTION_COUNT] = {
+        "PingHeartbeat", "GetProcessFlags", "CacheMountNamespace", "UpdateMountNamespace",
+        "ReadModules", "RequestCompanionSocket", "GetModuleDir", "ZygoteRestart",
+        "SystemServerStarted", "GetSharedMemoryFd", "RequestZnCompanionSocket", "GetZnPlan",
+        "ReportZnModule", "RefreshModules", "RegisterZnCompanionBroker", "ReportModuleLoads"};
+
 static bool handle(int fd) {
     uint8_t action;
     RD(zd_read_u8(fd, &action), "read action");
     if (action >= ACTION_COUNT) return fail("Invalid daemon action code: %u", action);
     int64_t peer = zd_peer_uid(fd);
     char pb[32];
-#ifdef ZYGISK_DEBUG
-    static const char *const names[ACTION_COUNT] = {
-            "PingHeartbeat", "GetProcessFlags", "CacheMountNamespace", "UpdateMountNamespace",
-            "ReadModules", "RequestCompanionSocket", "GetModuleDir", "ZygoteRestart",
-            "SystemServerStarted", "GetSharedMemoryFd", "RequestZnCompanionSocket", "GetZnPlan",
-            "ReportZnModule", "RefreshModules", "RegisterZnCompanionBroker", "ReportModuleLoads"};
     LOGV("New daemon action: %s (peer_uid=%s)", names[action], peer_dbg(peer, pb));
-#endif
+    uint8_t g = gate[action];
+    if ((g & G_ROOT && peer != 0) || (g & G_TRUSTED && !trusted(peer))) {
+        LOGW("%s: rejecting request from %s peer %s", names[action],
+             g & G_ROOT ? "non-root" : "untrusted", peer_dbg(peer, pb));
+        if (g & G_U8) WR(zd_write_u8(fd, 0));
+        if (g & G_USIZE) WR(zd_write_usize(fd, 0));
+        if (g & G_U32) WR(zd_write_u32(fd, 0));
+        return true;
+    }
     switch (action) {
         case CACHE_MOUNT_NAMESPACE: {
+            // Only zygote/root (for its own pid, before dropping privileges) and a
+            // late-injected system_server get here (gate); nobody else may poison the cache.
             uint32_t pid;
             RD(zd_read_u32(fd, &pid), "read pid");
-            // Only zygote/root (for its own pid, before dropping privileges) and a
-            // late-injected system_server call this; nobody else may poison the cache.
-            if (!trusted(peer)) {
-                LOGW("CacheMountNamespace: rejecting request from untrusted peer %s for pid %d",
-                     peer_dbg(peer, pb), (int32_t) pid);
-                return true;
-            }
-            if (!zd_ns_save((int32_t) pid, NS_CLEAN)) return fail("caching the clean mount namespace failed");
-            if (!zd_ns_save((int32_t) pid, NS_ROOT)) return fail("caching the root mount namespace failed");
-            return true;
+            // Root first, then Clean, and the answer only once both are cached: the caller
+            // waits for it (NyaZygisk 0840a99).
+            bool ok = zd_ns_save((int32_t) pid, NS_ROOT) && zd_ns_save((int32_t) pid, NS_CLEAN);
+            WR(zd_write_u8(fd, ok));
+            return ok || fail("caching the mount namespaces failed");
         }
-        case PING_HEARTBEAT:
-            if (!trusted(peer)) {
-                LOGW("PingHeartbeat: rejecting request from untrusted peer %s", peer_dbg(peer, pb));
-                return true;
-            }
-            return notify_controller(ZYGOTE_INJECTED);
+        case PING_HEARTBEAT: return notify_controller(ZYGOTE_INJECTED);
         case ZYGOTE_RESTART: {
-            if (peer != 0) {
-                LOGW("ZygoteRestart: rejecting request from non-root peer %s", peer_dbg(peer, pb));
-                return true;
-            }
             LOGI("Zygote restarted, dropping companions, resetting mount namespaces, and rescanning modules.");
             zd_ns_reset();
             // Companions served a framework that no longer exists: drop them first and
@@ -1611,18 +1624,8 @@ static bool handle(int fd) {
             if (!refresh_modules()) LOGW("Serving the previous module snapshot: %s", t_err);
             return true;
         }
-        case SYSTEM_SERVER_STARTED_ACTION:
-            if (!trusted(peer)) {
-                LOGW("SystemServerStarted: rejecting request from untrusted peer %s", peer_dbg(peer, pb));
-                return true;
-            }
-            return notify_controller(SYSTEM_SERVER_STARTED);
+        case SYSTEM_SERVER_STARTED_ACTION: return notify_controller(SYSTEM_SERVER_STARTED);
         case REFRESH_MODULES: {
-            if (peer != 0) {
-                LOGW("RefreshModules: rejecting request from non-root peer %s", peer_dbg(peer, pb));
-                WR(zd_write_u8(fd, 0));
-                return true;
-            }
             uint8_t ok = 1;
             if (!refresh_modules()) {
                 LOGW("Failed to refresh the module snapshot: %s", t_err);
@@ -1631,29 +1634,13 @@ static bool handle(int fd) {
             WR(zd_write_u8(fd, ok));
             return true;
         }
-        case GET_PROCESS_FLAGS: return handle_get_process_flags(fd, peer);
-        case UPDATE_MOUNT_NAMESPACE: return handle_update_mount_namespace(fd, peer);
-        case READ_MODULES:
-            if (!trusted(peer)) {
-                LOGW("ReadModules: rejecting request from untrusted peer %s", peer_dbg(peer, pb));
-                WR(zd_write_usize(fd, 0));
-                return true;
-            }
-            return handle_read_modules(fd);
+        case GET_PROCESS_FLAGS: return handle_get_process_flags(fd);
+        case UPDATE_MOUNT_NAMESPACE: return handle_update_mount_namespace(fd);
+        case READ_MODULES: return handle_read_modules(fd);
         case REQUEST_COMPANION_SOCKET: return handle_request_companion_socket(fd);
         case REQUEST_ZN_COMPANION_SOCKET: return handle_request_zn_companion_socket(fd);
-        case GET_MODULE_DIR:
-            if (!trusted(peer)) {
-                LOGW("GetModuleDir: rejecting request from untrusted peer %s", peer_dbg(peer, pb));
-                return true;
-            }
-            return handle_get_module_dir(fd);
+        case GET_MODULE_DIR: return handle_get_module_dir(fd);
         case GET_SHARED_MEMORY_FD:
-            if (peer != 0) {
-                LOGW("GetSharedMemoryFd: rejecting request from non-root peer %s", peer_dbg(peer, pb));
-                WR(zd_write_u8(fd, 0));
-                return true;
-            }
             if (g_shm.ok) {
                 WR(zd_write_u8(fd, 1));
                 WR(zd_send_fd(fd, g_shm.ro_fd));
@@ -1661,34 +1648,10 @@ static bool handle(int fd) {
                 WR(zd_write_u8(fd, 0));
             }
             return true;
-        case GET_ZN_PLAN:
-            if (!trusted(peer)) {
-                LOGW("GetZnPlan: rejecting request from untrusted peer %s", peer_dbg(peer, pb));
-                WR(zd_write_usize(fd, 0));
-                return true;
-            }
-            return handle_get_zn_plan(fd);
-        case REPORT_ZN_MODULE:
-            if (!trusted(peer)) {
-                LOGW("ReportZnModule: rejecting request from untrusted peer %s", peer_dbg(peer, pb));
-                WR(zd_write_u8(fd, 0));
-                return true;
-            }
-            return handle_report_zn_module(fd);
-        case REPORT_MODULE_LOADS:
-            if (!trusted(peer)) {
-                LOGW("ReportModuleLoads: rejecting request from untrusted peer %s", peer_dbg(peer, pb));
-                WR(zd_write_u8(fd, 0));
-                return true;
-            }
-            return handle_report_module_loads(fd);
-        case REGISTER_ZN_COMPANION_BROKER:
-            if (peer != 0) {
-                LOGW("RegisterZnCompanionBroker: rejecting request from non-root peer %s", peer_dbg(peer, pb));
-                WR(zd_write_u8(fd, 0));
-                return true;
-            }
-            return handle_register_zn_companion_broker(fd);
+        case GET_ZN_PLAN: return handle_get_zn_plan(fd);
+        case REPORT_ZN_MODULE: return handle_report_zn_module(fd);
+        case REPORT_MODULE_LOADS: return handle_report_module_loads(fd);
+        case REGISTER_ZN_COMPANION_BROKER: return handle_register_zn_companion_broker(fd);
         default: return fail("Invalid daemon action code: %u", action);
     }
 }
