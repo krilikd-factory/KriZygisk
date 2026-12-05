@@ -1,4 +1,4 @@
-# KriZygisk post for the Zygisk topic of the ASB group (sent only on the owner's command).
+# KriZygisk post for the Zygisk topic of the KRILIKD FACTORY group (t.me/KRILIKD) (sent only on the owner's command).
 # Format: "@title ...", "## <emoji> Section", "- bullet", "@footer ...". Lines starting with # are skipped.
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # The workflow adds the version after "KriZygisk" itself: do not write it in @title.
