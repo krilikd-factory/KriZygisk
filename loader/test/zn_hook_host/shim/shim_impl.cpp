@@ -30,6 +30,7 @@ ZN_HOST_WEAK int bytehook_init(int, bool) { return -1; }
 ZN_HOST_WEAK bytehook_stub_t bytehook_hook_single(const char*, const char*, const char*, void*,
                                                   bytehook_hooked_t, void*) { return nullptr; }
 ZN_HOST_WEAK int bytehook_unhook(bytehook_stub_t) { return -1; }
+ZN_HOST_WEAK int bytehook_add_ignore(const char*) { return 0; }
 
 // DobbyHook / DobbyDestroy: dobby_impl.cpp (this file is also built into elf_pages_host,
 // which has no quiesce.cpp).

@@ -5,7 +5,13 @@ add_subdirectory(lsplt/lsplt/src/main/jni)
 
 
 if(NOT ANDROID_ABI STREQUAL "riscv64")
+    # Pinned explicitly (NyaZygisk a4c3e23 does the same): newer bhook defaults to ShadowHook and a
+    # shared library, and to -Os. KriZygisk links only the static library, without ShadowHook.
+    set(BYTEHOOK_USE_SHADOWHOOK OFF CACHE BOOL "" FORCE)
+    set(BYTEHOOK_BUILD_STATIC ON CACHE BOOL "" FORCE)
+    set(BYTEHOOK_BUILD_SHARED OFF CACHE BOOL "" FORCE)
     add_subdirectory(bhook)
+    target_compile_options(bytehook_static PRIVATE -Oz)
     include(yukiplt/cmake/YukiPLTSources.cmake)
     add_library(yukiplt_static STATIC ${YUKIPLT_SOURCES})
     target_compile_definitions(yukiplt_static PUBLIC YUKIPLT_STATIC=1)

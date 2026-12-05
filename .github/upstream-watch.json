@@ -14,8 +14,8 @@
   },
   "NyaZygisk": {
     "repo": "HSSkyBoy/NyaZygisk",
-    "reviewed": "5ae11b5",
-    "reviewed_on": "2026-12-03",
+    "reviewed": "a4c3e23",
+    "reviewed_on": "2026-12-05",
     "why": "Direct parent of KriZygisk."
   }
 }

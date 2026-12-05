@@ -14,6 +14,7 @@ typedef void (*bytehook_hooked_t)(bytehook_stub_t, int, const char*, const char*
 int bytehook_init(int mode, bool debug);
 bytehook_stub_t bytehook_hook_single(const char*, const char*, const char*, void*, bytehook_hooked_t, void*);
 int bytehook_unhook(bytehook_stub_t);
+int bytehook_add_ignore(const char* caller_path_name);
 #ifdef __cplusplus
 }
 #endif
