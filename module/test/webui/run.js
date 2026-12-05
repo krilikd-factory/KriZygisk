@@ -317,7 +317,14 @@ async function open(browser, opt) {
     // owner 03.12: the app list is no darker or lighter than the cards on the other pages
     const same = await c.p.evaluate(() => { const bg = (e) => { const s = getComputedStyle(e); return s.backgroundImage + ' ' + s.backgroundColor; };
       return [bg(document.querySelector('.list-card')), ...[...document.querySelectorAll('.card:not(.list-card)')].map(bg)]; });
-    ok(same.every((b) => b === same[0]), `every card one shade ${theme}: ` + [...new Set(same)].join(' / '));
+    // owner 05.12: the list's own wash runs top to bottom, darker at the top and lighter below;
+    // the base under it stays the shade of every other card
+    const base = (b) => { const i = b.lastIndexOf('), '); return i < 0 ? b : b.slice(i + 3); };
+    ok(same.every((b) => base(b) === base(same[0])), `every card one base shade ${theme}: ` + [...new Set(same)].join(' / '));
+    if (theme === 'glass') {
+      const m = /^linear-gradient\(rgba\(255, 255, 255, ([0-9.]+)\), rgba\(255, 255, 255, ([0-9.]+)\)\)/.exec(same[0]);
+      ok(m && +m[1] < +m[2], 'app list darker at the top, lighter below ' + same[0]);
+    }
     await c.ctx.close();
   }
 
