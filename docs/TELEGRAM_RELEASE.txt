@@ -3,14 +3,18 @@
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # The workflow adds the version after "KriZygisk" itself: do not write it in @title.
 # end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk — root-приложения снова видят файлы модулей
 ## 🔑 Исправлено
-- AdAway и другие root-приложения снова пишут systemless hosts и видят подключения модулей после замены Zygisk Next
-- Пространство монтирования Root теперь свой снимок, а не Zygote; подтверждено на телефоне тестера
 ## 🗂 WebUI
-- Под именем модуля — его ABI и описание
-- Страницы заполнены, верхние карточки одного размера
-- Liquid Glass такой же яркий, как в ASB
 ## 🍃 Не больше
-- Размер на устройстве в пределах бюджета CI по каждому ABI
-@footer ⚠️ Только один Zygisk: перед установкой удалите другие Zygisk-провайдеры и перезагрузитесь. С v2.7–v3.0 обновляется поверх.
+@title 🧬 KriZygisk — переход с другого Zygisk без сюрпризов
+## 🧭 Установка
+- Установщик сам остановится, если рядом заработал бы другой Zygisk
+- Хвосты заменённого Zygisk Next/NeoZygisk чистятся автоматически
+## 🧲 Magisk
+- Без `pm` и лишних `magisk --sqlite` при загрузке
+- Пространства Clean и Root не задевают подключения Zygote (из NyaZygisk)
+## 🪝 Прочее
+- ByteHook не трогает свою же библиотеку KriZygisk
+- Exec gate KRILIKD с версией протокола
+- Список приложений: сверху темнее, снизу светлее
+@footer ⚠️ Только один Zygisk. С v2.7–v3.1 обновляется поверх, настройки сохраняются.

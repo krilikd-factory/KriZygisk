@@ -1,6 +1,6 @@
 # KriZygisk
 
-## Unreleased
+## v3.2
 
 - 🧭 Installing over another Zygisk implementation: the installer stops (nothing changed) when one would run next to KriZygisk after the reboot: an enabled ReZygisk/BreZygisk, YukiZygisk, OnyxZygisk or any module that ships a Zygisk daemon, injector or `libzygisk.so`, one installed and waiting for a reboot, or Magisk's own Zygisk switched on. A disabled one only warns; Zygisk modules (LSPosed, Shamiko, ...) are not providers. Other modules are never disabled or removed. On YukiSU it says to switch the built-in YukiZygisk off, which otherwise disables KriZygisk.
 - 🧹 Leftovers of a removed implementation (a replaced Zygisk Next/NeoZygisk never runs its own uninstall): data and boot scripts with "zygisk" in the name that no installed module owns (a module marked for removal owns nothing, so e.g. `/data/adb/rezygisk` of a ReZygisk being removed goes too) are removed at every install without a question (only under `/data/adb` and `/data/system_de`), together with the `leftovers.d` folders earlier versions moved them into. What cannot be removed stays listed.
@@ -9,6 +9,10 @@
 - 🔭 Weekly upstream watch: new YukiZygisk, YukiSU and NyaZygisk commits after the last reviewed ones go into one issue.
 - 🧪 BTI probe (separate one-time module, not in the ZIP): tells whether an inline hook of a ZN module survives on BTI-guarded libc pages of an arm64 phone, stock and with the prepared fix. OnePlus 15 answered: stock hooks work (Dobby restores the patched page without PROT_BTI), no port needed.
 - 🧲 Magisk: process flags no longer start `pm` (a Java VM) and up to three `magisk --sqlite` per app at boot; one snapshot of magisk.db and packages.list is read again only when they change, a DenyList or root-grant change drops the cached flags at once (magisk.db is watched), and a failed `magisk` keeps the last answers. The cached Clean and Root namespaces are slaves, so Clean's unmounts no longer reach Zygote's or init's mounts, and system_server waits until both are cached. From NyaZygisk 0840a99 and f1e7add; the installed size does not grow.
+- 🪝 ByteHook leaves KriZygisk's own library alone (its dlopen monitor no longer touches our GOT); the bhook build options are pinned (NyaZygisk a4c3e23).
+- 🚪 KRILIKD exec gate: the client asks for protocol version 1 before arming; an older gate keeps working as before, an unknown answer falls back to tracing init.
+- 🔏 Release ZIPs carry a GitHub build attestation (`gh attestation verify <zip> --repo krilikd-factory/KriZygisk`). The upstream watch also follows ReZygisk, NeoZygisk and Zygisk Next releases.
+- 🗂 WebUI: the app list card is darker at the top and lighter below (it was the other way round).
 
 ---
 
@@ -19,6 +23,10 @@
 - 🔭 Еженедельное слежение за upstream: новые коммиты YukiZygisk, YukiSU и NyaZygisk после последних разобранных — в одном issue.
 - 🧪 Проба BTI (отдельный разовый модуль, не в ZIP): проверяет, переживает ли inline-хук ZN-модуля страницы libc под защитой BTI на arm64-телефоне — как сейчас и с подготовленным исправлением. OnePlus 15 ответил: обычные хуки работают (Dobby возвращает странице права без PROT_BTI), переносить ничего не нужно.
 - 🧲 Magisk: флаги процессов больше не запускают `pm` (Java VM) и до трёх `magisk --sqlite` на каждое приложение при загрузке; один снимок magisk.db и packages.list перечитывается только при их изменении, изменение DenyList или выдачи root сразу сбрасывает кэш флагов (magisk.db отслеживается), а при сбое `magisk` остаются прежние ответы. Сохранённые пространства Clean и Root стали slave, поэтому размонтирования в Clean больше не задевают подключения Zygote и init, а system_server ждёт, пока сохранятся оба. Из NyaZygisk 0840a99 и f1e7add; размер установки не вырос.
+- 🪝 ByteHook больше не трогает собственную библиотеку KriZygisk (его отслеживание dlopen не лезет в нашу GOT); параметры сборки bhook закреплены (NyaZygisk a4c3e23).
+- 🚪 Exec gate KRILIKD: клиент перед взводом запрашивает протокол версии 1; со старым шлюзом всё работает как раньше, при незнакомом ответе — откат к трассировке init.
+- 🔏 Релизные ZIP с аттестацией сборки GitHub (`gh attestation verify <zip> --repo krilikd-factory/KriZygisk`). Слежение за upstream охватывает и ReZygisk, NeoZygisk, релизы Zygisk Next.
+- 🗂 WebUI: карточка списка приложений сверху темнее, снизу светлее (было наоборот).
 
 ---
 
