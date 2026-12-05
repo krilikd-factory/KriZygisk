@@ -162,6 +162,8 @@ upstream authors.
    requests a stop, releases it, and runs the unchanged identification and injector hand-off
    from the `PTRACE_EVENT_STOP` (the same point `PTRACE_EVENT_EXEC` used to be). Start/stop map
    to arm/disarm; the kernel's safe mode makes the monitor fall back to tracing init.
+   Before arming it sends `version 1`: a gate that answers `EPROTONOSUPPORT` is not used (init
+   tracing instead); a gate from before that command answers `EINVAL` and speaks protocol 1.
    `exec_gate=off` disables it. `monitor_mode` records the mode.
 
 17. **Lighter daemon, round two.** No float parsing (`/proc/uptime` read as whole seconds), no
@@ -422,9 +424,12 @@ stopped) and the boot stages (new one started; `post-fs-data.sh` clears the mark
 ## YukiZygisk, and other Zygisk implementations on the same phone (2026-12)
 
 YukiZygisk is now a standalone module with its own LKM for KernelSU, YukiSU and APatch, so it can
-meet KriZygisk on the same phone. It is watched weekly with YukiSU and NyaZygisk
-(`.github/workflows/upstream-watch.yml`, `.github/upstream-watch.json`: one issue labelled
-`upstream-watch` with the commits after the last reviewed ones).
+meet KriZygisk on the same phone. It is watched weekly with YukiSU, NyaZygisk, ReZygisk and
+NeoZygisk, and the releases of the closed Zygisk Next (`.github/workflows/upstream-watch.yml`,
+`.github/upstream-watch.json`: one issue labelled `upstream-watch` with the commits, or for Zygisk
+Next the releases, after the last reviewed ones). NeoZygisk `666140e` (#178: after a hot install,
+zygote is restarted only on a debug build) is listed there for review against KriZygisk's own
+hot install (above); the monitor's stage code has not been compared yet.
 
 Where KriZygisk stands against YukiZygisk (commits 23.11-04.12, KriZygisk at `3323466`):
 

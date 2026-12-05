@@ -1,8 +1,9 @@
 name: Upstream watch
 
-# Once a week: new commits of YukiZygisk, YukiSU and NyaZygisk after the last reviewed ones
-# (.github/upstream-watch.json) go into one issue labelled upstream-watch. Read-only towards the
-# upstreams; it never changes this repository's code.
+# Once a week: new commits of YukiZygisk, YukiSU, NyaZygisk, ReZygisk and NeoZygisk after the
+# last reviewed ones, and new releases of the closed Zygisk Next (.github/upstream-watch.json), go
+# into one issue labelled upstream-watch. Read-only towards the upstreams; it never changes this
+# repository's code.
 on:
   schedule:
     - cron: '23 5 * * 1'

@@ -117,7 +117,7 @@ void AppMonitor::try_auto_detach_init() {
 void AppMonitor::on_zygote_exit(pid_t pid) {
     zygote_watch_.Clear();
     if (!is_intentionally_detached()) return;
-    LOGW("zygote %d exited while init was released; tracing init again", pid);
+    LOGW("zygote %d exited, tracing init again", pid);
     reset_boot_milestones();
     request_start();
     zygote_.rearm();
@@ -485,7 +485,7 @@ void AppMonitor::run() {
     event_loop_.RegisterHandler(ptrace_handler_, EPOLLIN | EPOLLET);
     if (gate_mode_) {
         event_loop_.RegisterHandler(gate_handler_, EPOLLIN | EPOLLET);
-        LOGI("KRILIKD exec gate armed: Zygote is caught at exec, init is not traced");
+        LOGI("exec gate armed, init not traced");
     } else if (detach_timer_.Init()) {
         event_loop_.RegisterHandler(detach_timer_, EPOLLIN | EPOLLET);
     }
@@ -592,7 +592,7 @@ RearmResult AppMonitor::request_rearm() {
 // back to tracing init so later Zygote restarts are still seen; the monitor's own crash-loop
 // breaker keeps governing injection from here.
 void AppMonitor::on_gate_safemode() {
-    LOGW("exec gate entered kernel safe mode; falling back to tracing init");
+    LOGW("exec gate safe mode; tracing init");
     gate_handler_.close_gate();
     gate_mode_ = false;
     write_monitor_mode("ptrace_init_after_gate_safemode");
@@ -660,7 +660,7 @@ bool AppMonitor::ExecGateHandler::Init() {
         });
     }
     if (off) {
-        LOGI("exec gate disabled in config.prop");
+        LOGI("exec gate off in config.prop");
         return false;
     }
     for (int attempt = 0; attempt < 20; ++attempt) {
@@ -672,14 +672,17 @@ bool AppMonitor::ExecGateHandler::Init() {
         if (errno != ENOENT) PLOGE("open exec gate");
         return false;
     }
+    // Protocol 1 (KRILIKD-kernel docs/krilikd-exec-gate.md): a gate that does not speak it says
+    // EPROTONOSUPPORT; one from before the "version" command says EINVAL and speaks it.
+    bool ok = write(fd_, "version 1", 9) == 9 || errno != EPROTONOSUPPORT;
     std::string watch = "watch " + monitor_.get_abi_manager().program_path_;
-    bool ok = command(watch.c_str());
+    ok = ok && command(watch.c_str());
 #if defined(__LP64__)
     ok = ok && command("watch /system_ext/bin/hyos_spawner") && command("watch /system/bin/hyos_spawner");
 #endif
     ok = ok && command("arm");
     if (!ok) {
-        LOGW("exec gate present but not usable; tracing init instead");
+        LOGW("exec gate unusable; tracing init");
         close_gate();
         return false;
     }
@@ -814,7 +817,7 @@ void AppMonitor::SocketHandler::HandleEvent([[maybe_unused]] EventLoop &loop, ui
             break;
         case DETACH:
             // On request (WebUI switch turned on): the same checks as the automatic release.
-            if (monitor_.gate_mode_) LOGI("detach: init is not traced with the exec gate");
+            if (monitor_.gate_mode_) LOGI("detach: exec gate, no init trace");
             else monitor_.try_auto_detach_init();
             break;
         case EXIT:

@@ -2,7 +2,8 @@
 """Weekly upstream watch: new commits of the upstreams in .github/upstream-watch.json.
 
 For each upstream, the commits on its default branch after the last reviewed one (GitHub compare
-API, public data only). The result is one open issue labelled `upstream-watch`, its body
+API, public data only); for a closed-source upstream ("track": "releases"), the releases published
+after the last reviewed tag. The result is one open issue labelled `upstream-watch`, its body
 rewritten on every run; a comment is added only when the list changed, and the issue is closed
 once every upstream is reviewed up to its head. Nothing in the repository is changed.
 
@@ -36,10 +37,33 @@ def gh(method, path, body=None):
         return json.loads(r.read() or b'null')
 
 
+def newer_releases(rels, reviewed):
+    """Published releases newer than the reviewed tag, oldest first: [(tag, date, title)]."""
+    out = []
+    for r in rels or []:
+        if r.get('draft') or r.get('prerelease'):
+            continue
+        if r.get('tag_name') == reviewed:
+            break
+        out.append((r.get('tag_name') or '?', (r.get('published_at') or '')[:10],
+                    (r.get('name') or r.get('tag_name') or '').splitlines()[0][:100] if (r.get('name') or r.get('tag_name')) else ''))
+    return list(reversed(out))
+
+
 def collect(name, spec):
     """{name, repo, branch, reviewed, head, commits:[(sha, date, subject)], areas, error}"""
     out = {'name': name, 'repo': spec['repo'], 'reviewed': spec['reviewed'], 'why': spec.get('why', ''),
-           'reviewed_on': spec.get('reviewed_on', ''), 'commits': [], 'areas': [], 'error': ''}
+           'reviewed_on': spec.get('reviewed_on', ''), 'commits': [], 'areas': [], 'error': '',
+           'track': spec.get('track', 'commits')}
+    if out['track'] == 'releases':
+        try:
+            rels = gh('GET', '/repos/%s/releases?per_page=30' % spec['repo'])
+            out['branch'] = 'releases'
+            out['commits'] = newer_releases(rels, spec['reviewed'])
+            out['head'] = out['commits'][-1][0] if out['commits'] else spec['reviewed']
+        except (urllib.error.URLError, KeyError, ValueError) as e:
+            out['error'] = str(e)[:200]
+        return out
     try:
         info = gh('GET', '/repos/%s' % spec['repo'])
         out['branch'] = info['default_branch']
@@ -78,6 +102,17 @@ def report(results):
         pending += n
         if r.get('status') == 'diverged':
             lines.append('The reviewed commit is no longer on `%s` (history rewritten upstream).' % r.get('branch', '?'))
+        if r.get('track') == 'releases':
+            lines.append('Releases read up to `%s` (%s); **%d new**.' % (r['reviewed'], r['reviewed_on'] or '?', n))
+            if n:
+                lines.append('')
+                lines.append('| Release | Date | Title |')
+                lines.append('|---|---|---|')
+                for tag, date, title in r['commits'][-MAX_ROWS:]:
+                    lines.append('| [`%s`](https://github.com/%s/releases/tag/%s) | %s | %s |' % (
+                        tag, r['repo'], tag, date, title.replace('|', '\\|')))
+            lines.append('')
+            continue
         lines.append('Reviewed up to `%s` (%s); **%d new** on `%s`.' % (r['reviewed'][:7], r['reviewed_on'] or '?', n, r.get('branch', '?')))
         if n:
             lines.append('')
@@ -133,18 +168,30 @@ def self_test():
            'head': 'd' * 40, 'status': 'identical', 'error': '', 'areas': [], 'commits': []},
           {'name': 'C', 'repo': 'o/c', 'reviewed': 'e' * 7, 'reviewed_on': '', 'why': '', 'commits': [],
            'areas': [], 'error': 'HTTP Error 404: Not Found'}]
+    rels = [{'tag_name': 'v1.6.0', 'published_at': '2026-12-20T00:00:00Z', 'name': 'v1.6.0 | A18'},
+            {'tag_name': 'v1.5.9-beta', 'prerelease': True, 'published_at': '2026-12-10T00:00:00Z'},
+            {'tag_name': 'v1.5.4', 'published_at': '2026-12-01T00:00:00Z', 'name': ''},
+            {'tag_name': 'v1.5.3', 'published_at': '2026-11-07T00:00:00Z', 'name': 'v1.5.3'}]
+    nr = newer_releases(rels, 'v1.5.3')
+    assert [t for t, _, _ in nr] == ['v1.5.4', 'v1.6.0'], nr
+    assert newer_releases(rels[3:], 'v1.5.3') == []
+    rs.append({'name': 'D', 'repo': 'o/d', 'reviewed': 'v1.5.3', 'reviewed_on': '2026-12-05', 'why': '', 'track': 'releases',
+               'branch': 'releases', 'head': 'v1.6.0', 'error': '', 'areas': [], 'commits': nr})
     n, body = report(rs)
-    assert n == 2, n
+    assert n == 4, n
+    assert 'Releases read up to `v1.5.3` (2026-12-05); **2 new**.' in body
+    assert '[`v1.6.0`](https://github.com/o/d/releases/tag/v1.6.0) | 2026-12-20 | v1.6.0 \\| A18 |' in body, body
     assert '**2 new** on `main`' in body and '**0 new**' in body
     assert 'fix \\| pipe' in body and '[`bbbbbbb`](https://github.com/o/a/commit/' + 'b' * 40 + ')' in body
     assert 'Not read this week: `HTTP Error 404: Not Found`' in body
     assert 'Files touched: `loader` 3' in body
-    assert fingerprint(rs) == 'A:cccccccccccc:2,B:dddddddddddd:0,C::0'
+    assert fingerprint(rs) == 'A:cccccccccccc:2,B:dddddddddddd:0,C::0,D:v1.6.0:2'
     cfg = json.load(open(CONFIG))
     for k, v in cfg.items():
         if k.startswith('_'):
             continue
-        assert '/' in v['repo'] and len(v['reviewed']) >= 7, k
+        assert '/' in v['repo'] and v.get('track', 'commits') in ('commits', 'releases'), k
+        assert len(v['reviewed']) >= (2 if v.get('track') == 'releases' else 7), k
     print('upstream_watch self-test: ok')
 
 

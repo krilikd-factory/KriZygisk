@@ -15,8 +15,13 @@ on:
         type: boolean
         default: false
 
+# id-token and attestations: the build provenance of the release ZIP (GitHub artifact
+# attestation, Sigstore-signed with no key of ours). Anyone checks a downloaded ZIP with
+#   gh attestation verify KriZygisk-<tag>-release.zip --repo krilikd-factory/KriZygisk
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release
@@ -87,6 +92,14 @@ jobs:
           [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected exactly one release ZIP"; exit 1; }
           sha256sum -c "$1.sha256"
           echo "zip=$PWD/$1" >> "$GITHUB_OUTPUT"
+
+      # A .sha256 next to the ZIP on the same page proves no origin; this attestation does: it is
+      # signed by GitHub for this workflow run, this commit and this repository.
+      - name: Attest build provenance
+        if: steps.meta.outputs.mode == 'create'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.build.outputs.zip }}
 
       - name: Publish the release
         if: steps.meta.outputs.mode == 'create'
