@@ -1,6 +1,6 @@
 # KriZygisk
 
-## Next
+## v3.3
 
 - 🛰 Status contract: `monitor_mode` (how Zygote is caught this boot: `exec_gate`, `ptrace_init`, `ptrace_init_detached`, `ptrace_init_after_gate_safemode`) is documented for other tools. With the KRILIKD exec gate `monitor_status` keeps saying `tracing` although init is not traced, so ASB's report showed "tracing" on a phone whose kernel catches Zygote. A host test keeps the README rows in step with the values the monitor writes. Nothing installed changes.
 - 🌉 WebUI bridge: a command is sent once. When the manager's callback had not come within 1.2 s, the bridge sent the same command again as `exec(cmd)` and read the string that call returns as empty output, so a slow command (the app list, the report) could run twice and come back empty on KernelSU and APatch. Now the callback, a Promise or an output returned at once is taken as the answer, and no answer within 30 s ends as code 124 (`timeout`). Tests with a 2 s callback, a timeout and a synchronous string.

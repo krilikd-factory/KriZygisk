@@ -23,7 +23,7 @@ val moduleName by extra("KriZygisk")
 // KriZygisk's own version line (v2.7 follows v2.6-kri.1, which was based on NyaZygisk v2.6).
 // module.prop shows only this name; the build number and commit stay in the ZIP name, the
 // daemon/injector logs (ZKSU_VERSION) and versionCode.
-val verName by extra("v3.2")
+val verName by extra("v3.3")
 val verCode by extra(gitCommitCount)
 val commitHash by extra(gitCommitHash)
 val minAPatchVersion by extra(10762)
