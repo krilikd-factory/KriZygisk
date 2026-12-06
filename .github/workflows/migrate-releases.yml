@@ -1,0 +1,67 @@
+# One-off: copy every release of the old repository (tags, titles, notes, files) into this one.
+# The owner runs it by hand once after the repository was recreated: Actions -> Migrate releases
+# -> Run workflow, and types the old repository's name. Releases that already exist here are
+# left as they are, so a second run only fills what is missing. Delete this file afterwards.
+name: Migrate releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Old repository, owner/name (for example krilikd-factory/KriZygisk-old)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Copy releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          case "$FROM" in */*) ;; *) echo "::error::from must be owner/name"; exit 1 ;; esac
+          [ "$FROM" != "$TO" ] || { echo "::error::from is this repository"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          latest=$(gh api "repos/$FROM/releases/latest" --jq .tag_name 2>/dev/null || true)
+          # oldest first, drafts skipped
+          gh api "repos/$FROM/releases?per_page=100" --paginate \
+            --jq '[.[] | select(.draft | not)] | sort_by(.created_at) | .[] | .tag_name' > tags.txt
+          echo "Releases in $FROM: $(wc -l < tags.txt), latest: ${latest:-none}"
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            if gh release view "$tag" -R "$TO" >/dev/null 2>&1; then
+              echo "= $tag already here"; continue
+            fi
+            rel=$(gh api "repos/$FROM/releases/tags/$tag")
+            # the tag's commit in the old repository; it must exist here too (history was pushed)
+            sha=$(gh api "repos/$FROM/commits/$tag" --jq .sha)
+            git cat-file -e "$sha^{commit}" || { echo "::error::$tag: commit $sha is not in this repository"; exit 1; }
+            if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              git tag "$tag" "$sha"
+              git push -q origin "refs/tags/$tag"
+            fi
+            name=$(jq -r '.name // ""' <<<"$rel"); [ -n "$name" ] || name="$tag"
+            jq -r '.body // ""' <<<"$rel" > notes.md
+            pre=(); [ "$(jq -r .prerelease <<<"$rel")" = true ] && pre=(--prerelease)
+            rm -rf assets && mkdir assets
+            gh release download "$tag" -R "$FROM" -D assets || true
+            files=(); for f in assets/*; do [ -f "$f" ] && files+=("$f"); done
+            gh release create "$tag" "${files[@]}" -R "$TO" --verify-tag --title "$name" \
+              --notes-file notes.md --latest=false "${pre[@]}"
+            echo "+ $tag: ${#files[@]} files"
+          done < tags.txt
+          if [ -n "$latest" ]; then gh release edit "$latest" -R "$TO" --latest; fi
+          echo "### Releases now in $TO" >> "$GITHUB_STEP_SUMMARY"
+          gh release list -R "$TO" --limit 100 >> "$GITHUB_STEP_SUMMARY"
