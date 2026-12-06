@@ -225,7 +225,7 @@ jobs:
           CAPTION="${CAPTION_PREFIX}<blockquote>${SAFE_MESSAGE}</blockquote>${CAPTION_SUFFIX}"
 
           CURL_ARGS=(
-            --silent --show-error --fail
+            --silent --show-error
             --request POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument"
             --form "chat_id=${TG_CHAT_ID}"
             --form "document=@${RELEASE_ZIP}"
@@ -238,7 +238,12 @@ jobs:
           fi
 
           echo "Uploading $(basename "$RELEASE_ZIP") to Telegram..."
-          curl "${CURL_ARGS[@]}" >/dev/null
+          response=$(curl "${CURL_ARGS[@]}") || { echo "::error::Telegram did not answer"; exit 1; }
+          if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$response"; then
+            # Telegram's own reason (Unauthorized, Not Found, chat not found, ...); it never carries the token
+            echo "::error::Telegram refused the upload: $(jq -r '"\(.error_code // "?") \(.description // "unreadable answer")"' <<<"$response" 2>/dev/null || echo 'unreadable answer')"
+            exit 1
+          fi
           echo "Upload completed."
 
   # Host tests of the native code and the module scripts. They build for the host and install
