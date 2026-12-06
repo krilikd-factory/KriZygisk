@@ -63,6 +63,10 @@ const I18N = {
     report_button: "Сохранить отчёт в «Загрузки»",
     report_saved: "Отчёт сохранён в «Загрузки»",
     report_failed: "Не удалось собрать отчёт",
+    copy_info: "Скопировать сведения",
+    copied: "Скопировано",
+    copy_failed: "Не удалось скопировать",
+    abi32: "32-bit приложения без модулей",
     hiding: "Скрытие",
     hiding_kernel: "Ядро",
     hiding_sub_kernel: "KriZygisk не дублирует",
@@ -208,6 +212,10 @@ const I18N = {
     report_button: "Save report to Downloads",
     report_saved: "Report saved to Downloads",
     report_failed: "Could not create the report",
+    copy_info: "Copy information",
+    copied: "Copied",
+    copy_failed: "Could not copy",
+    abi32: "32-bit apps without modules",
     hiding: "Hiding",
     hiding_kernel: "Kernel",
     hiding_sub_kernel: "KriZygisk does not repeat it",
@@ -479,6 +487,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   $("btn-report").addEventListener("click", createReport);
+  $("btn-copy").addEventListener("click", copyInfo);
   $("btn-safe-retry").addEventListener("click", clearSafeMode);
   $("btn-apply").addEventListener("click", applyUpdate);
   $("exclude-unmount").addEventListener("change", (event) => {
@@ -564,22 +573,40 @@ function updateDenylistButtons() {
   $("denylist-mode-hint").textContent = t(`denylist_hint_${currentDenylistMode}`);
 }
 
-// Builds the report archive on request only (diagnostics.sh export) and shows where it went.
-async function createReport() {
+// A tap on button `id` runs diagnostics.sh <command> once (the button is off until it returns)
+// and hands the result to `done`.
+async function diagTap(id, command, done) {
   const exec = getExec();
-  const button = $("btn-report");
+  const button = $(id);
   if (!exec || button.disabled) return;
   button.disabled = true;
   try {
-    const result = await exec(`sh ${MODULE_DIR}/diagnostics.sh export`);
-    const path = String(result.stdout || "").trim().split("\n").pop();
-    const good = result.code === 0 && /^\/[A-Za-z0-9_./-]+\.tar\.gz$/.test(path);
-    $("v-report").textContent = good ? path : "";
-    showToast(good ? "report_saved" : "report_failed", !good);
+    await done(await exec(`sh ${MODULE_DIR}/diagnostics.sh ${command}`));
   } finally {
     button.disabled = false;
   }
 }
+
+// Builds the report archive on request only (diagnostics.sh export) and shows where it went.
+const createReport = () => diagTap("btn-report", "export", (result) => {
+  const path = String(result.stdout || "").trim().split("\n").pop();
+  const good = result.code === 0 && /^\/[A-Za-z0-9_./-]+\.tar\.gz$/.test(path);
+  $("v-report").textContent = good ? path : "";
+  showToast(good ? "report_saved" : "report_failed", !good);
+});
+
+// Copies the Action button's text (diagnostics.sh status: states, versions and module ids; it
+// prints no exclusion list, serial, IMEI, account or network identifier) to the clipboard.
+const copyInfo = () => diagTap("btn-copy", "status", async (result) => {
+  const text = String(result.stdout || "").trim();
+  try {
+    if (!text) throw 0;
+    await navigator.clipboard.writeText(text);
+    showToast("copied");
+  } catch (e) {
+    showToast("copy_failed", true);
+  }
+});
 
 function updatePltEngineButtons() {
   $$("#plt-engine-select button").forEach((button) => {
@@ -683,16 +710,8 @@ function formatAbiLabel(rawAbi) {
   if (!rawAbi) {
     return "";
   }
-  const known = {
-    "64": "64-bit",
-    "32": "32-bit",
-    arm64: "64-bit",
-    "arm64-v8a": "64-bit",
-    "x86_64": "64-bit",
-    x86: "32-bit",
-    "armeabi-v7a": "32-bit",
-  };
-  return known[rawAbi] || rawAbi;
+  // The monitor names the ABI by its bitness (zygote_64_status / zygote_32_status).
+  return /^(32|64)$/.test(rawAbi) ? `${rawAbi}-bit` : rawAbi;
 }
 
 function normalizeRootName(name) {
@@ -957,7 +976,7 @@ function unifiedStatusCommand() {
     '} | base64',
     'echo "---ROM---"',
     '{',
-    'for p in ro.build.version.oplusrom.display ro.build.version.oplusrom ro.mi.os.version.name ro.miui.ui.version.name ro.build.version.oneui; do',
+    'for p in ro.build.version.oplusrom.display ro.build.version.oplusrom ro.mi.os.version.name ro.miui.ui.version.name ro.build.version.oneui ro.product.cpu.abilist32; do',
     'v=$(getprop "$p")',
     '[ -n "$v" ] && echo "$p=$v"',
     'done',
@@ -1165,7 +1184,13 @@ function renderOverview() {
   }
   renderStatus("v-zygote", zygote.status);
   renderStatus("v-daemon", daemon.status);
-  renderHero(overallTone(monitor, zygote.status, daemon.status));
+  const tone = overallTone(monitor, zygote.status, daemon.status);
+  renderHero(tone);
+  // A 32-bit Zygote next to the 64-bit one runs its apps without modules (KriZygisk installs the
+  // primary ABI only): said in place of "every component is injected".
+  if (tone === "ok" && rom["ro.product.cpu.abilist32"] && data.zygote_64_status) {
+    $("hero-sub").textContent = t("abi32");
+  }
   renderSafeMode(snapshot.guard || {});
   renderApplyPending(snapshot.apply || {});
 
@@ -1252,19 +1277,12 @@ async function applyUpdate() {
   try { await exec("ksud soft-reboot >/dev/null 2>&1 &"); } finally { button.disabled = false; }
 }
 
-async function clearSafeMode() {
-  const exec = getExec();
-  const button = $("btn-safe-retry");
-  if (!exec || button.disabled) return;
-  button.disabled = true;
-  try {
-    const result = await exec(`sh ${MODULE_DIR}/diagnostics.sh guard-clear`);
+function clearSafeMode() {
+  return diagTap("btn-safe-retry", "guard-clear", (result) => {
     const good = result.code === 0;
     if (good) $("v-safe").hidden = true;
     showToast(good ? "safe_cleared" : "load_failed", !good);
-  } finally {
-    button.disabled = false;
-  }
+  });
 }
 
 function renderFailure() {

@@ -42,6 +42,25 @@ fresh; mod rezygisk rezygisk ReZygisk; inst
 ok "enabled ReZygisk stops the install" 'grep -q ABORTED <<<"$out" && grep -q "ReZygisk (rezygisk)" <<<"$out" && grep -q "Nothing was changed" <<<"$out"'
 ok "the other module is untouched" '[ ! -e "$T/adb/modules/rezygisk/disable" ] && [ ! -e "$T/adb/modules/rezygisk/remove" ]'
 
+ok "plain ReZygisk is not taken for MeowZygisk" '! grep -q "MeowZygisk" <<<"$out"'
+# MeowZygisk keeps the id rezygisk and marks zygisksu (KriZygisk) for removal when it installs:
+# named, and said why; nothing of it is touched.
+meow() {  # dir name updateJson
+  mod "$1" rezygisk "$2"; printf 'updateJson=%s\n' "$3" >> "$T/adb/modules/$1/module.prop"
+}
+MJ=https://raw.githubusercontent.com/someone/MeowZygisk/refs/heads/main/release.json
+fresh; meow rezygisk "Meow Zygisk" "$MJ"; inst
+ok "enabled MeowZygisk stops the install, named" 'grep -q ABORTED <<<"$out" && grep -q "MeowZygisk (rezygisk)" <<<"$out" && grep -q "MeowZygisk removes KriZygisk" <<<"$out" && grep -q "marks KriZygisk (zygisksu) for" <<<"$out" && grep -q "Nothing was changed" <<<"$out"'
+ok "MeowZygisk is untouched" '[ ! -e "$T/adb/modules/rezygisk/disable" ] && [ ! -e "$T/adb/modules/rezygisk/remove" ] && [ "$(sed -n 2p "$T/adb/modules/rezygisk/module.prop")" = "name=Meow Zygisk" ]'
+fresh; meow rz ReZygisk "$MJ"; inst
+ok "MeowZygisk known by its update URL" 'grep -q ABORTED <<<"$out" && grep -q "MeowZygisk (rz)" <<<"$out" && grep -q "MeowZygisk removes KriZygisk" <<<"$out"'
+fresh; meow rezygisk "MeowZygisk" "$MJ"; : > "$T/adb/modules/rezygisk/disable"; inst
+ok "a disabled MeowZygisk warns that it removes KriZygisk" 'grep -q DONE <<<"$out" && grep -q "MeowZygisk (rezygisk)" <<<"$out" && grep -q "MeowZygisk removes KriZygisk at the next reboot" <<<"$out" && [ -e "$T/adb/modules/rezygisk/disable" ] && [ ! -e "$T/adb/modules/rezygisk/remove" ]'
+fresh; meow rezygisk "Meow Zygisk" "$MJ"; : > "$T/adb/modules/rezygisk/remove"; inst
+ok "a MeowZygisk being removed passes without the warning" 'grep -q DONE <<<"$out" && grep -q "removal pending" <<<"$out" && ! grep -q "removes KriZygisk" <<<"$out"'
+fresh; meow rezygisk "Meow Zygisk" "$MJ"; printf '#!/bin/sh\necho ru-RU\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"; inst; rm -f "$T/bin/getprop"
+ok "MeowZygisk stop in Russian" 'grep -q ABORTED <<<"$out" && grep -q "MeowZygisk удаляет KriZygisk" <<<"$out" && grep -q "Ничего не изменено" <<<"$out"'
+
 fresh; mod weird some.id "Some Zygisk" bin/zygiskd64; inst
 ok "unknown id with a Zygisk daemon is a provider" 'grep -q ABORTED <<<"$out" && grep -q "(weird)" <<<"$out"'
 

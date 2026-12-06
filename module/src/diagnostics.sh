@@ -265,7 +265,7 @@ status() {
   zrows=''
   for b in 64 32; do
     zs=''; [ -f "$rp" ] && zs=$(value "$rp" "zygote_${b}_status")
-    [ -n "$zs" ] || continue
+    case "$zs" in ''|unsupported) continue ;; esac
     case "$zs" in
       injected) zm='+'; zv=$(L 'внедрён' 'injected') ;;
       not_injected) zm='x'; ERR=1; zv=$(L 'не внедрён' 'not injected'); note "$(L "Zygote ${b}-bit не внедрён." "Zygote ${b}-bit is not injected.")" ;;
@@ -283,6 +283,11 @@ status() {
   done
   if [ -z "$zrows" ]; then UNK=1; zrows="?|Zygote|$ND
 "; fi
+  # A 32-bit Zygote next to the 64-bit one runs its apps without modules: KriZygisk installs the
+  # primary ABI only (the monitor reports zygote_32_status=unsupported when it sees one start;
+  # with the exec gate it does not see it, so the device's ABI list decides).
+  [ -n "$(getprop ro.product.cpu.abilist32)" ] && [ -n "$(value "$rp" zygote_64_status)" ] && zrows="$zrows-|32-bit $(L приложения apps)|$(L 'без модулей' 'without modules')
+"
   mm=$(cat "$WORK_DIR/monitor_mode" 2>/dev/null | head -n1)
   if [ -n "$mm" ]; then cm='+'; cv="$mm"; else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
   kh="$WORK_DIR/kernel_hiding.status"

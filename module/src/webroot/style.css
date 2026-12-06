@@ -696,6 +696,12 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
   color: var(--on-accent);
 }
 
+/* Device page: "Save report" and "Copy information" share one row and wrap their labels; a
+   word too long for half the row puts them one under the other. */
+#view-device .button {
+  flex-basis: 0;
+}
+
 .button:disabled {
   cursor: default;
   opacity: 0.45;

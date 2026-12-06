@@ -235,6 +235,7 @@ void AppMonitor::write_abi_status_section(std::string &status_text, const Status
                 status_text += daemon_status.daemon_error_info;
             }
         }
+        if (zygote32_seen_) status_text += "\nzygote_32_status=unsupported";
     }
 }
 
@@ -1290,6 +1291,18 @@ bool AppMonitor::SigChldHandler::handleExecEvent(int pid, int &status) {
 #endif
 
         if (!is_zygote && !is_hyos_spawner) {
+#if defined(__LP64__)
+            // A 32-bit Zygote next to this one (app_process32, or Tango's arm32 translator):
+            // KriZygisk installs the primary ABI only, so its apps run without modules. It is
+            // let go untouched; the status says so instead of reporting all green.
+            if (!monitor_.zygote32_seen_ &&
+                (clean_prog == "/system/bin/app_process32" ||
+                 clean_prog == "/system_ext/bin/tango_translator") &&
+                is_zygote_cmdline(pid)) {
+                monitor_.zygote32_seen_ = true;
+                monitor_.update_status();
+            }
+#endif
             break;  // Irrelevant program, exit block and return false.
         }
 

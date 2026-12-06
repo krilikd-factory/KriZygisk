@@ -91,11 +91,13 @@ krz_provider() {  # module dir -> prints a short label when it is a provider
     *) [ -n "$(ls "$1"/bin/zygiskd* "$1"/bin/*/zygiskd "$1"/bin/zygisk-ptrace* "$1"/lib*/libzygisk.so "$1"/lib*/*/libzygisk.so 2>/dev/null)" ] || return 1 ;;
   esac
   krz_n=$(sed -n 's/^name=//p' "$1/module.prop" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9 ._()-' | cut -c1-32)
+  # MeowZygisk keeps ReZygisk's id (rezygisk); its name or update URL tells it apart.
+  grep -qiE '^(name=meow ?zygisk|updatejson=.*/meowzygisk/)' "$1/module.prop" 2>/dev/null && krz_n=MeowZygisk
   echo "${krz_n:-${1##*/}} (${1##*/})"
 }
 krz_sec "🧭" "Zygisk providers" "Zygisk-провайдеры"
 krz_said=0
-krz_conflicts=""; krz_off=""; krz_ids=" "
+krz_conflicts=""; krz_off=""; krz_ids=" "; krz_meow=0
 for krz_d in /data/adb/modules/* /data/adb/modules_update/*; do
   [ -d "$krz_d" ] || continue
   krz_b=${krz_d##*/}
@@ -106,6 +108,7 @@ for krz_d in /data/adb/modules/* /data/adb/modules_update/*; do
   [ "$krz_b" = "$MODID" ] && continue
   krz_l=$(krz_provider "$krz_d") || continue
   krz_m="/data/adb/modules/$krz_b"
+  case "$krz_l" in MeowZygisk*) [ -e "$krz_m/remove" ] || krz_meow=1 ;; esac
   if [ -e "$krz_m/remove" ]; then
     krz_note "$krz_l: removal pending, gone after the reboot" "$krz_l: ждёт удаления, исчезнет после перезагрузки"; krz_said=1
   elif [ -e "$krz_m/disable" ]; then
@@ -122,16 +125,28 @@ if [ "$MAGISK_VER_CODE" ] && magisk --sqlite "SELECT value FROM settings WHERE k
   krz_conflicts="$krz_conflicts
          $(krz_t "Magisk's built-in Zygisk (Magisk app > Settings > Zygisk)" "встроенный Zygisk Magisk (Magisk > Настройки > Zygisk)")"
 fi
-if [ -n "$krz_conflicts" ]; then
+# MeowZygisk (id rezygisk, v4) marks the zygisksu module, KriZygisk, for removal (touch remove
+# disable) every time it is installed or updated, without asking; its only message calls it
+# "ZygiskNext". Said plainly here; KriZygisk changes nothing in MeowZygisk either way.
+krz_rival_stop() {
   krz_stop "Another Zygisk would run next to KriZygisk:$krz_conflicts" "Рядом с KriZygisk запустился бы другой Zygisk:$krz_conflicts" \
-    "Two Zygisk implementations must not run at the same time." "Два Zygisk не должны работать одновременно." \
+    "Two Zygisk implementations must not run at the same time." "Два Zygisk не должны работать одновременно." "$@" \
     "Remove it in your root manager (or turn Magisk's Zygisk off)," "Удали его в root-менеджере (или выключи Zygisk в Magisk)" \
     "then install KriZygisk again. Nothing was changed." "и установи KriZygisk снова. Ничего не изменено."
+}
+if [ -n "$krz_conflicts" ]; then
+  [ "$krz_meow" = 1 ] && krz_rival_stop \
+    "MeowZygisk removes KriZygisk: each time MeowZygisk is" "MeowZygisk удаляет KriZygisk: при каждой установке" \
+    "installed or updated it marks KriZygisk (zygisksu) for" "или обновлении MeowZygisk помечает KriZygisk (zygisksu)" \
+    "removal at the next reboot, without asking." "на удаление при перезагрузке, не спрашивая."
+  krz_rival_stop
 fi
 if [ -n "$krz_off" ]; then
   krz_warn "Installed but disabled Zygisk implementation:$krz_off" "Установлен, но выключен другой Zygisk:$krz_off"
   krz_more "Left as it is. Remove it in your root manager: if it is" "Оставлен как есть. Удали его в root-менеджере: если его"
   krz_more "enabled again, KriZygisk does not start next to it." "снова включить, KriZygisk рядом с ним не запустится."
+  [ "$krz_meow" = 1 ] && krz_more "MeowZygisk removes KriZygisk at the next reboot whenever" "MeowZygisk удаляет KriZygisk при перезагрузке после каждой" \
+    && krz_more "MeowZygisk is installed or updated, without asking." "своей установки или обновления, не спрашивая."
   krz_said=1
 fi
 # YukiSU stages its built-in YukiZygisk in its own directory, and with it switched on its ksud

@@ -98,19 +98,21 @@ Sources and tests for every item are in [UPSTREAM.md](UPSTREAM.md).
 
 ## 🆚 How it compares
 
-| | Zygisk Next | **KriZygisk** | NeoZygisk | ReZygisk | ZNNext |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| License | closed | **GPL-3.0** | GPL-3.0 | AGPL-3.0 | GPL-3.0 |
-| Magisk Zygisk API | ✅ | ✅ v5 | ✅ v5 | ✅ v5 | ❌ |
-| Zygisk Next API | ✅ | ✅ v4 | ❌ | ❌ | ✅ v4 |
-| HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ✅ |
-| Both APIs in one module | ✅ | ✅ | ❌ | ❌ | ❌ |
+| | Zygisk Next | **KriZygisk** | NeoZygisk | ReZygisk | MeowZygisk | ZNNext |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| License | closed | **GPL-3.0** | GPL-3.0 | AGPL-3.0 | GPL-3.0 / AGPL-3.0¹ | GPL-3.0 |
+| Magisk Zygisk API | ✅ | ✅ v5 | ✅ v5 | ✅ v5 | ✅ v5 | ❌ |
+| Zygisk Next API | ✅ | ✅ v4 | ❌ | ❌ | ❌ | ✅ v4 |
+| HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
+| Both APIs in one module | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+
+MeowZygisk, read at its release v4 (2026-11-09; source read, not run on a phone): a ReZygisk fork that keeps the module id `rezygisk`. ¹ Its `LICENSE` file is GPL-3.0, its README and NOTICE say AGPL-3.0. It also injects the 32-bit Zygote and Tango's arm32 translator; KriZygisk installs the primary ABI only and says so where it matters (WebUI and Action: "32-bit apps without modules"). Its built-in Meow Wheel rewrites about 40 system properties after boot unless that is switched off; KriZygisk writes at most four fixed debug properties, on a supported OnePlus only (see [Safe resetprop](#-safe-resetprop-for-oneplus)). Installed on arm64 (64-bit only ABI list): MeowZygisk v4 704 808 B, KriZygisk v3.2 579 562 B.
 
 ## 🚀 Installation
 
 | Step | |
 |:---:|:---|
-| 0️⃣ | Remove any other Zygisk provider (ReZygisk, BreZygisk, YukiZygisk, OnyxZygisk) in your root manager and reboot. Zygisk Next, NeoZygisk and NyaZygisk are replaced in place. |
+| 0️⃣ | Remove any other Zygisk provider (ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk) in your root manager and reboot. Zygisk Next, NeoZygisk and NyaZygisk are replaced in place. |
 | 1️⃣ | Download the release ZIP from [Releases](https://github.com/krilikd-factory/KriZygisk/releases/latest) (or a fresh build from [CI artifacts](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster); use `release` for daily use and `debug` only to collect logs). Each ZIP has a `.sha256` file; a release ZIP published after v3.1 also carries a GitHub build attestation: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` proves it was built by this repository's Release workflow. |
 | 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). |
 | 3️⃣ | Reboot, then check the card: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
@@ -123,7 +125,10 @@ Sources and tests for every item are in [UPSTREAM.md](UPSTREAM.md).
 | Magisk, Kitsune Mask, Magisk Alpha | 26402, built-in Zygisk disabled |
 
 > [!IMPORTANT]
-> **One Zygisk implementation at a time.** KriZygisk keeps the family id `zygisksu`, so it replaces an installed Zygisk Next, NeoZygisk or NyaZygisk. ReZygisk, BreZygisk, YukiZygisk and OnyxZygisk use their own ids; while one of them is enabled, the installer stops and changes nothing. **Remove it in your root manager and reboot before installing KriZygisk.**
+> **One Zygisk implementation at a time.** KriZygisk keeps the family id `zygisksu`, so it replaces an installed Zygisk Next, NeoZygisk or NyaZygisk. ReZygisk, MeowZygisk, BreZygisk, YukiZygisk and OnyxZygisk use their own ids; while one of them is enabled, the installer stops and changes nothing. **Remove it in your root manager and reboot before installing KriZygisk.**
+
+> [!WARNING]
+> **MeowZygisk removes KriZygisk.** MeowZygisk (module id `rezygisk`) marks the `zygisksu` module, that is KriZygisk, for removal each time it is installed or updated, without asking; its only message says "ZygiskNext will be removed on next reboot". Installing or updating MeowZygisk on a phone with KriZygisk therefore uninstalls KriZygisk at the next reboot. KriZygisk's installer names MeowZygisk and stops while it is enabled; it never disables or removes another module.
 
 ## 🎛 WebUI
 
@@ -226,7 +231,7 @@ Status contract 1 (read-only, fixed codes only), in the work directory `/data/sy
 
 | File | Writer | Fields |
 |:---|:---|:---|
-| `module.prop` | monitor | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error` |
+| `module.prop` | monitor | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error`; `zygote_32_status=unsupported` when a 32-bit Zygote started next to the 64-bit one (its apps run without modules; seen in ptrace mode, not with the exec gate) |
 | `boot_guard.status` | boot guard | `state` (`armed` / `safe` / `rival`), `failed_boots`, `limit`, `rival` |
 | `kernel_hiding.status` | daemon | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | daemon | `enabled`, `boot_id`, `suspended=` (one line per module) |

@@ -48,8 +48,9 @@ upstream authors.
    - Mock tests: `module/test/safe-resetprop/run.sh`.
    - It is not a root, Zygisk, bootloader or attestation hiding feature.
 5. **Installer conflict check.** Another enabled Zygisk implementation under its own id
-   (ReZygisk/BreZygisk, YukiZygisk, OnyxZygisk) stops the install with instructions. Nothing
-   is disabled or removed automatically.
+   (ReZygisk/MeowZygisk/BreZygisk, YukiZygisk, OnyxZygisk) stops the install with instructions.
+   Nothing is disabled or removed automatically. MeowZygisk is named as such (it keeps the id
+   `rezygisk`), with the warning that its installer marks KriZygisk for removal.
 6. **WebUI.** Full Russian translation; Russian is the default when nothing was chosen. Three
    themes in the header: AMOLED dark, light and Liquid Glass (translucent blurred surfaces over
    a still backdrop, dark text palette; no animation, no canvas). The page draws edge to edge
@@ -458,6 +459,30 @@ Where KriZygisk stands against YukiZygisk (commits 23.11-04.12, KriZygisk at `33
 | Pure Zygisk switch (01.12) | none | K4: "Zygisk only" without the ZN loader and IPC, after a reboot |
 | Safe mode told apart from a failed injection (27.11-03.12) | crash guard and safe mode; the WebUI now also tells "another Zygisk is on" apart | K5: "injection did not complete" as its own state |
 | Kernel injection without ptrace | ptrace; KRILIKD's exec gate keeps init untraced | K6: after the exec gate is proven on the phone |
+
+MeowZygisk, a ReZygisk fork that keeps the id `rezygisk` (read at release v4, 2026-11-09, and its
+main branch up to 2026-11-20; nothing of it was run). Taken, without growing the installed size:
+
+- One command, one run in the WebUI bridge. MeowZygisk ends a command after 10 s; KriZygisk's
+  bridge used to send a command again as `exec(cmd)` when the manager's callback had not come
+  after 1.2 s, and read the string that call returns as empty output. Now every command is sent
+  once, and no answer within 30 s resolves as code 124 (`module/src/webroot/kernelsu.js`, tests
+  with a callback, a string and a timeout in `module/test/webui/run.js`).
+- An honest 32-bit line. MeowZygisk injects `app_process32` and `/system_ext/bin/tango_translator`
+  as well. KriZygisk installs the primary ABI only (the 32-bit payload would add 329 620 B on
+  such phones: the owner's decision); its monitor now writes `zygote_32_status=unsupported` when
+  it sees a 32-bit Zygote start, and the WebUI and the Action say "32-bit apps without modules"
+  where `ro.product.cpu.abilist32` is set.
+- "Copy information" on the Device page: the Action text (`diagnostics.sh status`, which prints
+  no exclusion list and reads no device identifier) to the clipboard.
+- The installer names MeowZygisk (by its name or update URL) and says that MeowZygisk's own
+  installer marks `zygisksu`, that is KriZygisk, for removal each time it is installed or
+  updated. KriZygisk still changes nothing in another module.
+
+Not taken: Meow Wheel (hiding in the injected library, about 40 properties rewritten after boot
+by default, a wildcard `allow * zygote unix_stream_socket` SELinux rule), `-O1` without unwind
+tables (rejected by measurement in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md)), one PLT engine
+instead of three, and verbose logging in release builds.
 
 ### K1: inline hooks on BTI-guarded pages
 

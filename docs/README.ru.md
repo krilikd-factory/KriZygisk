@@ -98,19 +98,21 @@ KriZygisk внедряется в Zygote через `ptrace`. Он загруж�
 
 ## 🆚 Сравнение
 
-| | Zygisk Next | **KriZygisk** | NeoZygisk | ReZygisk | ZNNext |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Лицензия | закрытый | **GPL-3.0** | GPL-3.0 | AGPL-3.0 | GPL-3.0 |
-| Magisk Zygisk API | ✅ | ✅ v5 | ✅ v5 | ✅ v5 | ❌ |
-| Zygisk Next API | ✅ | ✅ v4 | ❌ | ❌ | ✅ v4 |
-| HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ✅ |
-| Оба API в одном модуле | ✅ | ✅ | ❌ | ❌ | ❌ |
+| | Zygisk Next | **KriZygisk** | NeoZygisk | ReZygisk | MeowZygisk | ZNNext |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Лицензия | закрытый | **GPL-3.0** | GPL-3.0 | AGPL-3.0 | GPL-3.0 / AGPL-3.0¹ | GPL-3.0 |
+| Magisk Zygisk API | ✅ | ✅ v5 | ✅ v5 | ✅ v5 | ✅ v5 | ❌ |
+| Zygisk Next API | ✅ | ✅ v4 | ❌ | ❌ | ❌ | ✅ v4 |
+| HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
+| Оба API в одном модуле | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+
+MeowZygisk по релизу v4 (2026-11-09; прочитан исходный код, на телефоне не запускался): форк ReZygisk с прежним id модуля `rezygisk`. ¹ Файл `LICENSE` — GPL-3.0, а README и NOTICE пишут AGPL-3.0. Он внедряет и 32-bit Zygote, и arm32-транслятор Tango; KriZygisk ставит только основной ABI и говорит об этом там, где это важно (WebUI и «Действие»: «32-bit приложения без модулей»). Встроенный Meow Wheel после загрузки переписывает около 40 системных свойств, если это не выключить; KriZygisk пишет не больше четырёх фиксированных отладочных свойств и только на поддерживаемом OnePlus. Установленный размер на arm64 (список ABI только 64-bit): MeowZygisk v4 — 704 808 Б, KriZygisk v3.2 — 579 562 Б.
 
 ## 🚀 Установка
 
 | Шаг | |
 |:---:|:---|
-| 0️⃣ | Удалите другие Zygisk-провайдеры (ReZygisk, BreZygisk, YukiZygisk, OnyxZygisk) в root-менеджере и перезагрузитесь. Zygisk Next, NeoZygisk и NyaZygisk заменяются на месте. |
+| 0️⃣ | Удалите другие Zygisk-провайдеры (ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk) в root-менеджере и перезагрузитесь. Zygisk Next, NeoZygisk и NyaZygisk заменяются на месте. |
 | 1️⃣ | Скачайте ZIP со страницы [релизов](https://github.com/krilikd-factory/KriZygisk/releases/latest) (или свежую сборку из [артефактов CI](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster): `release` — для повседневного использования, `debug` — только для сбора логов). У каждого ZIP есть файл `.sha256`. |
 | 2️⃣ | Установите из своего root-менеджера: KernelSU или любой его форк (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch или Magisk/Kitsune Mask/Magisk Alpha (в Magisk встроенный Zygisk должен быть **выключен**). |
 | 3️⃣ | Перезагрузитесь и проверьте карточку: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
@@ -123,7 +125,10 @@ KriZygisk внедряется в Zygote через `ptrace`. Он загруж�
 | Magisk, Kitsune Mask, Magisk Alpha | 26402, встроенный Zygisk выключен |
 
 > [!IMPORTANT]
-> **Одновременно — только одна реализация Zygisk.** KriZygisk сохраняет общий id семейства `zygisksu`, поэтому заменяет установленный Zygisk Next, NeoZygisk или NyaZygisk. У ReZygisk, BreZygisk, YukiZygisk и OnyxZygisk свои id; пока один из них включён, установщик останавливается и ничего не меняет. **Перед установкой KriZygisk удалите его в root-менеджере и перезагрузитесь.**
+> **Одновременно — только одна реализация Zygisk.** KriZygisk сохраняет общий id семейства `zygisksu`, поэтому заменяет установленный Zygisk Next, NeoZygisk или NyaZygisk. У ReZygisk, MeowZygisk, BreZygisk, YukiZygisk и OnyxZygisk свои id; пока один из них включён, установщик останавливается и ничего не меняет. **Перед установкой KriZygisk удалите его в root-менеджере и перезагрузитесь.**
+
+> [!WARNING]
+> **MeowZygisk удаляет KriZygisk.** MeowZygisk (id модуля `rezygisk`) при каждой своей установке или обновлении помечает модуль `zygisksu`, то есть KriZygisk, на удаление, не спрашивая; единственное его сообщение — «ZygiskNext will be removed on next reboot». Поэтому установка или обновление MeowZygisk на телефоне с KriZygisk удаляет KriZygisk при следующей перезагрузке. Установщик KriZygisk называет MeowZygisk и останавливается, пока тот включён; чужие модули он никогда не выключает и не удаляет.
 
 ## 🎛 WebUI
 
@@ -226,7 +231,7 @@ KriZygisk — Zygisk-провайдер, которого [AutoSystemBoost](http
 
 | Файл | Кто пишет | Поля |
 |:---|:---|:---|
-| `module.prop` | монитор | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error` |
+| `module.prop` | монитор | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error`; `zygote_32_status=unsupported`, если рядом с 64-bit Zygote запустился 32-bit (его приложения работают без модулей; видно в режиме ptrace, не с exec gate) |
 | `boot_guard.status` | защита загрузки | `state` (`armed` / `safe` / `rival`), `failed_boots`, `limit`, `rival` |
 | `kernel_hiding.status` | демон | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | демон | `enabled`, `boot_id`, `suspended=` (строка на модуль) |

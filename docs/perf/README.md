@@ -14,6 +14,12 @@ Owner-run protocol (read-only; the owner installs, switches and reboots, nothing
 5. Compare medians: `boot_progress_enable_screen`, Zygote PSS, the provider's process PSS/RSS and
    Settings cold start. A difference smaller than the spread between the three boots of one
    provider is not a difference.
+6. MeowZygisk works the same way with the label `meowzygisk`: its processes are named
+   `zygiskd64` / `zygisk-ptrace64`, which the script already counts. Its installer marks
+   KriZygisk for removal, and KriZygisk's installer stops while MeowZygisk is enabled, so switch
+   by removing one and rebooting before installing the other. Then
+   `python3 kz_compare.py kz_measure_krizygisk*.txt kz_measure_meowzygisk*.txt`: MeowZygisk has no
+   KriZygisk settings, so its boots form the `unset / unset` row. No numbers exist yet.
 
 What the script reads: boot event times, `/proc/<pid>/smaps_rollup` and `status` of Zygote and
 of processes whose command line names zygiskd / zygisk-ptrace / zygisk-monitor, and

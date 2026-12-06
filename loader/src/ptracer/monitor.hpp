@@ -258,6 +258,7 @@ private:
     bool system_server_started_ = false;
     bool hyos_spawner_present_ = false;
     bool hyos_spawner_ready_ = false;
+    bool zygote32_seen_ = false;   // a 32-bit Zygote started next to this one (not injected)
     int init_detaches_ = 0;   // this boot, for the status file
     TracingState tracing_state_;
     std::string monitor_stop_reason_;

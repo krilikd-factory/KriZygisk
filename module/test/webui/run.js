@@ -30,25 +30,46 @@ async function open(browser, opt) {
   const ctx = await browser.newContext({ viewport: { width: opt.width || 360, height: opt.height || 780 }, colorScheme: opt.scheme || 'dark', reducedMotion: opt.motion || 'no-preference', locale: opt.locale || 'en-US', deviceScaleFactor: opt.scale || 1 });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(String(e)));
+  if (opt.clock) await p.clock.install({ time: new Date('2026-12-06T12:00:00Z') });
   await p.addInitScript((o) => {
     window.__cmds = []; window.__timers = 0;
     const st = window.setTimeout; window.setTimeout = function () { window.__timers++; return st.apply(this, arguments); };
     window.setInterval = function () { window.__interval = true; throw new Error('setInterval is not allowed'); };
     if (o.storage) Object.keys(o.storage).forEach((k) => localStorage.setItem(k, o.storage[k]));
     if (o.navLang) Object.defineProperty(navigator, 'language', { get: () => o.navLang });
+    // clipboard: 'ok' records the text, 'fail' rejects (permission refused), 'none' has no API.
+    if (o.clip) Object.defineProperty(navigator, 'clipboard', { configurable: true, value: o.clip === 'none' ? undefined
+      : { writeText: (text) => { window.__clip = (window.__clip || []).concat([text]); return o.clip === 'fail' ? Promise.reject(new Error('denied')) : Promise.resolve(); } } });
     if (o.noBridge) return;
-    window.ksu = { exec(cmd) {
+    const reply = (cmd) => {
+      if (/pm list packages/.test(cmd)) return { code: 0, stdout: o.apps !== undefined ? o.apps : window.__APPS };
+      if (/---PROP---/.test(cmd)) return { code: 0, stdout: window.__STATUS };
+      if (/diagnostics\.sh export/.test(cmd)) return o.report || { code: 0, stdout: '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz\n' };
+      if (/diagnostics\.sh status/.test(cmd)) return o.statusText || { code: 0, stdout: 'KriZygisk v2.7\nResult: working\n' };
+      return { code: 0, stdout: '' };
+    };
+    // bridge: 'promise' (default; WebUI X style), 'callback' (KernelSU / APatch: exec(cmd, opts, cb)
+    // returns undefined and calls window[cb] after o.delay ms; exec(cmd) alone returns the output
+    // as a string at once), 'string' (the output returned at once), 'oneArg' (exec takes the
+    // command only and throws on more arguments).
+    window.ksu = { exec(cmd, opts, cb) {
       window.__cmds.push(cmd);
+      window.__calls = (window.__calls || []).concat([[cmd, arguments.length]]);
+      const r = reply(cmd);
+      if (o.bridge === 'callback') {
+        if (arguments.length === 1) return r.stdout;
+        if (!o.hang) setTimeout(() => { if (window[cb]) window[cb](r.code, r.stdout, ''); }, o.delay || 0);   // KernelSU: try { cb(...) } catch
+        return undefined;
+      }
+      if (o.bridge === 'string') return r.stdout;
+      if (o.bridge === 'oneArg') { if (arguments.length > 1) throw new Error('Method not found'); return r.stdout; }
       if (o.hang) return new Promise(() => {});
-      if (/pm list packages/.test(cmd)) return Promise.resolve({ code: 0, stdout: o.apps !== undefined ? o.apps : window.__APPS });
-      if (/---PROP---/.test(cmd)) return Promise.resolve({ code: 0, stdout: window.__STATUS });
-      if (/diagnostics\.sh export/.test(cmd)) return Promise.resolve(o.report || { code: 0, stdout: '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz\n' });
-      return Promise.resolve({ code: 0, stdout: '' });
+      return Promise.resolve(r);
     } };
   }, opt);
   await p.addInitScript((s) => { window.__STATUS = s.status; window.__APPS = s.apps; }, { status: statusOut(opt.status), apps: APPS });
   await p.goto('file://' + path.join(WEB, 'index.html'));
-  await p.waitForTimeout(opt.wait || 300);
+  if (!opt.clock) await p.waitForTimeout(opt.wait || 300);
   return { p, ctx, errs };
 }
 
@@ -437,6 +458,94 @@ async function open(browser, opt) {
       ok(r.out === '' && /error/.test(r.toast), `report ${name}: no path shown, error toast ` + JSON.stringify(r));
       await ctx.close();
     }
+  }
+  // ---- root manager bridge: every command is sent once. Up to v3.2 a command without an answer
+  // after 1.2 s was sent again as exec(cmd), and the string KernelSU returns for that was read as
+  // empty output. KernelSU / APatch answer through the callback; fake clock.
+  {
+    const calls = (p, re) => p.evaluate((src) => window.__calls.filter((c) => new RegExp(src).test(c[0])).map((c) => c[1]), re.source);
+    const left = (p) => p.evaluate(() => Object.keys(window).filter((k) => /^exec_callback_/.test(k)).length);
+    const k = await open(browser, { bridge: 'callback', delay: 2000, clock: true, storage: { 'krizygisk.lang': 'en' } });
+    await k.p.clock.runFor(2100); await k.p.clock.runFor(2100); await k.p.clock.runFor(500);   // status, then the app list
+    let r = await k.p.evaluate(() => ({ hero: document.getElementById('hero-title').textContent, n: document.getElementById('v-modules-count').textContent,
+      apps: document.getElementById('app-list').textContent.includes('com.example.app'), busy: document.getElementById('btn-reload').disabled }));
+    let st = await calls(k.p, /---PROP---/), pm = await calls(k.p, /pm list packages/);
+    ok(st.join() === '3' && pm.join() === '3', `KernelSU callback after 2 s: each command sent once, with a callback: status ${st} apps ${pm}`);
+    ok(r.hero === 'All systems working' && r.n === '2' && r.apps && !r.busy && !(await left(k.p)) && !k.errs.length, 'KernelSU callback after 2 s: the page shows the answer ' + JSON.stringify(r) + k.errs);
+    await k.p.click('.tabbar button[data-tab="device"]'); await k.p.click('#btn-report'); await k.p.clock.runFor(2100);
+    r = await k.p.evaluate(() => document.getElementById('v-report').textContent);
+    ok(r === '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz' && (await calls(k.p, /diagnostics\.sh export/)).join() === '3', 'KernelSU callback: the report is built once and its path shown: ' + r);
+    await k.ctx.close();
+    // No answer at all: one call, then code 124 after 30 s; nothing is sent again, the callback is gone.
+    const h = await open(browser, { bridge: 'callback', hang: true, clock: true, storage: { 'krizygisk.lang': 'en' } });
+    await h.p.evaluate(() => { window.__res = null; window.NeoZygiskWebUi.exec('echo direct').then((x) => { window.__res = x; }); });
+    await h.p.clock.runFor(29000);
+    r = await h.p.evaluate(() => ({ res: window.__res, busy: document.getElementById('btn-reload').disabled }));
+    ok(r.res === null && r.busy, 'timeout: still waiting at 29 s ' + JSON.stringify(r));
+    await h.p.clock.runFor(1500);
+    r = await h.p.evaluate(() => ({ res: window.__res, busy: document.getElementById('btn-reload').disabled, toast: document.getElementById('toast').className }));
+    ok(r.res && r.res.code === 124 && r.res.stderr === 'timeout' && r.res.stdout === '', 'timeout: code 124 after 30 s ' + JSON.stringify(r.res));
+    ok(!r.busy && /error/.test(r.toast), 'timeout: the page stops loading and says so ' + JSON.stringify(r));
+    await h.p.clock.runFor(61000);
+    st = await calls(h.p, /---PROP---/);
+    ok(st.join() === '3' && (await calls(h.p, /echo direct/)).join() === '3' && !(await left(h.p)), `timeout: each command sent once, no callback left: ${st}`);
+    await h.ctx.close();
+    // Output returned at once as a string (exec(cmd, opts, cb) answering synchronously).
+    const s = await open(browser, { bridge: 'string', storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+    r = await s.p.evaluate(async () => ({ hero: document.getElementById('hero-title').textContent, n: document.getElementById('v-modules-count').textContent,
+      direct: await window.NeoZygiskWebUi.exec('sh /data/adb/modules/zygisksu/diagnostics.sh status') }));
+    st = await calls(s.p, /---PROP---/);
+    ok(r.hero === 'All systems working' && r.n === '2' && r.direct.code === 0 && /^KriZygisk v2\.7/.test(r.direct.stdout) && st.join() === '3' && !(await left(s.p)),
+      'synchronous string: read as the output, sent once ' + JSON.stringify(r) + ' ' + st);
+    await s.ctx.close();
+    // A bridge whose exec() takes the command only: the three-argument call throws (nothing ran),
+    // the command alone is sent once.
+    const o = await open(browser, { bridge: 'oneArg', storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+    r = await o.p.evaluate(() => document.getElementById('hero-title').textContent);
+    st = await calls(o.p, /---PROP---/);
+    ok(r === 'All systems working' && st.join() === '3,1', `exec(cmd) only: refused once, then run once: ${st} ${r}`);
+    await o.ctx.close();
+  }
+  // ---- 32-bit Zygote next to the 64-bit one: one line in place of "every component is injected"
+  {
+    const ABI32 = 'ro.product.cpu.abilist32=armeabi-v7a,armeabi\n';
+    const sub = async (o) => { const c = await open(browser, o); const r = await c.p.evaluate(() => ({ sub: document.getElementById('hero-sub').textContent, cls: document.getElementById('hero').className,
+      cmd: window.__cmds.some((x) => /---ROM---[\s\S]*ro\.product\.cpu\.abilist32; do/.test(x)) })); await c.ctx.close(); return r; };
+    let r = await sub({ status: { rom: ABI32 }, storage: { 'krizygisk.lang': 'ru' } });
+    ok(r.sub === '32-bit приложения без модулей' && /tone-ok/.test(r.cls) && r.cmd, '32-bit Zygote: one line, still green (ru) ' + JSON.stringify(r));
+    r = await sub({ status: { rom: ABI32, prop: PROP + 'zygote_32_status=unsupported\n' }, storage: { 'krizygisk.lang': 'en' } });
+    ok(r.sub === '32-bit apps without modules' && /tone-ok/.test(r.cls), '32-bit Zygote reported by the monitor (en) ' + JSON.stringify(r));
+    r = await sub({ storage: { 'krizygisk.lang': 'en' } });
+    ok(r.sub === 'Every component is injected and running', 'no 32-bit Zygote: the usual line ' + JSON.stringify(r));
+    r = await sub({ status: { rom: ABI32, prop: PROP.replace('zygote_64_status=injected', 'zygote_64_status=not_injected') }, storage: { 'krizygisk.lang': 'en' } });
+    ok(!/32-bit/.test(r.sub) && !/tone-ok/.test(r.cls), 'a fault outranks the 32-bit line ' + JSON.stringify(r));
+    r = await sub({ status: { rom: ABI32, prop: PROP.replace(/_64_/g, '_32_') }, storage: { 'krizygisk.lang': 'en' } });
+    ok(r.sub === 'Every component is injected and running', 'KriZygisk running as 32-bit itself: no line ' + JSON.stringify(r));
+  }
+  // ---- "Copy information" (Device): the Action text (diagnostics.sh status) to the clipboard
+  {
+    const STATUS_TEXT = 'KriZygisk v3.2\nResult: working\n--------------------------------------------\n+ Monitor          running\n';
+    const tap = async (o) => {
+      const c = await open(browser, Object.assign({ storage: { 'krizygisk.lang': 'en' }, wait: 400 }, o));
+      await c.p.click('.tabbar button[data-tab="device"]'); await c.p.click('#btn-copy'); await c.p.waitForTimeout(300);
+      const r = await c.p.evaluate(() => ({ cmds: window.__cmds.filter((x) => /diagnostics/.test(x)), clip: window.__clip || [], toast: document.getElementById('toast').textContent,
+        err: /error/.test(document.getElementById('toast').className), label: document.getElementById('btn-copy').textContent, busy: document.getElementById('btn-copy').disabled }));
+      await c.ctx.close(); return r;
+    };
+    let r = await tap({ clip: 'ok', statusText: { code: 0, stdout: STATUS_TEXT } });
+    ok(r.cmds.join() === 'sh /data/adb/modules/zygisksu/diagnostics.sh status' && r.clip.length === 1 && r.clip[0] === STATUS_TEXT.trim() && r.toast === 'Copied' && !r.err && !r.busy && r.label === 'Copy information',
+      'Copy information: one status call, its text in the clipboard ' + JSON.stringify(r));
+    // The Action text never carries the exclusion list (diagnostics.sh status reads no config.prop;
+    // tested in module/test/diagnostics): the copy adds nothing of its own.
+    ok(!r.clip.join().includes('com.example.app'), 'Copy information: no excluded package in the copy');
+    r = await tap({ clip: 'fail', statusText: { code: 0, stdout: STATUS_TEXT } });
+    ok(r.err && r.toast === 'Could not copy' && !r.busy, 'clipboard refused: an error toast ' + JSON.stringify(r));
+    r = await tap({ clip: 'none', statusText: { code: 0, stdout: STATUS_TEXT } });
+    ok(r.err && r.toast === 'Could not copy', 'no clipboard API: an error toast ' + JSON.stringify(r));
+    r = await tap({ clip: 'ok', statusText: { code: 1, stdout: '' } });
+    ok(r.err && !r.clip.length, 'no status text: nothing copied, an error toast ' + JSON.stringify(r));
+    r = await tap({ clip: 'ok', statusText: { code: 1, stdout: 'KriZygisk v3.2\nResult: error\n' }, storage: { 'krizygisk.lang': 'ru' } });
+    ok(r.clip[0] === 'KriZygisk v3.2\nResult: error' && r.toast === 'Скопировано' && r.label === 'Скопировать сведения', 'status exit 1 (something broken) is still copied, ru ' + JSON.stringify(r));
   }
   // ---- loading, error, empty states
   {

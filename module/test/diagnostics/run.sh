@@ -17,10 +17,9 @@ cat > "$T/bin/logcat" <<'X'
 echo "11-30 10:00:00.000 I/zygiskd64( 1): Welcome to KriZygisk"
 echo "11-30 10:00:00.000 I/other( 2): unrelated"
 X
-cat > "$T/bin/getprop" <<'X'
-#!/bin/sh
-echo "fake-$1"
-X
+# getprop prints $T/props/<name> when the test wrote one (an empty file is an unset property).
+printf '#!/bin/sh\necho "$1" >> "%s/getprop.log"\n[ -f "%s/props/$1" ] && { cat "%s/props/$1"; exit 0; }\necho "fake-$1"\n' "$T" "$T" "$T" > "$T/bin/getprop"
+mkdir -p "$T/props"; : > "$T/props/ro.product.cpu.abilist32"   # a 64-bit only device unless a test says otherwise
 # dmesg prints whatever the test puts in $T/dmesg_out (nothing at first).
 printf '#!/bin/sh\n[ -f "%s/dmesg_out" ] && cat "%s/dmesg_out"\nexit 0\n' "$T" "$T" > "$T/bin/dmesg"
 chmod +x "$T/bin/logcat" "$T/bin/getprop" "$T/bin/dmesg"
@@ -91,6 +90,19 @@ ok "S1 no log in the Action output, two separators" '! flat "$out" | grep -q "We
 ok "S1 at most 44 characters a line" '[ "$(cw "$out")" -le 44 ]'
 healthy; rt detached zygote_64_status=injected daemon_64_status=running zygote_32_status=injected daemon_32_status=running; printf "ptrace_init_detached\n" > "$T/work/monitor_mode"; st
 ok "D1 init released after boot reads as a running monitor" 'grep -qx "+ Monitor          running, init released" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ] && [ "$(cw "$out")" -le 44 ]'
+# 32-bit Zygote next to the 64-bit one: one line, not a fault; only where the device has one.
+a32() { printf '%s' "$1" > "$T/props/ro.product.cpu.abilist32"; }
+healthy; rt tracing zygote_64_status=injected daemon_64_status=running zygote_32_status=unsupported; a32 armeabi-v7a,armeabi; st
+ok "Z1 32-bit Zygote seen by the monitor: one line, still working" 'grep -qx -- "- 32-bit apps      without modules" <<<"$out" && ! grep -q "Zygote 32-bit" <<<"$out" && grep -qx "+ Zygote 64-bit    injected" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ] && [ "$rc" = 0 ] && [ "$(cw "$out")" -le 44 ]'
+out=$(KZ_LANG=ru-RU run status) && rc=0 || rc=$?
+ok "Z1 in Russian" 'grep -qx -- "- 32-bit приложения без модулей" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Итог: работает" ] && [ "$(cw "$out")" -le 44 ]'
+rt tracing zygote_64_status=injected daemon_64_status=running; st
+ok "Z2 not reported by the monitor (exec gate), abilist32 set: the line still shows" '[ "$(grep -c -- "^- 32-bit apps      without modules$" <<<"$out")" = 1 ] && [ "$rc" = 0 ]'
+a32 ''; st
+ok "Z3 64-bit only device: no line" '! grep -q "32-bit apps" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ]'
+a32 armeabi-v7a,armeabi; rt tracing zygote_32_status=injected daemon_32_status=running; st
+ok "Z4 32-bit device (KriZygisk itself is 32-bit): no line" '! grep -q "32-bit apps" <<<"$out" && grep -qx "+ Zygote 32-bit    injected" <<<"$out"'
+a32 ''
 healthy; st
 first="$out"; st
 ok "S2 a second run is identical (nothing accumulates)" '[ "$out" = "$first" ] && [ "$rc" = 0 ]'
@@ -165,6 +177,11 @@ ok "export prints the archive path" '[ -f "$arc" ] && case "$arc" in "$T/dl/"Kri
 mkdir -p "$T/x" && tar -xzf "$arc" -C "$T/x"
 ok "report has status and config" '[ -f "$T"/x/report-*/status.txt ] && grep -q anonymous_memory=1 "$T"/x/report-*/config.prop'
 ok "report has no package names" '! grep -rq "com.secret.app" "$T/x"'
+# The WebUI's "Copy information" puts the status text in the clipboard: it must carry no package
+# name of the exclusion list and read no device identifier (serial, IMEI, accounts, network).
+rm -f "$T/getprop.log"; st
+ok "status prints no excluded package" '! grep -q "com.secret.app\|com.other" <<<"$out"'
+ok "status reads only locale and ABI properties" '[ -z "$(grep -vxE "persist.sys.locale|ro.product.locale|ro.product.cpu.abilist32" "$T/getprop.log")" ]'
 ok "report lists zygisk modules only" 'grep -qx "modA enabled" "$T"/x/report-*/zygisk-modules.txt && ! grep -q plain "$T"/x/report-*/zygisk-modules.txt'
 ok "report work dir cleaned" '[ -z "$(ls -d "$D"/report-* 2>/dev/null)" ]'
 ok "no dmesg file when the kernel log has no KriZygisk lines" '[ ! -e "$T"/x/report-*/dmesg.txt ]'

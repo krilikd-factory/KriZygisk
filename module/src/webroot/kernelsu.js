@@ -1,8 +1,12 @@
+// Root manager bridge: one exec() for KernelSU and its forks, APatch, MMRL / WebUI X and the
+// WebUI apps used with Magisk. They all take exec(cmd, optionsJson, callbackName) and answer in
+// one of three ways: through window[callbackName](errno, stdout, stderr) (KernelSU, APatch;
+// exec itself returns undefined), with a Promise, or with the result right away (an object, or
+// the output as a string). A command is sent once: no answer within 30 s resolves as
+// {code: 124, stderr: "timeout"} and a late answer is dropped. Only a bridge whose exec()
+// refuses three arguments (it throws, so nothing ran) is asked again with the command alone.
 let callbackCounter = 0;
-
-function getUniqueCallbackName(prefix) {
-  return `${prefix}_callback_${Date.now()}_${callbackCounter++}`;
-}
+const EXEC_TIMEOUT_MS = 30000;
 
 function getBridge() {
   return (
@@ -16,137 +20,67 @@ function getBridge() {
   );
 }
 
-function normalizeResult(result) {
-  if (!result) {
-    return { code: 1, errno: 1, stdout: "", stderr: "Empty bridge result" };
-  }
-
-  return {
-    code: firstDefined(result.code, result.errno, 0),
-    errno: firstDefined(result.errno, result.code, 0),
-    stdout: firstDefined(result.stdout, result.output, ""),
-    stderr: firstDefined(result.stderr, result.error, ""),
-  };
-}
-
 function firstDefined() {
   for (let i = 0; i < arguments.length; i += 1) {
     if (arguments[i] !== undefined && arguments[i] !== null) {
       return arguments[i];
     }
   }
-  return undefined;
 }
 
-function normalizeCallbackResult(errno, stdout, stderr) {
-  return normalizeResult({
-    errno,
-    code: errno,
-    stdout,
-    stderr,
-  });
-}
-
-async function callExec(bridge, command, options = {}) {
-  if (typeof bridge.exec !== "function") {
-    throw new Error("Bridge does not provide exec()");
+function normalizeResult(result) {
+  if (typeof result === "string") {
+    return { code: 0, stdout: result, stderr: "" };
   }
+  if (!result) {
+    return { code: 1, stdout: "", stderr: "Empty bridge result" };
+  }
+  return {
+    code: firstDefined(result.code, result.errno, 0),
+    stdout: firstDefined(result.stdout, result.output, ""),
+    stderr: firstDefined(result.stderr, result.error, ""),
+  };
+}
 
+function callExec(bridge, command, options) {
   return new Promise((resolve, reject) => {
-    const callbackName = getUniqueCallbackName("exec");
-    let settled = false;
-    let fallbackTimer = null;
-
-    const cleanup = () => {
-      if (fallbackTimer) {
-        clearTimeout(fallbackTimer);
-      }
-      delete window[callbackName];
+    const name = `exec_callback_${Date.now()}_${callbackCounter++}`;
+    let timer;
+    const finish = (settle, value) => {
+      clearTimeout(timer);
+      delete window[name];
+      settle(value);
     };
-
-    const settle = (callback) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      callback();
-    };
-
-    window[callbackName] = (errno, stdout, stderr) => {
-      settle(() => resolve(normalizeCallbackResult(errno, stdout, stderr)));
-    };
-
+    window[name] = (code, stdout, stderr) => finish(resolve, normalizeResult({ code, stdout, stderr }));
+    let result;
     try {
-      const result = bridge.exec(command, JSON.stringify(options), callbackName);
-      if (result instanceof Promise) {
-        result.then((value) => {
-          settle(() => resolve(normalizeResult(value)));
-        }).catch((error) => {
-          settle(() => reject(error));
-        });
-        return;
-      }
-
-      if (result !== undefined) {
-        settle(() => resolve(normalizeResult(result)));
-        return;
-      }
-
-      fallbackTimer = setTimeout(() => {
-        if (settled) {
-          return;
-        }
-        try {
-          const fallbackResult = bridge.exec(command);
-          if (fallbackResult instanceof Promise) {
-            fallbackResult
-              .then((value) => settle(() => resolve(normalizeResult(value))))
-              .catch((error) => settle(() => reject(error)));
-          } else {
-            settle(() => resolve(normalizeResult(fallbackResult)));
-          }
-        } catch (fallbackError) {
-          settle(() => reject(fallbackError));
-        }
-      }, 1200);
+      result = bridge.exec(command, JSON.stringify(options || {}), name);
     } catch (error) {
-      cleanup();
-
       try {
-        const result = bridge.exec(command);
-        if (result instanceof Promise) {
-          result.then((value) => resolve(normalizeResult(value))).catch(reject);
-        } else {
-          resolve(normalizeResult(result));
-        }
+        result = bridge.exec(command);
       } catch (fallbackError) {
-        reject(fallbackError);
+        finish(reject, fallbackError);
+        return;
       }
+    }
+    if (result == null) {
+      // (a callback already made during exec() has settled it: no timer then)
+      if (window[name]) timer = setTimeout(() => finish(resolve, { code: 124, stdout: "", stderr: "timeout" }), EXEC_TIMEOUT_MS);
+    } else {
+      Promise.resolve(result).then((value) => finish(resolve, normalizeResult(value)), (error) => finish(reject, error));
     }
   });
 }
 
-async function exec(command, options = {}) {
+async function exec(command, options) {
   const bridge = getBridge();
-  if (!bridge) {
-    return {
-      code: 127,
-      errno: 127,
-      stdout: "",
-      stderr: "No supported WebUI bridge detected",
-    };
+  if (!bridge || typeof bridge.exec !== "function") {
+    return { code: 127, stdout: "", stderr: "No supported WebUI bridge detected" };
   }
-
   try {
     return await callExec(bridge, command, options);
   } catch (error) {
-    return {
-      code: 1,
-      errno: 1,
-      stdout: "",
-      stderr: error instanceof Error ? error.message : String(error),
-    };
+    return { code: 1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
   }
 }
 
