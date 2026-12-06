@@ -25,7 +25,9 @@ jobs:
           fetch-depth: 0
       - name: Copy releases
         env:
-          GH_TOKEN: ${{ github.token }}
+          # MIGRATE_TOKEN is optional: a fine-grained token with Contents and Workflows write on this
+          # repository, needed only if GitHub refuses the tag even through the API.
+          GH_TOKEN: ${{ secrets.MIGRATE_TOKEN || github.token }}
           FROM: ${{ inputs.from }}
           TO: ${{ github.repository }}
         run: |
@@ -41,25 +43,31 @@ jobs:
           echo "Releases in $FROM: $(wc -l < tags.txt), latest: ${latest:-none}"
           while read -r tag; do
             [ -n "$tag" ] || continue
-            if gh release view "$tag" -R "$TO" >/dev/null 2>&1; then
+            if gh api "repos/$TO/releases/tags/$tag" >/dev/null 2>&1; then
               echo "= $tag already here"; continue
             fi
+            # a draft left by a failed earlier run is removed and made again
+            gh release delete "$tag" -R "$TO" -y >/dev/null 2>&1 || true
             rel=$(gh api "repos/$FROM/releases/tags/$tag")
             # the tag's commit in the old repository; it must exist here too (history was pushed)
             sha=$(gh api "repos/$FROM/commits/$tag" --jq .sha)
             git cat-file -e "$sha^{commit}" || { echo "::error::$tag: commit $sha is not in this repository"; exit 1; }
-            if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-              git tag "$tag" "$sha"
-              git push -q origin "refs/tags/$tag"
-            fi
+            # A git push of the tag is refused for GITHUB_TOKEN when the old commit carries another
+            # version of a workflow file, so an absent tag is created by the release API at that sha.
+            target=(--verify-tag)
+            git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || target=(--target "$sha")
             name=$(jq -r '.name // ""' <<<"$rel"); [ -n "$name" ] || name="$tag"
             jq -r '.body // ""' <<<"$rel" > notes.md
             pre=(); [ "$(jq -r .prerelease <<<"$rel")" = true ] && pre=(--prerelease)
             rm -rf assets && mkdir assets
             gh release download "$tag" -R "$FROM" -D assets || true
             files=(); for f in assets/*; do [ -f "$f" ] && files+=("$f"); done
-            gh release create "$tag" "${files[@]}" -R "$TO" --verify-tag --title "$name" \
-              --notes-file notes.md --latest=false "${pre[@]}"
+            if ! gh release create "$tag" "${files[@]}" -R "$TO" "${target[@]}" --title "$name" \
+                --notes-file notes.md --latest=false "${pre[@]}"; then
+              gh release delete "$tag" -R "$TO" -y >/dev/null 2>&1 || true
+              echo "::error::$tag: GitHub refused the release; add the MIGRATE_TOKEN secret (see the top of this step) and run again"
+              exit 1
+            fi
             echo "+ $tag: ${#files[@]} files"
           done < tags.txt
           if [ -n "$latest" ]; then gh release edit "$latest" -R "$TO" --latest; fi
