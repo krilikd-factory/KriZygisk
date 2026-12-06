@@ -606,8 +606,9 @@ void AppMonitor::on_gate_safemode() {
     update_status();
 }
 
-// monitor_mode: how Zygote is caught this boot ("exec_gate" or "ptrace_init"), for the
-// Action button and the report.
+// monitor_mode: how Zygote is caught this boot ("exec_gate", "ptrace_init",
+// "ptrace_init_detached" or "ptrace_init_after_gate_safemode"), for the Action button, the
+// report and other readers (status contract in README.md; module/test/diagnostics checks it).
 void AppMonitor::write_monitor_mode(const char *mode) {
     if (mode == nullptr) mode = gate_mode_ ? "exec_gate" : "ptrace_init";
     std::string path = zygiskd::GetTmpPath() + "/monitor_mode";

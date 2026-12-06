@@ -1,5 +1,15 @@
 # KriZygisk
 
+## Next
+
+- 🛰 Status contract: `monitor_mode` (how Zygote is caught this boot: `exec_gate`, `ptrace_init`, `ptrace_init_detached`, `ptrace_init_after_gate_safemode`) is documented for other tools. With the KRILIKD exec gate `monitor_status` keeps saying `tracing` although init is not traced, so ASB's report showed "tracing" on a phone whose kernel catches Zygote. A host test keeps the README rows in step with the values the monitor writes. Nothing installed changes.
+
+---
+
+- 🛰 Контракт статуса: `monitor_mode` (как в этой загрузке ловится Zygote: `exec_gate`, `ptrace_init`, `ptrace_init_detached`, `ptrace_init_after_gate_safemode`) описан для других программ. С exec gate ядра KRILIKD `monitor_status` по-прежнему говорит `tracing`, хотя init не трассируется, поэтому отчёт ASB показывал «tracing» на телефоне, где Zygote ловит ядро. Host-тест следит, чтобы строки README совпадали со значениями, которые пишет монитор. Установленные файлы не меняются.
+
+---
+
 ## v3.2
 
 - 🧭 Installing over another Zygisk implementation: the installer stops (nothing changed) when one would run next to KriZygisk after the reboot: an enabled ReZygisk/BreZygisk, YukiZygisk, OnyxZygisk or any module that ships a Zygisk daemon, injector or `libzygisk.so`, one installed and waiting for a reboot, or Magisk's own Zygisk switched on. A disabled one only warns; Zygisk modules (LSPosed, Shamiko, ...) are not providers. Other modules are never disabled or removed. On YukiSU it says to switch the built-in YukiZygisk off, which otherwise disables KriZygisk.

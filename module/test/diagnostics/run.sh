@@ -233,5 +233,16 @@ printf '#!/bin/sh\necho value=0\n' > "$T/bin/magisk"
 ok "Magisk Zygisk off is no rival" '[ "$(boot r5)" = normal ]'
 rm -f "$T/bin/magisk"
 
+# Status contract: with the exec gate monitor_status stays "tracing", so readers (ASB) need
+# monitor_mode to tell how Zygote is caught; every value the monitor writes is documented.
+MON="$HERE/../../../loader/src/ptracer/monitor_impl.cpp"
+modes=$(grep -oE '"(exec_gate|ptrace_init[a-z_]*)"' "$MON" | tr -d '"' | sort -u)
+ok "monitor writes the four known modes" '[ "$(printf "%s\n" $modes | wc -l)" = 4 ]'
+for m in $modes; do
+  for doc in "$HERE/../../../README.md" "$HERE/../../../docs/README.ru.md"; do
+    ok "contract documents monitor_mode $m in ${doc##*/}" 'grep -q "^| \`monitor_mode\` |.*\`$m\`" "$doc"'
+  done
+done
+
 echo "diagnostics: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -233,6 +233,7 @@ KriZygisk — Zygisk-провайдер, которого [AutoSystemBoost](http
 | `modules.status` | демон | `reporter`, `module=<имя>\|<результат>` (строка на модуль) |
 | `watcher.status` | демон | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `magisk_db_watch` (только Magisk), `last_result`, `last_error`, счётчики |
 | `safe-resetprop.status` | безопасный resetprop | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
+| `monitor_mode` | монитор | одна строка, без `schema`: как в этой загрузке ловится Zygote. `exec_gate` (ядро KRILIKD сообщает о запуске Zygote; init не трассируется, хотя `monitor_status` остаётся `tracing`), `ptrace_init`, `ptrace_init_detached`, `ptrace_init_after_gate_safemode` |
 
 Правила для читателя: нет файла — компонент не запускался (это не ошибка); незнакомые ключи пропускаются; файл старше текущей загрузки — устаревший. Новый ключ добавляется без смены `schema`; удаление ключа или смена его смысла повышает `schema`, и читатель понимает текущее и предыдущее значение. Второй, сводной копии (например, одного `status.json`) нет намеренно: она стоила бы байтов установки и могла бы расходиться с файлами, которые копирует.
 
