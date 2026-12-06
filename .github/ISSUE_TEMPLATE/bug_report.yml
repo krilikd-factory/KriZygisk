@@ -12,6 +12,11 @@ body:
         感谢给 KriZygisk 汇报问题！
         为了使我们更好地帮助你，请提供以下信息。
         为了防止重复汇报，标题请务必使用英文。
+
+        **Do not paste or attach logs here** (KriZygisk report, root manager log zip, bugreport): issues are public and logs carry the device model, firmware build and app names.
+        Send the log privately to [@KRILIKD_AI](https://t.me/KRILIKD_AI) (group members) or to the [Bugs topic](https://t.me/KRILIKD/3); the bot answers with a log number. Write that number below. What happens to the log: [log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md).
+
+        **请勿在此粘贴或上传日志**：issue 是公开的。请私下把日志发给 [@KRILIKD_AI](https://t.me/KRILIKD_AI)（群成员）或发到 [Bugs 话题](https://t.me/KRILIKD/3)，机器人会回复一个日志编号，请把编号填在下面。
   - type: textarea
     attributes:
       label: Steps to reproduce/复现步骤
@@ -63,12 +68,13 @@ body:
     attributes:
       label: Version requirement/版本要求
       options:
-        - label: I am using the latest debug build from [GitHub Actions](https://github.com/krilikd-factory/KriZygisk/actions)./我正在使用 [GitHub Actions](https://github.com/krilikd-factory/KriZygisk/actions) 中最新的调试版本。
+        - label: I am using the [latest release](https://github.com/krilikd-factory/KriZygisk/releases/latest) or a newer build from [GitHub Actions](https://github.com/krilikd-factory/KriZygisk/actions)./我正在使用[最新发布版](https://github.com/krilikd-factory/KriZygisk/releases/latest)或 [GitHub Actions](https://github.com/krilikd-factory/KriZygisk/actions) 中更新的版本。
           required: true
-  - type: textarea
+  - type: input
+    id: log_number
     attributes:
-      label: Logs/日志
-      description: For usage issues, please provide the log zip saved from LSPosed or your root implementation manager; for activation issues, please provide [bugreport](https://developer.android.com/studio/debug/bug-report). Without logs zip, the issue will be closed. /使用问题请提供从 LSPosed 或您的 root 方案管理器保存的日志压缩包；激活问题请提供 [bugreport](https://developer.android.google.cn/studio/debug/bug-report?hl=zh-cn) 日志。没有日志附件的问题会被关闭。
-      placeholder: Upload logs zip by clicking the bar on the bottom. Upload logs to other websites or using external links is prohibited. /点击文本框底栏上传日志压缩包，禁止上传到其它网站或使用外链提供日志。
+      label: Log number from @KRILIKD_AI/来自 @KRILIKD_AI 的日志编号
+      description: Send the log privately to @KRILIKD_AI or to the Bugs topic of t.me/KRILIKD and write the number the bot gives you. Do not paste or attach the log itself./请私下把日志发给 @KRILIKD_AI 或发到 t.me/KRILIKD 的 Bugs 话题，并填写机器人给出的编号。请勿粘贴或上传日志本身。
+      placeholder: The number from the bot's reply/机器人回复中的编号
     validations:
       required: true
