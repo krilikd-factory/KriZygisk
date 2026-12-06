@@ -6,6 +6,7 @@ run-name: Release ${{ github.ref_name }} by ${{ github.actor }}
 # docs/release-notes/<tag>.md, assets = the release ZIP and its .sha256. An existing release
 # for that tag keeps its tag and files; with "notes_only" its text is replaced from the notes
 # file and nothing is built. For a new build, bump verName first.
+# (This file was touched after the repository was recreated, so Actions registers it again.)
 
 on:
   workflow_dispatch:
