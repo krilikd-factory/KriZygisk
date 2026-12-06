@@ -11,8 +11,9 @@ laid out like the ASB and KRILIKD banners: the name centred at the top with a su
 the icon in the middle of the helix, on a crossing of the strands.
 usage: python3 docs/banner/build_svg.py --github > docs/banner/github.svg"""
 import math, sys
-GITHUB = "--github" in sys.argv
-sys.argv = [a for a in sys.argv if a != "--github"]
+GITHUB = "--github" in sys.argv or "--post" in sys.argv
+POST = "--post" in sys.argv     # Telegram release banner: the GitHub layout, helix and icon raised for the pills
+sys.argv = [a for a in sys.argv if a not in ("--github", "--post")]
 W, H = 1672, 941
 DY = int(sys.argv[1]) if len(sys.argv) > 1 else 140          # icon offset
 DY_NAME = int(sys.argv[2]) if len(sys.argv) > 2 else 55      # name offset
@@ -30,7 +31,7 @@ NAME_BASE = NAME_BOTTOM - 32                               # baseline at 1x heig
 NAME_W, NAME_H = 680, round(148 * NAME_STRETCH)
 NAME_RIGHT = 538 + NAME_W
 ICON_X, ICON_Y, ICON = 1272, 150 + DY, 250
-HY, AMP, PERIOD = 690, 92, 420          # helix centre line, amplitude, length of one turn
+HY, AMP, PERIOD = (585 if POST else 690), 92, 420          # helix centre line, amplitude, length of one turn
 
 def strand(phase, x0=-40, x1=W + 40, step=6):
     pts = []
@@ -113,19 +114,20 @@ CARD_PARTS = f'''<g transform="translate(0 {NAME_BOTTOM}) scale(1 {NAME_STRETCH}
   </g>'''
 
 # GitHub banner: name and subtitle centred on the vertical axis, icon on the helix crossing at x 840.
-GI, GX, GY = 236, 840, HY
+GI, GX, GY = (220 if POST else 236), 840, HY
+TY1, TY2, TFS, SFS = (215, 290, 170, 40) if POST else (262, 352, 200, 46)
 GITHUB_PARTS = f'''<defs>
     <radialGradient id="halo"><stop offset="0" stop-color="#0E6B4D" stop-opacity=".75"/><stop offset=".6" stop-color="#05170F" stop-opacity=".85"/>
       <stop offset="1" stop-color="#05170F" stop-opacity="0"/></radialGradient>
     <filter id="iconGlow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="22"/></filter>
   </defs>
   <g font-family="Inter Display, Inter, sans-serif" font-weight="900" text-anchor="middle">
-    <g font-size="200" letter-spacing="-5">
-      <text x="{W / 2}" y="262" fill="#0A2A1F" fill-opacity=".35" filter="url(#glassShade)">KriZygisk</text>
-      <text x="{W / 2}" y="262" fill="url(#glassBody)" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="1.8">KriZygisk</text>
-      <text x="{W / 2}" y="262" fill="url(#glassHi)">KriZygisk</text>
+    <g font-size="{TFS}" letter-spacing="-5">
+      <text x="{W / 2}" y="{TY1}" fill="#0A2A1F" fill-opacity=".35" filter="url(#glassShade)">KriZygisk</text>
+      <text x="{W / 2}" y="{TY1}" fill="url(#glassBody)" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="1.8">KriZygisk</text>
+      <text x="{W / 2}" y="{TY1}" fill="url(#glassHi)">KriZygisk</text>
     </g>
-    <text x="{W / 2}" y="352" font-size="46" font-weight="800" letter-spacing="6" fill="#D9FBEF" fill-opacity=".92">ZYGISK · for every root</text>
+    <text x="{W / 2}" y="{TY2}" font-size="{SFS}" font-weight="800" letter-spacing="6" fill="#D9FBEF" fill-opacity=".92">ZYGISK · for every root</text>
   </g>
   <circle cx="{GX}" cy="{GY}" r="{GI * .95:.0f}" fill="url(#halo)"/>
   <circle cx="{GX}" cy="{GY}" r="{GI * .78:.0f}" fill="none" stroke="#3EE6B0" stroke-opacity=".28" stroke-width="2"/>

@@ -51,3 +51,11 @@ banners (name and subtitle centred at the top, the icon in the middle of the hel
 same 192-colour step as `render.sh`). The animated README cover `docs/assets/readme-banner.svg` (with the strip `readme-link-1..3.svg`) is built
 from it by AutoSystemBoost `docs/assets/brand/build_covers.py`, with the "one system" strip
 shared by the three projects. `banner.png` (the card cover) is not changed by either.
+
+## Telegram release banner
+
+`sh docs/banner/render_post.sh` writes `docs/assets/banner-post.png`: the GitHub layout (`build_svg.py
+--post`, helix and icon raised) with five Liquid Glass feature pills a side (`build_post.py`, facts
+from the README feature table), like the ASB and KRILIKD post banners. The group release post
+(AutoSystemBoost `build-test.yml`, `krizygisk_group`) uses it; `/banner.png` is the module card
+cover and stays only as the fallback for older refs.
