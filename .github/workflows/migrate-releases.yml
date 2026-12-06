@@ -75,6 +75,12 @@ jobs:
               if [ -s attestations.jsonl ]; then
                 gh release upload "$tag" attestations.jsonl -R "$TO" --clobber
                 echo "~ $tag: attestations.jsonl refreshed ($(wc -l < attestations.jsonl) bundles)"
+              elif gh api "repos/$TO/releases/tags/$tag" --jq '.assets[].name' | grep -qx attestations.jsonl; then
+                # no attestation exists for this release: drop the file and the notes line an earlier run added
+                gh release delete-asset "$tag" attestations.jsonl -R "$TO" -y
+                gh api "repos/$TO/releases/tags/$tag" --jq .body | python3 -c 'import sys; b=sys.stdin.read(); i=b.find("\n\n---\nBuild attestations of these files"); sys.stdout.write(b[:i] if i >= 0 else b)' > notes.md
+                gh release edit "$tag" -R "$TO" --notes-file notes.md >/dev/null
+                echo "- $tag: no attestations in $FROM; the empty attestations.jsonl and its notes line removed"
               else
                 echo "= $tag already here"
               fi
