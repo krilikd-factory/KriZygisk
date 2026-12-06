@@ -43,15 +43,13 @@ jobs:
           echo "Releases in $FROM: $(wc -l < tags.txt), latest: ${latest:-none}"
           while read -r tag; do
             [ -n "$tag" ] || continue
-            if gh api "repos/$TO/releases/tags/$tag" >/dev/null 2>&1; then
-              echo "= $tag already here"; continue
-            fi
+            here=0; gh api "repos/$TO/releases/tags/$tag" >/dev/null 2>&1 && here=1
             # a draft left by a failed earlier run is removed and made again
-            gh release delete "$tag" -R "$TO" -y >/dev/null 2>&1 || true
+            [ "$here" = 1 ] || gh release delete "$tag" -R "$TO" -y >/dev/null 2>&1 || true
             rel=$(gh api "repos/$FROM/releases/tags/$tag")
             # the tag's commit in the old repository; it must exist here too (history was pushed)
-            sha=$(gh api "repos/$FROM/commits/$tag" --jq .sha)
-            git cat-file -e "$sha^{commit}" || { echo "::error::$tag: commit $sha is not in this repository"; exit 1; }
+            if [ "$here" = 1 ]; then sha=""; else sha=$(gh api "repos/$FROM/commits/$tag" --jq .sha); fi
+            [ "$here" = 1 ] || git cat-file -e "$sha^{commit}" || { echo "::error::$tag: commit $sha is not in this repository"; exit 1; }
             # A git push of the tag is refused for GITHUB_TOKEN when the old commit carries another
             # version of a workflow file, so an absent tag is created by the release API at that sha.
             target=(--verify-tag)
@@ -67,9 +65,21 @@ jobs:
             : > attestations.jsonl
             for f in "${files[@]}"; do
               d=$(sha256sum "$f" | cut -d' ' -f1)
-              gh api "repos/$FROM/attestations/sha256:$d" --jq '.attestations[].bundle | tojson' \
-                >> attestations.jsonl 2>/dev/null || true
+              # only a successful answer is kept: an error body (a file with no attestation) is not a bundle
+              if out=$(gh api "repos/$FROM/attestations/sha256:$d" --jq '.attestations[].bundle | tojson' 2>/dev/null); then
+                printf '%s\n' "$out" | grep -E '^\{"(mediaType|dsseEnvelope|verificationMaterial)"' >> attestations.jsonl || true
+              fi
             done
+            if [ "$here" = 1 ]; then
+              # an earlier run already copied this release: only its attestations file is made again
+              if [ -s attestations.jsonl ]; then
+                gh release upload "$tag" attestations.jsonl -R "$TO" --clobber
+                echo "~ $tag: attestations.jsonl refreshed ($(wc -l < attestations.jsonl) bundles)"
+              else
+                echo "= $tag already here"
+              fi
+              continue
+            fi
             if [ -s attestations.jsonl ] && [ ! -e assets/attestations.jsonl ]; then
               mv attestations.jsonl assets/attestations.jsonl
               files+=(assets/attestations.jsonl)
