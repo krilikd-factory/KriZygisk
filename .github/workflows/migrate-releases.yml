@@ -62,6 +62,19 @@ jobs:
             rm -rf assets && mkdir assets
             gh release download "$tag" -R "$FROM" -D assets || true
             files=(); for f in assets/*; do [ -f "$f" ] && files+=("$f"); done
+            # Build attestations are stored with the old repository and go when it is deleted. Their
+            # Sigstore bundles still verify offline, so they ride along as one file of the release.
+            : > attestations.jsonl
+            for f in "${files[@]}"; do
+              d=$(sha256sum "$f" | cut -d' ' -f1)
+              gh api "repos/$FROM/attestations/sha256:$d" --jq '.attestations[].bundle | tojson' \
+                >> attestations.jsonl 2>/dev/null || true
+            done
+            if [ -s attestations.jsonl ] && [ ! -e assets/attestations.jsonl ]; then
+              mv attestations.jsonl assets/attestations.jsonl
+              files+=(assets/attestations.jsonl)
+              printf '\n\n---\nBuild attestations of these files (made in the original repository): `attestations.jsonl`.\nCheck a file with `gh attestation verify <file> --bundle attestations.jsonl --owner krilikd-factory`.\n' >> notes.md
+            fi
             if ! gh release create "$tag" "${files[@]}" -R "$TO" "${target[@]}" --title "$name" \
                 --notes-file notes.md --latest=false "${pre[@]}"; then
               gh release delete "$tag" -R "$TO" -y >/dev/null 2>&1 || true
