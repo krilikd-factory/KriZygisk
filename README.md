@@ -303,4 +303,4 @@ KriZygisk is developed by [krilikd](https://github.com/krilikd). It grew from Ny
 
 ## ⚖️ License
 
-[GNU General Public License v3.0](LICENSE), like NeoZygisk and NyaZygisk.
+[GNU General Public License v3.0](LICENSE), like NeoZygisk and NyaZygisk. The rules for the project's names and logos are in [NOTICE](NOTICE).

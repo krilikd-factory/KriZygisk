@@ -303,4 +303,4 @@ KriZygisk разрабатывает [krilikd](https://github.com/krilikd). Он
 
 ## ⚖️ Лицензия
 
-[GNU General Public License v3.0](../LICENSE), как у NeoZygisk и NyaZygisk.
+[GNU General Public License v3.0](../LICENSE), как у NeoZygisk и NyaZygisk. Правила использования названий и логотипов проекта — в [NOTICE](../NOTICE).
