@@ -178,7 +178,11 @@ jobs:
             exit 1
           fi
 
-          COMMIT_MESSAGE=$(git log -1 --pretty=%B 2>/dev/null || echo "No commit message")
+          # Commit text without git trailers (Co-Authored-By, session links, Signed-off-by):
+          # they are noise in a chat caption. $(...) drops the trailing blank lines left behind.
+          COMMIT_MESSAGE=$(git log -1 --pretty=%B 2>/dev/null \
+            | grep -viE '^(Co-Authored-By|Claude-Session|Signed-off-by):' || true)
+          [ -n "$COMMIT_MESSAGE" ] || COMMIT_MESSAGE="No commit message"
           PRIMARY_AUTHOR=$(git log -1 --pretty=%an 2>/dev/null || echo "Unknown")
 
           # HTML 特殊字元跳脫
