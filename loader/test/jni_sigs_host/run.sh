@@ -10,3 +10,8 @@ for f in jni_hooks.hpp jni_sigs.hpp; do cmp -s "$OUT/gen/$f" "$INJ/$f" || { echo
 extra=(); [ "${1:-}" = old ] && extra=(-DJNI_VARIANTS_ALL_ENABLED)
 "$CXX" -std=c++20 -O1 -Wall -fsanitize=address,undefined -I"$INJ" "${extra[@]}" "$HERE/test_main.cpp" -o "$OUT/t"
 ASAN_OPTIONS=detect_leaks=0 "$OUT/t" "$HERE/platforms.txt"
+# match.py (names the row for a diagnostics report's zygote-sigs.txt) reads the same table.
+m=$(printf '%s\n' 'nativeForkSystemServer (II[II[[IJJ)I known' 'nativeSpecializeAppProcess (I)V none' | python3 -I "$HERE/match.py" || true)
+grep -q '^nativeForkSystemServer row=[^n].* platforms=aosp-16.0.0_r1' <<<"$m" && grep -qx 'nativeSpecializeAppProcess row=none platforms=-' <<<"$m" \
+  || { echo "FAIL match.py: $m"; exit 1; }
+echo "match.py ok"

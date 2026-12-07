@@ -195,6 +195,23 @@ rm -rf "$T/x"; arc=$(run export); mkdir -p "$T/x" && tar -xzf "$arc" -C "$T/x"
 ok "report keeps the kernel-log key events" 'grep -q "krizygisk: daemon v2.7 started" "$T"/x/report-*/dmesg.txt && ! grep -q noise "$T"/x/report-*/dmesg.txt'
 ok "usage error" '! run bogus 2>/dev/null'
 
+# Zygote signatures (K4): read from the device's framework with dexdump, matched against the
+# strings in libzygisk.so. The fake library knows two of the three: an unknown (future) layout
+# of nativeSpecializeAppProcess must say "none". A same-named method of another class is ignored.
+mkdir -p "$T/m/lib64"; cp "$SCRIPT" "$T/m/diagnostics.sh"
+printf 'x\0(III[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I\0(II[II[[IJJ)I\0' > "$T/m/lib64/libzygisk.so"
+printf '#!/bin/sh\necho "$@" >> "%s/dexdump.args"\ncat "%s/dexdump_zygote.txt"\n' "$T" "$HERE/fixtures" > "$T/bin/dexdump"; chmod +x "$T/bin/dexdump"
+rm -f "$T/getprop.log"
+sg=$(KZ_FRAMEWORK=/fw.jar $SH "$T/m/diagnostics.sh" sigs)
+ok "sigs: three lines, Zygote's own methods" '[ "$(printf "%s\n" "$sg" | wc -l)" = 3 ] && ! grep -q "(J)I" <<<"$sg"'
+ok "sigs: known signature found in libzygisk.so" 'grep -qx "nativeForkAndSpecialize (III\[II\[\[IILjava/lang/String;Ljava/lang/String;\[I\[IZLjava/lang/String;Ljava/lang/String;ZZ\[Ljava/lang/String;\[Ljava/lang/String;ZZZ)I known" <<<"$sg" && grep -qx "nativeForkSystemServer (II\[II\[\[IJJ)I known" <<<"$sg"'
+ok "sigs: a layout the table lacks is none" 'grep -q "^nativeSpecializeAppProcess (.*\[J\[J)V none$" <<<"$sg"'
+ok "sigs: reads the framework given, no properties" 'grep -qx /fw.jar "$T/dexdump.args" && [ ! -s "$T/getprop.log" ]'
+cp "$SCRIPT" "$T/m/diagnostics.sh"; rm -rf "$T/x"; arc=$($SH "$T/m/diagnostics.sh" export); mkdir -p "$T/x" && tar -xzf "$arc" -C "$T/x"
+ok "report carries the signatures" '[ "$(wc -l < "$(echo "$T"/x/report-*/zygote-sigs.txt)")" = 3 ]'
+rm -f "$T/bin/dexdump"
+ok "sigs: no dexdump on the device is said, not guessed" '[ "$($SH "$T/m/diagnostics.sh" sigs)" = "dexdump: none" ] && ! $SH "$T/m/diagnostics.sh" sigs >/dev/null'
+
 # Boot guard: two KriZygisk boots in a row that never complete put the next boot in safe mode.
 rm -rf "$T/kz"; mkdir -p "$T/mp"
 printf 'id=zygisksu\nname=KriZygisk\nversion=v2.7\ndescription=[🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote 64-bit ✅]\n' > "$T/mp/module.prop"
@@ -250,6 +267,10 @@ printf '#!/bin/sh\necho value=0\n' > "$T/bin/magisk"
 ok "Magisk Zygisk off is no rival" '[ "$(boot r5)" = normal ]'
 rm -f "$T/bin/magisk"
 
+# A present gate the monitor did not take: the mode row says why (K8 handshake).
+healthy; rt tracing zygote_64_status=injected daemon_64_status=running monitor_gate_fallback=protocol; printf "ptrace_init\n" > "$T/work/monitor_mode"; st
+ok "gate fallback shown next to the mode" 'grep -q "+ Zygote caught by ptrace_init, exec gate: protocol" <<<"$(flat "$out")"'
+
 # Status contract: with the exec gate monitor_status stays "tracing", so readers (ASB) need
 # monitor_mode to tell how Zygote is caught; every value the monitor writes is documented.
 MON="$HERE/../../../loader/src/ptracer/monitor_impl.cpp"
@@ -258,6 +279,15 @@ ok "monitor writes the four known modes" '[ "$(printf "%s\n" $modes | wc -l)" = 
 for m in $modes; do
   for doc in "$HERE/../../../README.md" "$HERE/../../../docs/README.ru.md"; do
     ok "contract documents monitor_mode $m in ${doc##*/}" 'grep -q "^| \`monitor_mode\` |.*\`$m\`" "$doc"'
+  done
+done
+
+# monitor_gate_fallback: every reason the monitor writes is documented.
+fbs=$(grep -oE 'gate_fallback_ = (fallback \? fallback : )?"[a-z]+"|const char \*fallback = .*"[a-z]+"' "$MON" | grep -oE '"[a-z]+"' | tr -d '"' | sort -u)
+ok "monitor writes three gate fallback reasons" '[ "$(printf "%s\n" $fbs | tr "\n" " ")" = "open protocol refused " ]'
+for r in $fbs; do
+  for doc in "$HERE/../../../README.md" "$HERE/../../../docs/README.ru.md"; do
+    ok "contract documents monitor_gate_fallback=$r in ${doc##*/}" 'grep -q "^| \`module.prop\` |.*monitor_gate_fallback.*\`$r\`" "$doc"'
   done
 done
 

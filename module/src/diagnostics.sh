@@ -11,6 +11,8 @@
 #   diagnostics.sh guard-clear     leave safe mode; KriZygisk starts again after a reboot
 #   diagnostics.sh status          human-readable status (the Action button)
 #   diagnostics.sh export          build a report archive in /sdcard/Download (on request only)
+#   diagnostics.sh sigs            Zygote's three native signatures on this device (dexdump of
+#                                  framework.jar) and whether KriZygisk's table has each
 #
 # Everything stays under /data/adb/krizygisk/diag (root only, 0700). Nothing runs in the
 # background and nothing is sent anywhere. Previous-boot evidence keeps only tombstones of
@@ -290,6 +292,9 @@ status() {
 "
   mm=$(cat "$WORK_DIR/monitor_mode" 2>/dev/null | head -n1)
   if [ -n "$mm" ]; then cm='+'; cv="$mm"; else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
+  # A KRILIKD exec gate is there but was not taken (open / protocol / refused): still works, by ptrace.
+  gf=''; [ -f "$rp" ] && gf=$(value "$rp" monitor_gate_fallback)
+  [ -n "$gf" ] && cv="$cv, exec gate: $gf"
   kh="$WORK_DIR/kernel_hiding.status"
   if [ -f "$kh" ]; then
     owner=$(value "$kh" unmount_owner); sv=$(value "$kh" susfs_version)
@@ -388,6 +393,22 @@ status() {
   return 0
 }
 
+# One line per Zygote entry point, "<name> <JNI signature> <in table: known|none>", as this
+# device's framework declares it (read only, nothing else from the device). libzygisk.so carries
+# the signature table as strings; loader/test/jni_sigs_host/match.py names the row on a PC.
+sigs() {
+  dd=$(command -v dexdump) || dd=/apex/com.android.art/bin/dexdump
+  lib="${0%/*}/lib64/libzygisk.so"; [ -f "$lib" ] || lib="${0%/*}/lib/libzygisk.so"
+  [ -x "$dd" ] || { echo 'dexdump: none'; return 1; }
+  "$dd" "${KZ_FRAMEWORK:-/system/framework/framework.jar}" 2>/dev/null | awk -F"'" '
+    /: \(in / { z = index($0, "Lcom/android/internal/os/Zygote;)") > 0; n = ""; next }
+    z && /^ *name *:/ && $2 ~ /^native(ForkAndSpecialize|SpecializeAppProcess|ForkSystemServer)$/ { n = $2; next }
+    n != "" && /^ *type *:/ { print n, $2; n = ""; if (++c == 3) exit }' | while read -r n t; do
+    grep -qF "$t" "$lib" 2>/dev/null && m=known || m=none
+    echo "$n $t $m"
+  done
+}
+
 export_report() {
   prepare || exit 1
   stamp=$(date +%Y%m%d-%H%M%S)
@@ -412,6 +433,7 @@ export_report() {
     echo "kernel=$(uname -r)"
     echo "abi=$(getprop ro.product.cpu.abi)"
   } > "$tmp/system.txt"
+  sigs > "$tmp/zygote-sigs.txt" 2>&1
   # The whole buffer, with what it says about itself: an empty logcat.txt can then be told apart
   # (logcat failed, the buffer starts after the event, or the lines were never written).
   logcat -d -v threadtime 2>"$tmp/logcat.err" > "$tmp/logcat.all"; lrc=$?
@@ -443,6 +465,7 @@ case "$1" in
   boot-completed) boot_completed ;;
   status) status; exit $? ;;
   export) export_report ;;
+  sigs) sigs ;;
   guard) guard ;;
   safe-now) safe_now ;;
   guard-clear) guard_clear ;;
