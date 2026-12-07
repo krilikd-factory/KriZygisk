@@ -22,7 +22,7 @@ echo x > "$W/setup.sh"
 cd "$W"
 run() { PATH="$W/bin:$PATH" FAKE_ST="$W/st" bash "$HERE/../e2e.sh" kz.zip mods m.apk setup.sh "$1" > "$1.log" 2>&1; }
 run good || { cat good.log; echo "FAIL e2e.sh fails on a working device"; exit 1; }
-[ "$(grep -c '^ok ' good/result.txt)" = 14 ] || { cat good/result.txt; echo "FAIL expected 14 checks"; exit 1; }
+[ "$(grep -c '^ok ' good/result.txt)" = 16 ] || { cat good/result.txt; echo "FAIL expected 16 checks"; exit 1; }
 rm -f st/*
 if KZ_E2E_BREAK=1 run broken; then cat broken.log; echo "FAIL e2e.sh passes with injection broken"; exit 1; fi
 grep -q '^FAIL zygote_64_status is not injected' broken/result.txt && grep -q '^FAIL JNI hook' broken/result.txt \

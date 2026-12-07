@@ -19,6 +19,7 @@ case "$c" in
   "getprop ro.build.version.release") echo 14 ;;
   "getprop ro.build.version.sdk") echo 34 ;;
   "getprop ro.product.cpu.abi") echo x86_64 ;;
+  "getprop ro.dalvik.vm.native.bridge") echo 0 ;;
   "magisk -v") echo "31.1:MAGISK:R" ;;
   "magisk -V") echo 31100 ;;
   "cmd package list packages -U com.android.documentsui") echo "package:com.android.documentsui uid:10046" ;;
@@ -29,7 +30,8 @@ case "$c" in
     : > "$ST/logcat"
     if [ ! -f "$ST/broken" ]; then log "zn-inline ok hooked=1364 plain=364 after=364"; log "zn-plt ok getppid=4244"; fi ;;
   *": > /data/adb/modules_update/zygisksu/lib64/libzygisk.so"*) touch "$ST/broken" ;;
-  "cat /data/adb/modules/zygisksu/module.prop")
+  *"SELECT value FROM settings WHERE key='zygisk'"*) echo value=0 ;;
+  "cat /data/system_de/nyazygisk/module.prop")
     if [ -f "$ST/broken" ]; then printf 'id=zygisksu\nmonitor_status=tracing\nzygote_64_status=not_injected\ndaemon_64_status=running\n'
     else printf 'id=zygisksu\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n'; fi ;;
   *"INSERT OR REPLACE INTO denylist"*) touch "$ST/deny" ;;

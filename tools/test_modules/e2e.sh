@@ -10,7 +10,9 @@
 # kz_test_zn) are installed with "magisk --install-module", then the live setup runs again so
 # KriZygisk's monitor catches the new Zygote. Checks, all from logcat (tag KZTest) and the
 # status KriZygisk writes:
-#   - Zygote 64 injected, daemon running (module.prop status of zygisksu)
+#   - Magisk's own Zygisk is off: Magisk turns it on by default on an emulator (db.rs: the
+#     default of "zygisk" is is_emulator), and then Magisk, not KriZygisk, loads the modules
+#   - Zygote 64 injected, daemon running (the monitor's status, <work dir>/module.prop)
 #   - Zygisk API in one app: getFlags, companion (uid 0), exemptFd, JNI hook, PLT hook, unload
 #     (the first of a few stock apps with a uid of its own; Settings runs as uid 1000, which
 #     DenyList and exclude_apps do not cover)
@@ -38,11 +40,25 @@ boot_wait() {
   done
   return 1
 }
+WORK=/data/system_de/nyazygisk
+# Everything that explains a failed run; logcat-boot.txt is taken right after the boot with
+# KriZygisk, before any check clears the log.
 save_logs() {
   adb logcat -d -b main,system,crash > "$OUT/logcat.txt" 2>&1
   sh_ cat /data/adb/modules/zygisksu/module.prop > "$OUT/zygisksu-module.prop" 2>&1
-  sh_ 'for f in /data/system_de/nyazygisk/*; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done' > "$OUT/workdir.txt" 2>&1
+  sh_ "for f in $WORK/* $WORK/*/*; do [ -f \"\$f\" ] && { echo \"--- \$f\"; cat \"\$f\"; }; done" > "$OUT/workdir.txt" 2>&1
   sh_ dmesg > "$OUT/dmesg.txt" 2>&1
+  {
+    echo "--- diagnostics.sh status"; sh_ sh /data/adb/modules/zygisksu/diagnostics.sh status
+    echo "--- processes"; sh_ "ps -A -o PID,PPID,LABEL,NAME | grep -iE 'zygisk|zygote|magisk|ptrace|init$'"
+    echo "--- init"; sh_ "grep -E 'TracerPid|State' /proc/1/status"
+    echo "--- SELinux"; sh_ getenforce
+    echo "--- native bridge"; sh_ getprop ro.dalvik.vm.native.bridge
+    echo "--- Magisk settings"; sh_ "magisk --sqlite 'SELECT key, value FROM settings'"
+    echo "--- Magisk denylist"; sh_ "magisk --sqlite 'SELECT * FROM denylist'"
+    echo "--- modules"; sh_ "ls -laZ /data/adb/modules /data/adb/modules/zygisksu /data/adb/modules/zygisksu/bin /data/adb/modules/zygisksu/lib64 $WORK"
+    echo "--- KriZygisk and module lines in logcat-boot.txt"; grep -iE 'zygisk|ptrace|KZTest|avc' "$OUT/logcat-boot.txt" 2>/dev/null | tail -n 200
+  } > "$OUT/state.txt" 2>&1
 }
 # Lines of the target app's checks since the last "logcat -c".
 kzlines() { adb logcat -d -s KZTest:I | tr -d '\r' | grep ' KZTest' | sed 's/.* KZTest *: //'; }
@@ -61,6 +77,7 @@ unzip -l "$KZ_ZIP" | grep -q kz_test && bad "test modules found inside the KriZy
 
 say "Magisk live setup"
 adb root >/dev/null; adb wait-for-device; boot_wait || { bad "emulator did not boot"; exit 1; }
+NB=$(sh_ getprop ro.dalvik.vm.native.bridge | tr -d '\r')
 W=$(mktemp -d)
 abi=$(sh_ getprop ro.product.cpu.abi | tr -d '\r')
 unzip -p "$APK" "lib/$abi/libbusybox.so" > "$W/busybox"
@@ -71,6 +88,16 @@ adb push "$W"/* "$T/" >/dev/null
 sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-1.txt" 2>&1
 boot_wait || { bad "no boot after the Magisk live setup"; save_logs; exit 1; }
 sh_ magisk -v | tr -d '\r' | grep -q . && good "Magisk $(sh_ magisk -V | tr -d '\r') live" || { bad "magisk not running"; save_logs; exit 1; }
+# Magisk's Zygisk defaults to on in an emulator; KriZygisk must be the only Zygisk.
+sh_ "magisk --sqlite \"REPLACE INTO settings (key, value) VALUES('zygisk', 0)\""
+if [ "$(sh_ "magisk --sqlite \"SELECT value FROM settings WHERE key='zygisk'\"" | tr -d '\r')" = value=0 ]; then
+  good "Magisk's own Zygisk off"
+else
+  bad "Magisk's own Zygisk could not be turned off: the checks below would test Magisk, not KriZygisk"
+fi
+# Magisk's Zygisk is loaded as Zygote's native bridge; the next live setup with Zygisk off does
+# not undo the property the first one set, so put back what the image had.
+[ "$(sh_ getprop ro.dalvik.vm.native.bridge | tr -d '\r')" = "$NB" ] || sh_ "magisk resetprop ro.dalvik.vm.native.bridge '${NB:-0}'"
 
 # The test app: a stock app with a launcher activity and a uid no other package shares.
 APP='' ACT=''
@@ -102,8 +129,11 @@ adb logcat -c
 sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-2.txt" 2>&1
 boot_wait || { bad "no boot with KriZygisk"; save_logs; exit 1; }
 sleep 10
+adb logcat -d -b main,system,crash > "$OUT/logcat-boot.txt" 2>&1
 ZN=$(adb logcat -d -s KZTest:I | tr -d '\r' | sed -n 's/.* KZTest *: //p')
-prop=$(sh_ cat /data/adb/modules/zygisksu/module.prop | tr -d '\r')
+prop=$(sh_ cat "$WORK/module.prop" | tr -d '\r')
+nb=$(sh_ getprop ro.dalvik.vm.native.bridge | tr -d '\r')
+case "$nb" in *zygisk*) bad "Magisk's Zygisk is Zygote's native bridge ($nb): KriZygisk stands down next to it" ;; *) good "no Magisk Zygisk in Zygote (native bridge: ${nb:-none})" ;; esac
 echo "$prop" | grep -E '_status=|monitor_' || true
 grep -qx 'zygote_64_status=injected' <<<"$prop" && good "Zygote 64 injected" || bad "zygote_64_status is not injected"
 grep -qx 'daemon_64_status=running' <<<"$prop" && good "daemon 64 running" || bad "daemon_64_status is not running"
