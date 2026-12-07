@@ -3,15 +3,16 @@
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # The workflow adds the version after "KriZygisk" itself: do not write it in @title.
 # end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk — WebUI без двойных команд и честный статус
-## 🌉 WebUI
-- Каждая команда отправляется один раз: список приложений и отчёт больше не приходят пустыми
-- «Скопировать сведения» на вкладке «Устройство»
-## 🧬 Статус
-- На телефонах с 32-bit Zygote честно: «32-bit приложения без модулей»
-- Режим монитора (exec gate KRILIKD или ptrace) виден ASB
-## 🐾 MeowZygisk
-- Установщик предупреждает: MeowZygisk удаляет KriZygisk при своей установке
+@title 🧬 KriZygisk — gate отходит в сторону, внедрение не бывает двойным
+## 🚪 Exec gate KRILIKD
+- Выключается после внедрения Zygote и включается снова, когда Zygote завершается
+- Проверка версии протокола: при несовпадении честный переход на ptrace
+## 🛡 Надёжнее
+- Rearm больше не запускает второй инжектор на Zygote, который ещё внедряется
+- Неполный набор хуков Zygote откатывается (из NyaZygisk v2.7)
+## 🧪 Проверено
+- Каждая сборка проверяется e2e на эмуляторах Android с Magisk и тестовыми модулями
+- diagnostics.sh sigs показывает сигнатуры Zygote прямо с телефона
 ## 🍃 Меньше
-- Установленный размер меньше на всех ABI, все три PLT-движка на месте
-@footer ⚠️ Только один Zygisk. С v2.7–v3.2 обновляется поверх, настройки сохраняются.
+- Установленный размер меньше v3.3 на всех ABI, все три PLT-движка на месте
+@footer ⚠️ Только один Zygisk. С v2.7–v3.3 обновляется поверх, настройки сохраняются.

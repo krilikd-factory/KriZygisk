@@ -1,5 +1,25 @@
 # KriZygisk
 
+## v3.4
+
+- 🚪 KRILIKD exec gate: disarmed once the Zygote is injected (the monitor watches that Zygote by pidfd) and armed again when it exits, before init restarts it, so later execs are no longer held and counted. The monitor checks the gate's protocol version first; a gate it does not understand is left alone, init is traced instead and `monitor_gate_fallback` (`protocol`, `open`, `refused`) says why.
+- 🛡 Rearm: the service stage's safety-net rearm could start a second injector on a Zygote that was still being injected; ZN modules were then not loaded on that boot, or libzygisk was loaded twice. A Zygote that is stopped or traced is now left alone, a live injector re-checks under its own stop, and a failed live attach sends no signal (host test `rearm-race`). From NyaZygisk v2.7: a partial set of Zygote hooks is rolled back.
+- 🧪 Emulator e2e in CI on every build (Android 11, 13, 14, 15 required; 9 and 16 experimental) with Magisk and three test modules that are never shipped: Zygote injected, Zygisk API, ZN inline and PLT hooks, DenyList, exclude_apps. A host test runs the real ptrace monitor against a fake init and Zygote.
+- 🧰 `diagnostics.sh sigs`: the Zygote's JNI signatures read from the phone's `framework.jar`, each marked known or not; `zygote-sigs.txt` in the report.
+- 🔏 Release texts show `gh attestation verify`; the upstream watch lists releases of the open upstreams too; NyaZygisk v2.7 reviewed (UPSTREAM.md). Other modules' scripts that KriZygisk starts run under the root manager's busybox. Not yet: ZN modules for native services other than Zygote.
+- 📦 Installed size against v3.3: arm64 −1,102 B, armeabi-v7a −1,394, x86_64 −2,886, riscv64 −798.
+
+---
+
+- 🚪 Exec gate KRILIKD: выключается, когда Zygote внедрён (монитор следит за этим Zygote через pidfd), и включается снова при его завершении, до перезапуска init, поэтому следующие exec больше не задерживаются и не считаются. Монитор сначала проверяет версию протокола gate; непонятный gate не трогается, вместо него трассируется init, а `monitor_gate_fallback` (`protocol`, `open`, `refused`) объясняет причину.
+- 🛡 Rearm: страховочный rearm стадии service мог запустить второй инжектор на Zygote, который ещё внедрялся; тогда ZN-модули в этой загрузке не загружались или libzygisk загружалась дважды. Теперь остановленный или трассируемый Zygote не трогается, живой инжектор перепроверяет под своей остановкой, а неудачное подключение не шлёт сигналов (host-тест `rearm-race`). Из NyaZygisk v2.7: неполный набор хуков Zygote откатывается.
+- 🧪 E2e на эмуляторе в CI для каждой сборки (обязательно Android 11, 13, 14, 15; 9 и 16 экспериментально) с Magisk и тремя тестовыми модулями, которые не попадают в релиз: Zygote внедрён, Zygisk API, inline- и PLT-хуки ZN, DenyList, exclude_apps. Host-тест запускает настоящий ptrace-монитор против поддельных init и Zygote.
+- 🧰 `diagnostics.sh sigs`: JNI-сигнатуры Zygote из `framework.jar` телефона, у каждой отметка, известна ли она; `zygote-sigs.txt` в отчёте.
+- 🔏 В тексте релизов есть `gh attestation verify`; обзор upstream показывает и релизы открытых upstream; NyaZygisk v2.7 разобран (UPSTREAM.md). Скрипты других модулей, которые запускает KriZygisk, выполняются в busybox root-менеджера. Пока нет: ZN-модули для нативных служб, кроме Zygote.
+- 📦 Установленный размер против v3.3: arm64 −1 102 Б, armeabi-v7a −1 394, x86_64 −2 886, riscv64 −798.
+
+---
+
 ## v3.3
 
 - 🛰 Status contract: `monitor_mode` (how Zygote is caught this boot: `exec_gate`, `ptrace_init`, `ptrace_init_detached`, `ptrace_init_after_gate_safemode`) is documented for other tools. With the KRILIKD exec gate `monitor_status` keeps saying `tracing` although init is not traced, so ASB's report showed "tracing" on a phone whose kernel catches Zygote. A host test keeps the README rows in step with the values the monitor writes. Nothing installed changes.
