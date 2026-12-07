@@ -158,6 +158,10 @@ int main(int argc, char **argv) {
         char line[128];
         snprintf(line, sizeof(line), "injected %d %s", pid, argc >= 4 ? argv[3] : "-");
         record(line);
+        // KZT_HOLD: keep the target parked, as a slow injection would, until /results/release.
+        if (getenv("KZT_HOLD") != nullptr && argc >= 4 && strcmp(argv[3], "--spawn") == 0) {
+            for (int i = 0; i < 600 && access("/results/release", F_OK) != 0; i++) usleep(50000);
+        }
         kill(pid, SIGCONT);
         // What libzygisk and the daemon report once Zygote and system_server are up.
         if (argc >= 4 && strcmp(argv[3], "--spawn") == 0) {

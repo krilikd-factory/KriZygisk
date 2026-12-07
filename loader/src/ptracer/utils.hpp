@@ -156,6 +156,9 @@ pid_t get_ppid(pid_t pid);
 /// \return The tracer pid (0 if untraced), or -1 if it could not be read.
 pid_t get_tracer_pid(pid_t pid);
 
+/// \brief Tests whether \p pid has a tracer or sits in a stop (State T or t).
+bool is_stopped_or_traced(pid_t pid);
+
 /// \brief Reads /proc/<pid>/cmdline as the argument vector it stores.
 ///
 /// This is argv, not the thread name, so it does see the "zygote64" a zygote writes over

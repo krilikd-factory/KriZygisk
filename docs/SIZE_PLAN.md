@@ -301,3 +301,11 @@ Release ZIP: 989,517 → 983,860 bytes (−5,657).
 - `baseline.json` lowered with `--update` (every ABI smaller, no growth allowed).
 - Not shipped and not counted: `tools/test_modules` (CI checks that no test module is in the
   release ZIP).
+- Later in Stage 6: the shorter Russian WebUI button label (−19 B of script.js on every ABI),
+  then the rearm race fix (`rearm` leaves a Zygote that is stopped or traced, i.e. one the spawn
+  path is injecting; a STANDALONE injector re-checks for libzygisk.so under its own stop; a
+  failed live attach no longer sends SIGCONT). Paid for in the same library: get_ppid,
+  get_tracer_pid and the new check share one /proc status scanner, and six long log strings of
+  the injector were shortened (same events, same tags). libzygisk_ptrace.so −80 arm64, −96
+  armeabi-v7a, −80 x86_64, −64 riscv64; installed now 578,371 / 430,591 / 625,283 / 523,491
+  bytes, the same 4 KiB block counts. `baseline.json` lowered again.

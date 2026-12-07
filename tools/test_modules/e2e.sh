@@ -141,6 +141,13 @@ case "$nb" in *zygisk*) bad "Magisk's Zygisk is Zygote's native bridge ($nb): Kr
 echo "$prop" | grep -E '_status=|monitor_' || true
 grep -qx 'zygote_64_status=injected' <<<"$prop" && good "Zygote 64 injected" || bad "zygote_64_status is not injected"
 grep -qx 'daemon_64_status=running' <<<"$prop" && good "daemon 64 running" || bad "daemon_64_status is not running"
+# One injection per Zygote, and it returned: a second injector or a signal from one breaks the
+# remote call of the first, and the ZN modules (loaded at its end) never log.
+if grep -q 'did not return cleanly' "$OUT/logcat-boot.txt"; then
+  bad "Zygote injection did not return cleanly: $(grep -E 'attaching to process|did not return cleanly|stopped unexpectedly' "$OUT/logcat-boot.txt" | sed 's/.*: //' | tr '\n' ';')"
+else
+  good "Zygote injection returned cleanly"
+fi
 LINES=$ZN
 expect "ZN inline hook in Zygote" '^zn-inline ok'
 expect "ZN PLT hook in Zygote" '^zn-plt ok'

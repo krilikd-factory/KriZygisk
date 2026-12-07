@@ -9,7 +9,7 @@
 #
 # Scenarios: normal start, a process that is not Zygote, Zygote restart, Zygote through an
 # intermediate process, a Zygote crash loop, releasing init after boot and taking it back, and
-# the exec gate: accepted (protocol 1 and the older EINVAL gate), refused (other protocol, an
+# a rearm that races the spawn path's injection, the exec gate: accepted (protocol 1 and the older EINVAL gate), refused (other protocol, an
 # unknown error, arm refused, open refused) and switched off in config.prop.
 #
 #   sudo run.sh            (needs root: PID and mount namespaces, chroot, ptrace of PID 1)
@@ -252,6 +252,29 @@ if want release; then
     ctl kill z1 9
     check "Zygote exit takes init back" tracer_is "$(pid_of monitor)"
     check "the next Zygote is injected" zygote_injected z2
+    end
+fi
+
+# service.sh rearms while the spawn path is still injecting the same Zygote: the rearm must
+# leave it alone (no second injector), and attach only once the Zygote runs uninjected.
+if want rearm-race; then
+    begin rearm-race
+    setup rearm-race
+    start KZT_HOLD=1
+    check "monitor starts" start_monitor
+    ctl spawn z1 /system/bin/app_process64 $zygote_args
+    check "Zygote handed to the injector, still parked" wait_line events.log '^injected [0-9]+ --spawn$' 5
+    z1=$(pid_of z1)
+    # The fake daemon never answers RefreshModules, so the monitor takes a few seconds and
+    # the ctl client may time out first: watch the monitor's own log instead.
+    ctl spawn r1 /mod/bin/zygisk-ptrace64 ctl rearm
+    check "rearm during the injection skips the Zygote" bash -c "for i in \$(seq 300); do grep -q 'rearm: zygote (pid $z1) is being injected, skipping' '$R/stderr.log' && exit 0; sleep 0.1; done; exit 1"
+    check "... and starts no second injector" bash -c "! grep -q '^injected $z1 --standalone' '$R/results/events.log' && ! grep -q 'rearm: attaching to running zygote' '$R/stderr.log'"
+    touch "$R/results/release"
+    check "the Zygote runs after the hand-off" wait_line events.log "^alive $z1 zygote$" 10
+    # The fake Zygote maps no libzygisk.so, so a rearm now finds it bare and attaches.
+    ctl spawn r2 /mod/bin/zygisk-ptrace64 ctl rearm
+    check "a rearm of a running bare Zygote attaches" wait_line events.log "^injected $z1 --standalone$" 30
     end
 fi
 

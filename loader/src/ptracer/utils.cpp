@@ -883,6 +883,21 @@ bool is_zygote_cmdline(pid_t pid) {
     return false;
 }
 
+namespace {
+// Scans /proc/<pid>/status for the first line \p fmt (one conversion) matches.
+bool scan_status(pid_t pid, const char *fmt, void *out) {
+    std::string path = "/proc/" + int_to_string(pid) + "/status";
+    auto file = std::unique_ptr<FILE, decltype(&fclose)>(fopen(path.c_str(), "re"), &fclose);
+    if (file == nullptr) return false;
+
+    char line[256];
+    while (fgets(line, sizeof(line), file.get()) != nullptr) {
+        if (sscanf(line, fmt, out) == 1) return true;
+    }
+    return false;
+}
+}  // namespace
+
 /**
  * @brief Reads the parent pid from /proc/[pid]/status.
  *
@@ -890,32 +905,21 @@ bool is_zygote_cmdline(pid_t pid) {
  * itself contain spaces and parentheses and so cannot be field-split safely.
  */
 pid_t get_ppid(pid_t pid) {
-    std::string path = "/proc/" + int_to_string(pid) + "/status";
-    auto file = std::unique_ptr<FILE, decltype(&fclose)>(fopen(path.c_str(), "re"), &fclose);
-    if (file == nullptr) return -1;
-
-    char line[256];
-    while (fgets(line, sizeof(line), file.get()) != nullptr) {
-        int ppid = -1;
-        if (sscanf(line, "PPid: %d", &ppid) == 1) return ppid;
-    }
-    return -1;
+    int ppid = -1;
+    return scan_status(pid, "PPid: %d", &ppid) ? ppid : -1;
 }
 
 /**
  * @brief Reads the TracerPid field from /proc/[pid]/status.
  */
 pid_t get_tracer_pid(pid_t pid) {
-    std::string path = "/proc/" + int_to_string(pid) + "/status";
-    auto file = std::unique_ptr<FILE, decltype(&fclose)>(fopen(path.c_str(), "re"), &fclose);
-    if (file == nullptr) return -1;
+    int tracer = -1;
+    return scan_status(pid, "TracerPid: %d", &tracer) ? tracer : -1;
+}
 
-    char line[256];
-    while (fgets(line, sizeof(line), file.get()) != nullptr) {
-        int tracer = -1;
-        if (sscanf(line, "TracerPid: %d", &tracer) == 1) return tracer;
-    }
-    return -1;
+bool is_stopped_or_traced(pid_t pid) {
+    char state[2];
+    return scan_status(pid, "State: %1[Tt]", state) || get_tracer_pid(pid) > 0;
 }
 
 /**

@@ -97,11 +97,11 @@ static bool execute_remote_injection(int pid, struct user_regs_struct &regs, con
         remote_call(pid, regs, (uintptr_t) dlopen_addr, (uintptr_t) libc_return_addr, args);
 
     if (remote_handle == 0) {
-        LOGE("remote call to dlopen failed, retrieving error message with dlerror");
+        LOGE("remote dlopen failed");
 
         auto dlerror_addr = find_func_addr(local_map, map, "libdl.so", "dlerror");
         if (dlerror_addr == nullptr) {
-            LOGE("could not find address of dlerror; cannot retrieve error string");
+            LOGE("dlerror not found");
             return false;
         }
 
@@ -117,7 +117,7 @@ static bool execute_remote_injection(int pid, struct user_regs_struct &regs, con
 
         auto strlen_addr = find_func_addr(local_map, map, "libc.so", "strlen");
         if (strlen_addr == nullptr) {
-            LOGE("could not find address of strlen; cannot measure error string length");
+            LOGE("strlen not found");
             return false;
         }
 
@@ -327,8 +327,7 @@ bool inject_before_start(int pid, const char *lib_path, TraceMode mode) {
     }
 
     if (entry_addr == 0) {
-        LOGE("failed to find AT_ENTRY in auxiliary vector for PID %d, cannot determine entry point",
-             pid);
+        LOGE("no AT_ENTRY in the auxiliary vector of PID %d", pid);
         return false;
     }
     LOGI("found program entry point at 0x%" PRIxPTR, entry_addr);
@@ -428,6 +427,13 @@ bool inject_before_start(int pid, const char *lib_path, TraceMode mode) {
 
 bool inject_after_start(int pid, const char *lib_path, TraceMode mode) {
     LOGI("starting late library injection for PID: %d, library: %s", pid, lib_path);
+
+    // A rearm can race the spawn path's injection of the same zygote; this check runs under
+    // our ptrace stop, so an injection that finished before it is seen for certain.
+    if (mode == TraceMode::STANDALONE && has_library_mapped(pid, "libzygisk.so")) {
+        LOGI("PID %d already injected", pid);
+        return true;
+    }
 
     struct user_regs_struct regs{}, backup{};
     if (!get_regs(pid, regs)) {
@@ -858,8 +864,6 @@ bool trace_target(int pid, TraceMode mode) {
     // PTRACE_SEIZE returns EIO if the process state prohibits seizing,
     // or sometimes if security modules interfere.
     if (seize_errno == EIO) {
-        LOGW("PTRACE_SEIZE failed with EIO, attempting fallback to PTRACE_ATTACH");
-
         if (trace_with_attach(pid, mode)) {
             LOGI("successfully detached from %d (via ATTACH), KriZygisk active", pid);
             return true;

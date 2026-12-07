@@ -227,12 +227,21 @@ RearmResult ZygoteAbiManager::rearm() {
     // libzygisk.so stays mapped in a zygote for its whole life -- the self-unmap only
     // happens in a specialized child -- so its presence is a reliable injected marker here
     // and makes a repeated rearm a no-op.
+    //
+    // A zygote that is stopped or traced is one the spawn path is injecting right now (parked
+    // in SIGSTOP for the injector, or held by it): service.sh rearms while that is under way.
+    // Attaching as well would load a second libzygisk.so, or break the first injection's
+    // remote call, so it counts as injecting.
     bool any_zygote_was_bare = false;
     bool any_attach_launched = false;
+    bool any_in_flight = false;
     for (auto pid : zygote_pids) {
-        if (has_library_mapped(pid, "libzygisk.so")) {
-            LOGI("rearm: zygote (pid %d) is already injected, skipping", pid);
-            status_.zygote_injected = true;
+        bool injected = has_library_mapped(pid, "libzygisk.so");
+        if (injected || is_stopped_or_traced(pid)) {
+            LOGI("rearm: zygote (pid %d) is %s injected, skipping", pid,
+                 injected ? "already" : "being");
+            if (injected) status_.zygote_injected = true;
+            else any_in_flight = true;
         } else {
             any_zygote_was_bare = true;
             if (attach_running(pid, "--standalone", "zygote")) {
@@ -262,7 +271,7 @@ RearmResult ZygoteAbiManager::rearm() {
 
     monitor_.update_status();
     if (!any_zygote_was_bare) {
-        return RearmResult::AlreadyHooked;
+        return any_in_flight ? RearmResult::Injecting : RearmResult::AlreadyHooked;
     }
     return any_attach_launched ? RearmResult::Injecting : RearmResult::Failed;
 }

@@ -37,6 +37,13 @@ struct Lib {
     ElfW(Addr) bias;
     const ElfW(Phdr) *phdr;
     ElfW(Half) phnum;
+    // An address inside the image, for pltHook: the first PT_LOAD. The load bias itself
+    // need not be mapped (Android 9 leaves it outside every mapping).
+    void *image() const {
+        for (ElfW(Half) i = 0; i < phnum; i++)
+            if (phdr[i].p_type == PT_LOAD) return reinterpret_cast<void *>(bias + phdr[i].p_vaddr);
+        return nullptr;
+    }
 };
 
 int find_lib(dl_phdr_info *info, size_t, void *data) {
@@ -88,14 +95,15 @@ void on_loaded(void *, const ZygiskNextAPI *api) {
     void *before = slot ? *slot : nullptr, *during = nullptr, *restored = nullptr;
     int r2 = ZN_FAILED;
     if (slot) {
-        r2 = api->pltHook(reinterpret_cast<void *>(lib.bias), "getgrnam", (void *) hooked_getgrnam, &orig_getgrnam);
+        r2 = api->pltHook(lib.image(), "getgrnam", (void *) hooked_getgrnam, &orig_getgrnam);
         during = *slot;
-        if (r2 == ZN_SUCCESS) api->pltHook(reinterpret_cast<void *>(lib.bias), "getgrnam", orig_getgrnam, nullptr);
+        if (r2 == ZN_SUCCESS) api->pltHook(lib.image(), "getgrnam", orig_getgrnam, nullptr);
         restored = *slot;
     }
     const bool plt_ok = r2 == ZN_SUCCESS && during == (void *) hooked_getgrnam && orig_getgrnam == before && restored == before;
-    LOG("zn-plt %s slot=%d result=%d hooked=%d original=%d restored=%d", plt_ok ? "ok" : "FAIL",
-        slot != nullptr, r2, during == (void *) hooked_getgrnam, orig_getgrnam == before, restored == before);
+    LOG("zn-plt %s slot=%d result=%d hooked=%d original=%d restored=%d bias=%p image=%p", plt_ok ? "ok" : "FAIL",
+        slot != nullptr, r2, during == (void *) hooked_getgrnam, orig_getgrnam == before, restored == before,
+        (void *) lib.bias, lib.phdr ? lib.image() : nullptr);
 }
 
 }  // namespace

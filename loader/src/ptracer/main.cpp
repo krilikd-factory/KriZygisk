@@ -249,7 +249,7 @@ static volatile sig_atomic_t g_traced_pid = 0;
 static void handle_interrupt(int /*sig*/) {
     if (g_traced_pid > 0) {
         static constexpr char msg[] =
-            "\n[!] received interrupt signal, detaching from tracee to prevent crash...\n";
+            "\n[!] interrupted, detaching from the tracee\n";
         (void) write(STDERR_FILENO, msg, sizeof(msg) - 1);
 
         // PTRACE_DETACH with SIGCONT ensures the process resumes execution
@@ -408,10 +408,14 @@ static int handle_trace(int argc, char **argv) {
         // RescueParty answers by rebooting into the "wipe data" prompt. One boot without
         // modules is a far better outcome. The redundant kill() covers a trace_target()
         // that failed before it ever attached, where the ptrace request cannot deliver the
-        // signal.
+        // signal. Only SPAWN parks its target: a live zygote or system_server needs no
+        // signal, and may belong to another tracer mid-injection (the seize then failed with
+        // EPERM), whose remote call a stray SIGCONT would break.
         fprintf(stderr, "error: failed to trace %s, resuming process %d uninjected\n", target, pid);
-        ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
-        kill(pid, SIGCONT);
+        if (mode == TraceMode::SPAWN) {
+            ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
+            kill(pid, SIGCONT);
+        }
         return EXIT_FAILURE;
     }
 
