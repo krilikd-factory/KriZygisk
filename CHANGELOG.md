@@ -7,6 +7,24 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v3.4
+
+**The exec gate steps aside after injection, a rearm that never injects twice, and an emulator test of every build.**
+
+- 🚪 KRILIKD exec gate: armed only while it is needed
+- 🧩 Exec gate as a kernel module for stock GKI kernels
+- 🛡 Injection that cannot happen twice
+- 🧪 Tested on an emulator for every build
+- 🧰 Diagnostics
+- 🔏 Releases and upstreams
+- 🎚 Zygisk only
+- ⏱ Time per app start, in numbers
+- 📄 Status for other tools
+- 🔒 Tighter and better checked
+- 🍃 Smaller
+
+[Full notes](docs/release-notes/v3.4.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v3.4)
+
 ## 🧬 KriZygisk v3.3
 
 **A WebUI that sends every command once, an honest status, and a clear word about MeowZygisk.**
