@@ -1,7 +1,8 @@
 # Android 17, FD contract and runtime cost: evidence ledger
 
 Status words used here: **host_tested** (runs in a host test against the real source),
-**static** (checked from the built ELF/ZIP or source), **device_unverified** (needs a phone and
+**static** (checked from the built ELF/ZIP or source), **emulator_tested** (passed in CI on an
+Android emulator, not a phone), **device_unverified** (needs a phone and
 was not run), **not_measured**, **unsupported_with_reason**. Nothing below claims a physical
 OnePlus / ColorOS 17 / KernelSU run. `targetSdk/compileSdk 37` is build configuration, not
 evidence of runtime support.
@@ -19,7 +20,7 @@ evidence of runtime support.
 | Any 16 KB page kernel | all | arm64-v8a, x86_64 | libzygisk.so, zygisk-ptrace now 16 KB aligned (zygiskd already was) | loadable by ELF layout | static (`module/test/elf_pages/check.py`, in CI); device_unverified |
 | 16 KB page kernel | loader | all | load-base lookup (`findLibraryBaseInMaps`) | page-size aware | host_tested with 4 KB / 16 KB page size (`loader/test/elf_pages_host`) |
 | BTI (Pixel 8+ class) | ZN inline hooks (Dobby) | arm64 | Dobby trampolines return with `br x17` | hypothesis: may fault on BTI-guarded code | device_unverified, not changed |
-| Emulator, Android 11/13/14/15 (+9, 16 experimental) | app, Zygote | x86_64 | ptrace monitor (init traced), Magisk live root; Zygisk API (flags, companion, exemptFd, JNI, PLT, unload) and ZN API (inline, PLT) via `tools/test_modules` | CI job written, not yet run on GitHub | `ci.yml` job "Emulator e2e" (`tools/test_modules/e2e.sh`); script logic host_tested against a fake adb |
+| Emulator, Android 9/11/13/14/15/16 (API 28, 30, 33, 34, 35, 36; 28 and 36 experimental) | app, Zygote | x86_64 | ptrace monitor (init traced), Magisk 31.1 live root with its own Zygisk off; Zygote injection returned cleanly; Zygisk API (flags, companion, exemptFd, JNI, PLT, unload) and ZN API (inline, PLT) via `tools/test_modules`; Magisk DenyList flag; `exclude_apps` | all 17 checks pass on every API | emulator_tested: CI run 47881530366 at `bd4d843` (2026-12-07), job "Emulator e2e (API n)" (`tools/test_modules/e2e.sh`); script logic also host_tested against a fake adb. Earlier runs found and fixed: Magisk's Zygisk on by default on emulators, the rearm double injection (`bd4d843`). Android 9 logs "no matching signature for nativeSpecializeAppProcess" (app-zygote/USAP specialize path left unhooked, fail-closed); the forkAndSpecialize path the checks use is hooked |
 | Emulator, Android 17 | - | - | - | not covered: Magisk 31.1 live setup stops at API 36 | unsupported_with_reason |
 
 Unknown signature: every Zygote entry point that resolves no table variant is logged
