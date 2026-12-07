@@ -402,7 +402,7 @@ bool inject_before_start(int pid, const char *lib_path, TraceMode mode) {
     entry_guard.active = false;
     if (write_proc(pid, addr_of_entry_addr, &entry_addr, sizeof(entry_addr)) !=
         static_cast<ssize_t>(sizeof(entry_addr))) {
-        LOGE("FATAL: failed to restore original entry point, process %d will not recover", pid);
+        LOGE("FATAL: entry point of %d not restored", pid);
         return false;
     }
 
@@ -709,7 +709,7 @@ static bool trace_with_seize(int pid, TraceMode mode, int *seize_errno) {
             LOGV("seize: forwarding intermediate stop %s on PID %d", parse_status(status).c_str(),
                  pid);
             if (ptrace(PTRACE_CONT, pid, 0, sig) == -1) {
-                PLOGE("ptrace(PTRACE_CONT) while waiting for initial stop on PID %d", pid);
+                PLOGE("PTRACE_CONT before the first stop of %d", pid);
                 BAIL_AND_DETACH
             }
             continue;

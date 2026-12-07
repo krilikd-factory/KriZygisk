@@ -107,6 +107,8 @@ KriZygisk внедряется в Zygote через `ptrace`. Он загруж�
 | HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
 | Оба API в одном модуле | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
 
+Пока нет в KriZygisk: модули Zygisk Next API для нативных служб, кроме Zygote (цель в `zn_modules.txt` вроде `name=surfaceflinger`), которые загружают Zygisk Next и NyaZygisk v2.7. KriZygisk загружает ZN-модули в Zygote, его приложения, system_server и spawner HyperOS, а такой модуль показывает в списке, но не загружает; подробности в [UPSTREAM.md](../UPSTREAM.md).
+
 MeowZygisk по релизу v4 (2026-11-09; прочитан исходный код, на телефоне не запускался): форк ReZygisk с прежним id модуля `rezygisk`. ¹ Файл `LICENSE` — GPL-3.0, а README и NOTICE пишут AGPL-3.0. Он внедряет и 32-bit Zygote, и arm32-транслятор Tango; KriZygisk ставит только основной ABI и говорит об этом там, где это важно (WebUI и «Действие»: «32-bit приложения без модулей»). Встроенный Meow Wheel после загрузки переписывает около 40 системных свойств, если это не выключить; KriZygisk пишет не больше четырёх фиксированных отладочных свойств и только на поддерживаемом OnePlus. Установленный размер на arm64 (список ABI только 64-bit): MeowZygisk v4 — 704 808 Б, KriZygisk v3.2 — 579 562 Б.
 
 ## 🚀 Установка

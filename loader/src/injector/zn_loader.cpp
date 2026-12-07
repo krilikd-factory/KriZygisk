@@ -78,7 +78,7 @@ bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unload
     handle->target_api_version = m->target_api_version;
 
     if (entry.companion && m->target_api_version < 3) {
-        LOGW("ZN: module %s declares companion but targets API %d (< 3), skipping companion process",
+        LOGW("ZN: %s targets API %d (< 3), so no companion",
              entry.lib_path.c_str(), m->target_api_version);
     } else if (entry.companion && m->target_api_version >= 3 && zn::isHyosRuntime()) {
         // Specialized hyos_spawner children drop to an app UID and appdomain SELinux

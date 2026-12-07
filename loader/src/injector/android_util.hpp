@@ -459,12 +459,12 @@ public:
 
         auto executable_class = jni::FindClass(env, "java/lang/reflect/Executable");
         if (!executable_class) {
-            LOGW("could not find java.lang.reflect.Executable, falling back to FromReflectedMethod");
+            LOGW("no java.lang.reflect.Executable, using FromReflectedMethod");
             env->ExceptionClear();
         } else {
             art_method_field_id_ = jni::GetFieldID(env, executable_class, "artMethod", "J");
             if (!art_method_field_id_) {
-                LOGW("failed to find field 'artMethod' in Executable class, falling back to FromReflectedMethod");
+                LOGW("no Executable.artMethod, using FromReflectedMethod");
                 env->ExceptionClear();
             }
         }

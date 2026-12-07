@@ -228,34 +228,40 @@ void detach_stdio() {
     }
 }
 
+// Root managers run module scripts with their own busybox in standalone mode (every applet
+// before PATH: `unshare --propagation`, full `sed`/`grep`), so the scripts we fan out get the
+// same shell (from NyaZygisk 039786d); /system/bin/sh when there is no busybox.
+[[noreturn]] static void exec_script(const std::string &cwd, const std::string &script,
+                                     const char *arg) {
+    if (!cwd.empty()) (void) chdir(cwd.c_str());
+    // ASH_STANDALONE, as ksud sets it: a busybox built without standalone mode ignores it
+    // (`-o standalone` would stop the script). One string, no pointer table to relocate:
+    // KernelSU, APatch, then Magisk's busybox.
+    setenv("ASH_STANDALONE", "1", 1);
+    for (const char *bb = "/data/adb/ksu/bin/busybox\0/data/adb/ap/bin/busybox\0"
+                          "/data/adb/magisk/busybox\0";
+         *bb != '\0'; bb += strlen(bb) + 1) {
+        execl(bb, "sh", script.c_str(), arg, nullptr);
+    }
+    execl("/system/bin/sh", "sh", script.c_str(), arg, nullptr);  // mksh ignores it
+    PLOGE("stage: exec sh %s", script.c_str());
+    _exit(127);
+}
+
 void run_shell_script(const std::string &cwd, const std::string &script, const char *arg,
                       bool async) {
     if (async) {
         pid_t child = fork_dont_care();
         if (child == 0) {
             detach_stdio();
-            if (!cwd.empty()) (void) chdir(cwd.c_str());
-            if (arg != nullptr) {
-                execl("/system/bin/sh", "sh", script.c_str(), arg, nullptr);
-            } else {
-                execl("/system/bin/sh", "sh", script.c_str(), nullptr);
-            }
-            PLOGE("stage: exec sh %s", script.c_str());
-            _exit(127);
+            exec_script(cwd, script, arg);
         }
         return;
     }
 
     pid_t child = fork();
     if (child == 0) {
-        if (!cwd.empty()) (void) chdir(cwd.c_str());
-        if (arg != nullptr) {
-            execl("/system/bin/sh", "sh", script.c_str(), arg, nullptr);
-        } else {
-            execl("/system/bin/sh", "sh", script.c_str(), nullptr);
-        }
-        PLOGE("stage: exec sh %s", script.c_str());
-        _exit(127);
+        exec_script(cwd, script, arg);
     } else if (child > 0) {
         int status = 0;
         while (waitpid(child, &status, 0) == -1 && errno == EINTR) {
@@ -464,7 +470,7 @@ int stage_post_mount() {
     return result == RearmResult::Failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
-int stage_service(const std::string &moddir) {
+int stage_service(const std::string &moddir, bool rearm = true) {
     run_spoof_props(moddir, "late", /*async=*/true);
 
     // ksud and apd run every enabled module's service.sh themselves, and announce themselves
@@ -477,7 +483,8 @@ int stage_service(const std::string &moddir) {
 
     // Idempotent safety net for Magisk (which has no post-mount stage) and devices with
     // persist.sys.zygote.early enabled. AlreadyHooked returns immediately at negligible cost.
-    if (!find_zygotes().empty()) {
+    // late-load has just rearmed through post-mount, so it skips this one (NyaZygisk 039786d).
+    if (rearm && !find_zygotes().empty()) {
         RearmResult result = RearmResult::Failed;
         if (send_rearm_command(result, /*quiet=*/true)) {
             LOGI("service: rearm result = %s", rearm_result_name(result));
@@ -523,7 +530,7 @@ int stage_late_load(const std::string &moddir) {
     int rc = stage_post_mount();
     if (!caller_fans_out()) {
         LOGI("late-load: no root framework, running the service stage");
-        stage_service(moddir);
+        stage_service(moddir, /*rearm=*/false);
     }
     return rc;
 }
@@ -537,9 +544,7 @@ int stage_soft_reboot(const std::string &moddir) {
 
 int handle_stage(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr,
-                "error: stage command requires a stage name "
-                "(post-fs-data|post-mount|service|hotinstall|late-load|soft-reboot)\n");
+        fputs("error: stage needs a name, see usage\n", stderr);
         return EXIT_FAILURE;
     }
 

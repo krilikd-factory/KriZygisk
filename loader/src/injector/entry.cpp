@@ -52,7 +52,7 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode) {
         trigger_system_server_hooks();
         break;
     case TraceMode::STANDALONE:
-        hook_entry(addr, size);
+        if (!hook_entry(addr, size)) return;
         send_seccomp_event_if_needed();
         // Load Zygisk Next modules matching current process
         zn::loadAllModules();
@@ -61,7 +61,7 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode) {
         trigger_zygote_hooks();
         break;
     default:
-        hook_entry(addr, size);
+        if (!hook_entry(addr, size)) return;
         send_seccomp_event_if_needed();
         // Load Zygisk Next modules matching current process
         zn::loadAllModules();

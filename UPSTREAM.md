@@ -429,6 +429,25 @@ reads, with one log line, instead of 13 checks in the handlers (the text is the 
 uid); the two companion loops share one `serve()`; the DenyList reuses the exclusion list's
 resolver; fingerprints compare with `memcmp`.
 
+## NyaZygisk v2.7 and after (`2ad3aba`..`75d111d`, 2026-12-06/07)
+
+NyaZygisk is GPL-3.0 like KriZygisk, so code may be taken with attribution; what is taken below
+is ported into our C/C++ code and says where it came from.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `2ad3aba` fix(webui): honor `[hidden]` on pending-restart badges | - | Not affected: our `.badge` sets no `display`, so the `hidden` attribute already hides the "Restart app" badge. |
+| `0712cae` feat(init_bridge): 4-ABI PLT/GOT init lifecycle bridge (`libsys_bridge.so`) | - | A resident library in init (PID 1) that rewrites init's `exec*`/`wait*` GOT slots and reports over an abstract socket, so init need not be traced. KriZygisk already lets init go: the KRILIKD exec gate (kernel, no tracing at all) and `detach_init_after_boot` (init released once Zygote is injected, Zygote watched by pidfd, init traced again when it dies). A fault in code inside init reboots the phone, the bridge is a fifth library on every ABI (size budget), and it needs an extra SELinux rule for init. |
+| `b0e1477` ZN native service injection (`TraceMode::ZN_OTHER`, `GetZnFilePlan`, FD bootstrap) | Part 3: `hook_entry` fails cleanly. `HookContext::hook_plt()` reports a missing `libandroid_runtime.so` or a slot LSPlt did not take; `hook_entry` then restores what was hooked and `entry()` skips the ZN modules and the late Zygote trigger, instead of a Zygote that forks apps with only some of the four hooks. | Parts 1-2: ZN modules in native services other than Zygote (`name=`/`path=` targets other than `zygote` in `zn_modules.txt`, APEX path canonicalisation for them). This is the one real gap against NyaZygisk v2.7 and Zygisk Next: KriZygisk loads ZN modules only where libzygisk runs (Zygote, its apps, system_server, HyperOS's spawner), and a module asking for, say, `surfaceflinger` is listed but not loaded. Doing it needs injection into services init starts (only seen while init is traced; the exec gate watches `app_process` only), the bootstrap Bionic of early services (`75d111d`), and module files every service domain can read. Upstream's ~3,000 lines (Rust and C++) do not fit the installed-size budget as they are, and an injection fault in a boot service can stop the boot. Planned as its own stage, behind a switch, with emulator e2e. |
+| `039786d` monitor lifecycle, `zn_modules` services, stage/rearm races | The rearm race, found here independently from e2e (`bd4d843`): rearm leaves a Zygote that is stopped or traced, and a failed live attach sends no `SIGCONT`. Module scripts we fan out (`service.sh`/`post-fs-data.sh` of modules the manager does not run) now go through the root manager's busybox (KernelSU, APatch, Magisk) with `ASH_STANDALONE=1`, then `/system/bin/sh`, as the managers run them. `late-load` no longer rearms twice. | The init bridge backend and `ZygoteRecovery` (our pidfd watch and timed restart check do this), `zn_modules` services (above). The service-stage rearm on KernelSU/APatch is kept: it is the safety net for `persist.sys.zygote.early`, and rearm is idempotent even during an injection now. |
+| `b1be5ad` packaging of `libsys_bridge`, `init_agent` switch | - | Follows `0712cae`. |
+| `3ef92be`, `449a26b`, `1bb0d70` | - | Upstream's version, branch name and domain. |
+| `187ed36`, `8da7777`, `49fc083`, `5eb4c6b` monitor, ctl, status and stages in Rust; `zygisk-ptrace` trace-only | - | A rewrite of the parts KriZygisk keeps in C++ (monitor) and C (daemon), with its own host tests (`ptracer_host`, `gate_idle_host`, `zygiskd_host`); a Rust runtime would grow every ABI. Behaviour changes inside them are the ones listed above. |
+| `75d111d` resolve the remote Bionic symbols from the target's ELF; init bridge fallback | - | Needed when the target uses another Bionic than the injector (init and early services use `/system/lib*/bootstrap`). KriZygisk injects Zygote and system_server only, which use the same APEX Bionic as `zygisk-ptrace`; it becomes needed with native service injection. |
+
+Size: the hook rollback costs libzygisk.so +16 B (arm64), the busybox shell a few bytes of the
+monitor; both are paid in the same binaries by shorter log and usage texts (SIZE_PLAN.md).
+
 ## Updates without a full reboot (KernelSU family, 2026-12)
 
 An in-place update on a KernelSU-family manager with ksud hot install (KernelSU Next and forks)

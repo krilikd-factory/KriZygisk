@@ -107,6 +107,8 @@ Sources and tests for every item are in [UPSTREAM.md](UPSTREAM.md).
 | HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
 | Both APIs in one module | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
 
+Not yet in KriZygisk: Zygisk Next API modules for native services other than Zygote (a `zn_modules.txt` target such as `name=surfaceflinger`), which Zygisk Next and NyaZygisk v2.7 load. KriZygisk loads ZN modules in Zygote, its apps, system_server and HyperOS's spawner, and lists such a module without loading it; see [UPSTREAM.md](UPSTREAM.md).
+
 MeowZygisk, read at its release v4 (2026-11-09; source read, not run on a phone): a ReZygisk fork that keeps the module id `rezygisk`. ¹ Its `LICENSE` file is GPL-3.0, its README and NOTICE say AGPL-3.0. It also injects the 32-bit Zygote and Tango's arm32 translator; KriZygisk installs the primary ABI only and says so where it matters (WebUI and Action: "32-bit apps without modules"). Its built-in Meow Wheel rewrites about 40 system properties after boot unless that is switched off; KriZygisk writes at most four fixed debug properties, on a supported OnePlus only (see [Safe resetprop](#-safe-resetprop-for-oneplus)). Installed on arm64 (64-bit only ABI list): MeowZygisk v4 704 808 B, KriZygisk v3.2 579 562 B.
 
 ## 🚀 Installation

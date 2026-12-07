@@ -309,3 +309,10 @@ Release ZIP: 989,517 → 983,860 bytes (−5,657).
   the injector were shortened (same events, same tags). libzygisk_ptrace.so −80 arm64, −96
   armeabi-v7a, −80 x86_64, −64 riscv64; installed now 578,371 / 430,591 / 625,283 / 523,491
   bytes, the same 4 KiB block counts. `baseline.json` lowered again.
+- NyaZygisk v2.7 parity (UPSTREAM.md): `hook_entry` rolls a partial hook set back, fanned-out
+  module scripts run under the root manager's busybox, late-load rearms once. Paid in the same
+  binaries by shorter log and CLI error texts (the usage line keeps every command): installed
+  578,363 / 430,435 / 625,283 / 523,403 bytes (arm64 / armeabi-v7a / x86_64 / riscv64), −8 /
+  −156 / ±0 / −88 against the line above; `baseline.json` lowered. Against the v3.3 release ZIP
+  (579,465 / 431,829 / 628,169 / 524,201): −1,102 / −1,394 / −2,886 / −798 bytes, 4 KiB blocks
+  157/121/169/143 → 156/120/168/143; release ZIP 986,311 → 984,410 bytes.

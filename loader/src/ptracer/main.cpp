@@ -432,7 +432,7 @@ static int handle_trace(int argc, char **argv) {
  */
 static int handle_ctl(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr, "error: ctl command requires an action (start|stop|detach|exit|rearm|wait)\n");
+        fputs("error: ctl needs an action\n", stderr);
         print_usage(argv[0]);
         return EXIT_FAILURE;
     }

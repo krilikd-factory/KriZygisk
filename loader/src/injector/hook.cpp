@@ -360,7 +360,9 @@ void HookContext::register_hook(dev_t dev, ino_t inode, const char *symbol, void
 
 #define PLT_HOOK_REGISTER(DEV, INODE, NAME) PLT_HOOK_REGISTER_SYM(DEV, INODE, #NAME, NAME)
 
-void HookContext::hook_plt() {
+// False when a hook is missing (no libandroid_runtime.so, or a slot LSPlt could not take):
+// the caller then rolls back what was taken (from NyaZygisk b0e1477).
+bool HookContext::hook_plt() {
     ino_t android_runtime_inode = 0;
     dev_t android_runtime_dev = 0;
 
@@ -373,17 +375,19 @@ void HookContext::hook_plt() {
         }
     }
 
+    if (android_runtime_inode == 0) return false;
     PLT_HOOK_REGISTER(android_runtime_dev, android_runtime_inode, fork);
     PLT_HOOK_REGISTER(android_runtime_dev, android_runtime_inode, unshare);
     PLT_HOOK_REGISTER(android_runtime_dev, android_runtime_inode, strdup);
     PLT_HOOK_REGISTER(android_runtime_dev, android_runtime_inode, property_get);
 
-    if (!lsplt::CommitHook(cached_map_infos)) LOGE("HookContext::hook_plt failed");
+    bool ok = lsplt::CommitHook(cached_map_infos);
 
     // Remove unhooked methods
     plt_backup.erase(std::remove_if(plt_backup.begin(), plt_backup.end(),
                                     [](auto &t) { return *std::get<3>(t) == nullptr; }),
                      plt_backup.end());
+    return ok && plt_backup.size() == 4;
 }
 
 void HookContext::hook_unloader() {
@@ -583,9 +587,16 @@ void HookContext::restore_zygote_hook(JNIEnv *env) {
 
 // -----------------------------------------------------------------
 
-void hook_entry(void *start_addr, size_t block_size) {
+bool hook_entry(void *start_addr, size_t block_size) {
     g_hook = new HookContext(start_addr, block_size);
-    g_hook->hook_plt();
+    if (!g_hook->hook_plt()) {
+        // A Zygote with only some of the four hooks would fork apps half-handled: undo them.
+        LOGE("hook_plt failed, rolled back");
+        g_hook->restore_plt_hook();
+        delete g_hook;
+        g_hook = nullptr;
+        return false;
+    }
 
     uintptr_t reserved_base = 0;
     size_t reserved_size = 0;
@@ -600,10 +611,10 @@ void hook_entry(void *start_addr, size_t block_size) {
              reserved_size, reserved_size - block_size);
         g_hook->block_size = reserved_size;
     } else if (reserved_base != reinterpret_cast<uintptr_t>(start_addr)) {
-        LOGW("linker reservation base %p does not match the injected range at %p; keeping the "
-             "ptracer's size %zu",
-             (void *) reserved_base, start_addr, block_size);
+        LOGW("linker base %p is not the injected %p; keeping size %zu", (void *) reserved_base,
+             start_addr, block_size);
     }
+    return true;
 }
 
 void hookJniNativeMethods(JNIEnv *env, const char *clz, JNINativeMethod *methods, int numMethods) {

@@ -373,7 +373,7 @@ struct HookContext {
 
     HookContext(void *start_addr, size_t block_size);
 
-    void hook_plt();
+    bool hook_plt();
     void hook_unloader();
     void restore_plt_hook();
     void hook_zygote_jni();

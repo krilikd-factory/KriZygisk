@@ -103,7 +103,7 @@ void AppMonitor::try_auto_detach_init() {
     detach_timer_.Disarm();
     auto zygotes = zygote_.running_zygotes();
     if (zygotes.size() != 1) {
-        LOGW("detach_init_after_boot: %zu zygote processes for this ABI, keeping init traced",
+        LOGW("detach_init_after_boot: %zu zygotes, keeping init traced",
              zygotes.size());
         return;
     }
@@ -144,7 +144,7 @@ void AppMonitor::try_idle_gate() {
     auto zygotes = zygote_.running_zygotes();
     s.zygotes = zygotes.size();
     if (gate_idle::decide(s) != gate_idle::Idle::Disarm) {
-        LOGW("exec gate: %zu zygote processes for this ABI, keeping the gate armed", zygotes.size());
+        LOGW("exec gate: %zu zygotes, keeping the gate armed", zygotes.size());
         return;
     }
     if (!zygote_watch_.Watch(zygotes[0]) || !event_loop_.RegisterHandler(zygote_watch_, EPOLLIN)) {
@@ -263,7 +263,7 @@ void AppMonitor::DetachTimerHandler::HandleEvent(EventLoop &, uint32_t) {
     }
 #if defined(__LP64__)
     if (monitor_.hyos_spawner_present_ && !monitor_.hyos_spawner_ready_) {
-        LOGW("detach_init_after_boot: hyos_spawner did not start within %ds, releasing init anyway",
+        LOGW("detach_init_after_boot: no hyos_spawner after %ds, releasing init",
              kHyosSpawnerWaitSeconds);
         monitor_.hyos_spawner_ready_ = true;
     }
@@ -426,7 +426,7 @@ void AppMonitor::update_status() {
                     char *end_ptr = nullptr;
                     long disk_code = strtol(code_str.c_str(), &end_ptr, 10);
                     if (end_ptr != code_str.c_str() && disk_code > initial_version_code_) {
-                        LOGI("module.prop updated by external installer (disk: %ld > memory: %ld); skip overwriting",
+                        LOGI("module.prop is newer on disk (%ld > %ld), left alone",
                              disk_code, initial_version_code_);
                         should_write_installed_prop = false;
                         return false;
@@ -1478,7 +1478,7 @@ bool AppMonitor::SigChldHandler::handleExecEvent(int pid, int &status) {
             else monitor_.reset_boot_milestones();
             handled = true;
         } else {
-            LOGE("target %d failed to enter SIGSTOP, status: %s; detaching to avoid hang", pid,
+            LOGE("target %d did not stop (%s), released", pid,
                  parse_status(status).c_str());
             ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
         }

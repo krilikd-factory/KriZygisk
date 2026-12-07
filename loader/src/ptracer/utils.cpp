@@ -703,7 +703,7 @@ bool wait_for_trace(int pid, int *status, int flags) {
                 return false;
             }
             if (ptrace(PTRACE_CONT, pid, 0, 0) == -1) {
-                PLOGE("ptrace(PTRACE_CONT) after seccomp event on pid %d", pid);
+                PLOGE("PTRACE_CONT after seccomp event of %d", pid);
                 return false;
             }
             continue;  // Continue waiting for the next *real* stop event.
