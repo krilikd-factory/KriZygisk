@@ -449,16 +449,16 @@ n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
 # as status.json; the *.status files stay the source (ASB reads them). Values are strings without
 # quotes, backslashes or control characters; `module` and `suspended` are arrays; `_mtime` older
 # than boot_time means stale. monitor_mode and exec_gate_lkm (no dot) hold one bare value.
-# The "@" line at the end closes the last file.
+# The "@" line at the end closes the last file. No bracket regex: Magisk's busybox awk can crash
+# on one when the line has UTF-8 (module.prop), so tr drops those characters.
 SF='module.prop monitor_mode exec_gate_lkm *.status'  # relative to the work directory
 status_json() {
-  (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done; echo @) 2>/dev/null |
+  (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done; echo @) 2>/dev/null | tr -d '"\\\001-\011\013-\037' |
   $AWK -v b="$(boot_id)" -v t="$(sed -n 's/^btime //p' /proc/stat)" '
 BEGIN{printf "{\"schema\":1,\"boot_id\":\"%s\",\"boot_time\":%d,\"files\":{",b,t}
-{gsub(/["\\[:cntrl:]]/,"")
-if(/^@/){if(n){printf "%s\"%s\":{%s",c,n,o;for(a in L)printf ",\"%s\":[%s]",a,L[a];printf "}";c=","}delete L;n=substr($1,2);o="\"_mtime\":"$2+0}
-else if(n!~/[.]/){if(NF)o=o",\""(n~/^m/?"mode":"state")"\":\""$0"\""}
-else if(i=index($0,"=")){k=substr($0,1,i-1);v="\""substr($0,i+1)"\"";if(k~/^(module|suspended)$/){L[k]=L[k](L[k]?",":"")v}else o=o",\""k"\":"v}}
+{if(/^@/){if(n){printf "%s\"%s\":{%s",c,n,o;for(a in L)printf ",\"%s\":[%s]",a,L[a];printf "}";c=","}delete L;delete S;n=substr($1,2);o="\"_mtime\":"$2+0}
+else if(!index(n,".")){if(NF)o=o",\""(n~/^m/?"mode":"state")"\":\""$0"\""}
+else if(i=index($0,"=")){k=substr($0,1,i-1);v="\""substr($0,i+1)"\"";if(k~/^(module|suspended)$/){L[k]=L[k]S[k]v;S[k]=","}else o=o",\""k"\":"v}}
 END{print "}}"}' | tee "$WD/status.json.tmp" && mv "$WD/status.json.tmp" "$WD/status.json"
 }
 
