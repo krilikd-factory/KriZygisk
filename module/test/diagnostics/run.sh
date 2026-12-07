@@ -271,6 +271,84 @@ rm -f "$T/bin/magisk"
 healthy; rt tracing zygote_64_status=injected daemon_64_status=running monitor_gate_fallback=protocol; printf "ptrace_init\n" > "$T/work/monitor_mode"; st
 ok "gate fallback shown next to the mode" 'grep -q "+ Zygote caught by ptrace_init, exec gate: protocol" <<<"$(flat "$out")"'
 
+# Exec gate kernel module (K6, KRILIKD-kernel docs/EXEC_GATE_LKM.md): loaded only from a file
+# the user put in place, once per boot, never next to an existing gate, never after a boot
+# that loaded it and did not complete. uname/insmod/sleep are stubs; the device node and
+# /sys/module are files the stubs create.
+L="$T/kz/exec_gate"; G="$T/dev_gate"; SM="$T/sysmod"
+export KZ_GATE_DEV="$G" KZ_SYS_MODULE="$SM"
+mkdir -p "$SM"
+printf '#!/bin/sh\ncat "%s/uname_r"\n' "$T" > "$T/bin/uname"
+# insmod: appends its argument to insmod.log; fails with the text of $T/insmod_err if present,
+# else "loads": creates /sys/module/krilikd_exec_gate and, unless $T/insmod_nodev, the node.
+printf '#!/bin/sh\necho "$1" >> "%s/insmod.log"\n[ -f "%s/insmod_err" ] && { cat "%s/insmod_err" >&2; exit 1; }\nmkdir -p "%s/krilikd_exec_gate"\n[ -f "%s/insmod_nodev" ] || : > "%s"\nexit 0\n' \
+  "$T" "$T" "$T" "$SM" "$T" "$G" > "$T/bin/insmod"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
+chmod +x "$T/bin/uname" "$T/bin/insmod" "$T/bin/sleep"
+echo "6.1.99-android14-11-g0123abcd" > "$T/uname_r"
+lres() { cat "$T/work/exec_gate_lkm"; }
+ins() { cat "$T/insmod.log" 2>/dev/null | wc -l | tr -d ' '; }
+reset_lkm() { rm -rf "$L" "$SM/krilikd_exec_gate" "$G" "$T/insmod.log" "$T/insmod_err" "$T/insmod_nodev" "$T/work/exec_gate_lkm"; }
+# lk: what post-fs-data does (capture, then guard, which loads the module in a boot that runs
+# KriZygisk). boot_guard=0 keeps the boots below that never complete from turning on safe mode.
+lk() { run capture; if run guard; then echo "guard: unexpected safe boot" >&2; fi; }
+rm -f "$T/kz/safe_mode"; printf 'boot_guard=0\n' > "$T/work/config.prop"
+reset_lkm; echo k1 > "$T/boot_id"
+lk
+ok "lkm: nothing without the user's folder" '[ ! -e "$T/work/exec_gate_lkm" ] && [ "$(ins)" = 0 ]'
+mkdir -p "$L"; lk
+ok "lkm: folder without the KMI's file is missing" '[ "$(lres)" = "missing android14-6.1" ] && [ "$(ins)" = 0 ]'
+: > "$L/krilikd_exec_gate-android15-6.6.ko"; lk
+ok "lkm: another KMI's file is not taken" '[ "$(lres)" = "missing android14-6.1" ] && [ "$(ins)" = 0 ]'
+: > "$L/krilikd_exec_gate-android14-6.1.ko"
+printf 'boot_guard=0\nexec_gate=off\n' > "$T/work/config.prop"; lk
+ok "lkm: exec_gate=off keeps it out" '[ "$(lres)" = off ] && [ "$(ins)" = 0 ]'
+printf 'boot_guard=0\n' > "$T/work/config.prop"; : > "$G"; lk
+ok "lkm: a gate already there (built in) is left alone" '[ "$(lres)" = builtin ] && [ "$(ins)" = 0 ]'
+rm -f "$G"; echo "4.19.157-perf+" > "$T/uname_r"; lk
+ok "lkm: a kernel that is not GKI is unknown_kmi" '[ "$(lres)" = unknown_kmi ] && [ "$(ins)" = 0 ]'
+echo "6.1.99-android14-11-g0123abcd" > "$T/uname_r"
+printf 'insmod: failed to load %s: Exec format error\nsecond line\n' x > "$T/insmod_err"; lk
+ok "lkm: insmod error is the reason, pending dropped" '[ "$(lres)" = "failed android14-6.1: insmod: failed to load x: Exec format error second line" ] && [ ! -f "$L/pending" ] && [ "$(ins)" = 1 ]'
+rm -f "$T/insmod_err"; lk
+ok "lkm: loads the KMI's file and waits for the node" '[ "$(lres)" = "loaded android14-6.1" ] && grep -qx "$L/krilikd_exec_gate-android14-6.1.ko" "$T/insmod.log" && [ "$(cat "$L/pending")" = k1 ]'
+lk
+ok "lkm: at most once per boot" '[ "$(lres)" = "loaded android14-6.1" ] && [ "$(ins)" = 2 ]'
+# The boot that loaded it completes: pending goes, the next boot loads again.
+run boot-completed
+ok "lkm: boot-completed drops pending" '[ ! -f "$L/pending" ]'
+rm -rf "$SM/krilikd_exec_gate" "$G"; echo k2 > "$T/boot_id"; lk
+ok "lkm: next boot loads again" '[ "$(lres)" = "loaded android14-6.1" ] && [ "$(ins)" = 3 ]'
+# Boot k2 never completes: the next boot does not load it and says so.
+rm -rf "$SM/krilikd_exec_gate" "$G"; echo k3 > "$T/boot_id"; lk
+ok "lkm: after a boot that loaded it and did not complete: blocked" '[ "$(lres)" = blocked ] && [ -f "$L/blocked" ] && [ ! -f "$L/pending" ] && [ "$(ins)" = 3 ]'
+echo k4 > "$T/boot_id"; lk
+ok "lkm: blocked stays until the user removes it" '[ "$(lres)" = blocked ] && [ "$(ins)" = 3 ]'
+rm -f "$L/blocked"; : > "$T/insmod_nodev"; echo k5 > "$T/boot_id"; lk
+ok "lkm: loaded without a device node is no_device" '[ "$(lres)" = "no_device android14-6.1" ] && [ "$(ins)" = 4 ]'
+healthy; rt tracing zygote_64_status=injected daemon_64_status=running; printf "exec_gate\n" > "$T/work/monitor_mode"; echo "loaded android14-6.1" > "$T/work/exec_gate_lkm"; st
+ok "lkm: Action shows the module next to the mode" 'grep -q "+ Zygote caught by exec_gate, LKM: loaded android14-6.1" <<<"$(flat "$out")"'
+echo k6 > "$T/boot_id"; run capture
+ok "lkm: a new boot drops the last boot's module status" '[ ! -e "$T/work/exec_gate_lkm" ]'
+echo "missing android14-6.1" > "$T/work/exec_gate_lkm"; run capture
+ok "lkm: the same boot keeps it" '[ -e "$T/work/exec_gate_lkm" ]'
+ok "lkm: diagnostics export carries the module status" 'grep -q " exec_gate_lkm;" "$SCRIPT"'
+pf="$HERE/../../src/post-fs-data.sh"
+ok "lkm: post-fs-data runs the guard before the monitor" '[ "$(grep -n "diagnostics.sh\" guard" "$pf" | cut -d: -f1)" -lt "$(grep -n "stage post-fs-data" "$pf" | cut -d: -f1)" ]'
+# Not in a boot that runs without KriZygisk: safe mode, or another Zygisk.
+reset_lkm; mkdir -p "$L"; : > "$L/krilikd_exec_gate-android14-6.1.ko"
+echo k7 > "$T/boot_id"; echo "failed_boots=2" > "$T/kz/safe_mode"; run capture; run guard
+ok "lkm: safe mode does not load it" '[ "$(ins)" = 0 ] && [ ! -e "$T/work/exec_gate_lkm" ]'
+rm -f "$T/kz/safe_mode"; mkdir -p "$T/mods/rz"; echo id=rezygisk > "$T/mods/rz/module.prop"
+echo k8 > "$T/boot_id"; run capture; run guard
+ok "lkm: another Zygisk does not load it" '[ "$(ins)" = 0 ] && [ ! -e "$T/work/exec_gate_lkm" ]'
+rm -rf "$T/mods/rz"; echo k9 > "$T/boot_id"; lk
+ok "lkm: the next normal boot loads it" '[ "$(lres)" = "loaded android14-6.1" ] && [ "$(ins)" = 1 ]'
+ok "lkm: boot-completed clears pending" 'grep -q "rm -f \"\$DIAG_ROOT/exec_gate/pending\"" "$SCRIPT"'
+
+rm -f "$T/work/monitor_mode" "$T/work/config.prop"; reset_lkm; rm -f "$T/bin/uname" "$T/bin/insmod" "$T/bin/sleep"
+unset KZ_GATE_DEV KZ_SYS_MODULE
+
 # Status contract: with the exec gate monitor_status stays "tracing", so readers (ASB) need
 # monitor_mode to tell how Zygote is caught; every value the monitor writes is documented.
 MON="$HERE/../../../loader/src/ptracer/monitor_impl.cpp"

@@ -187,7 +187,8 @@ On a KRILIKD kernel built with the opt-in **exec gate** (`CONFIG_KRILIKD_EXEC_GA
 - Used automatically when `/dev/krilikd_exec_gate` exists; `exec_gate=off` in config.prop keeps the old init tracing.
 - Once Zygote is injected the monitor disarms the gate and watches that Zygote (pidfd); when it exits, the gate is armed again at once, so the restarted Zygote is caught (one that slips through gets a live attach a few seconds later). While disarmed the kernel holds and counts nothing, so other programs that run `app_process` again cannot push the gate into its safe mode.
 - Fail-safe in the kernel: a held task continues after 3 s on its own, closing the device (monitor exit or crash) lets everything go, and more than 5 counted gated execs in a minute switch the gate off for the boot (since KRILIKD 2026.12.07 only Zygote starts by init and execs not released in time count). The monitor then falls back to tracing init.
-- The Action button shows `exec_gate` or `ptrace_init` in its *Zygote caught by* row. Every other kernel keeps working as before.
+- **Stock GKI kernel** (android13-5.15 to android16-6.12): the same gate as a kernel module, built by KRILIKD-kernel's *Exec gate LKM* workflow. It is never in this ZIP and never downloaded: you copy `krilikd_exec_gate-<kmi>.ko` for your kernel to `/data/adb/krizygisk/exec_gate/`. Without that folder nothing changes. KriZygisk loads it in post-fs-data, only in a boot that starts Zygisk and only when no gate is there yet; after a boot that loaded it and did not complete it is not loaded again until you delete `exec_gate/blocked`. Any failure means init tracing as before. Not yet tested on a phone; see KRILIKD-kernel `docs/EXEC_GATE_LKM.md`.
+- The Action button shows `exec_gate` or `ptrace_init` in its *Zygote caught by* row (with the module, `LKM:` and its result follow). Every other kernel keeps working as before.
 
 ## 🪝 PLT hooks for ZN modules
 
@@ -237,6 +238,7 @@ Status contract 1 (read-only, fixed codes only), in the work directory `/data/sy
 |:---|:---|:---|
 | `module.prop` | monitor | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error`; `monitor_gate_fallback` when `/dev/krilikd_exec_gate` exists but is not used and init is traced instead: `open` (cannot be opened, e.g. SELinux), `protocol` (the gate does not speak protocol 1: `version 1` failed with something other than `EINVAL`), `refused` (`watch`/`arm` failed, e.g. kernel safe mode); `zygote_32_status=unsupported` when a 32-bit Zygote started next to the 64-bit one (its apps run without modules; seen in ptrace mode, not with the exec gate) |
 | `boot_guard.status` | boot guard | `state` (`armed` / `safe` / `rival`), `failed_boots`, `limit`, `rival` |
+| `exec_gate_lkm` | boot guard | one line, no `schema`, only with `/data/adb/krizygisk/exec_gate`: `loaded <kmi>`, `builtin`, `off`, `blocked`, `unknown_kmi`, `missing <kmi>`, `failed <kmi>: <insmod error>`, `no_device <kmi>` |
 | `kernel_hiding.status` | daemon | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | daemon | `enabled`, `boot_id`, `suspended=` (one line per module) |
 | `modules.status` | daemon | `reporter`, `module=<name>\|<result>` (one line per module) |

@@ -53,13 +53,11 @@ find_resetprop() {
 }
 
 # rp_get KEY -> prints the value; non-zero when the property does not exist.
-rp_get() {
-  if [ -n "$RP_SUB" ]; then "$RP" "$RP_SUB" "$1" 2>/dev/null; else "$RP" "$1" 2>/dev/null; fi
-}
+# $RP_SUB is unquoted on purpose: empty, it adds no argument; otherwise it is the one word
+# "resetprop" (magisk's applet name).
+rp_get() { "$RP" $RP_SUB "$1" 2>/dev/null; }
 # rp_set KEY VALUE (KEY and VALUE come from $ALLOW only)
-rp_set() {
-  if [ -n "$RP_SUB" ]; then "$RP" "$RP_SUB" -n "$1" "$2" >/dev/null 2>&1; else "$RP" -n "$1" "$2" >/dev/null 2>&1; fi
-}
+rp_set() { "$RP" $RP_SUB -n "$1" "$2" >/dev/null 2>&1; }
 gp() { getprop "$1" 2>/dev/null; }
 
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }

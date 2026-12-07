@@ -1,28 +1,28 @@
 :root {
   color-scheme: light dark;
-  --bg: #F1F2F4;
-  --panel: #FFFFFF;
-  --sunk: #F1F2F4;
-  --segment: #E7E9EC;
-  --text: #15171A;
-  --muted: #585E68;
-  --line: #E2E4E8;
+  --bg:#F1F2F4;
+  --panel:#FFFFFF;
+  --sunk:#F1F2F4;
+  --segment:#E7E9EC;
+  --text:#15171A;
+  --muted:#585E68;
+  --line:#E2E4E8;
   /* KriZygisk: the cover's green (light: #007C63, dark: emerald #3EE6B0). */
-  --accent: #007C63;
-  --on-accent: #FFFFFF;
-  --accent-soft: #DDF4EC;
-  --accent-text: #005E4B;
-  --good: #11713A;
-  --good-bg: #E5F3EA;
-  --warn: #A14A05;
-  --warn-bg: #FCEEDD;
-  --bad: #B42318;
-  --bad-bg: #FBE9E7;
-  --toast: rgba(255, 255, 255, 0.92);
-  --radius: 20px;
-  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: ui-monospace, "Roboto Mono", "SFMono-Regular", Menlo, monospace;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --accent:#007C63;
+  --on-accent:#FFFFFF;
+  --accent-soft:#DDF4EC;
+  --accent-text:#005E4B;
+  --good:#11713A;
+  --good-bg:#E5F3EA;
+  --warn:#A14A05;
+  --warn-bg:#FCEEDD;
+  --bad:#B42318;
+  --bad-bg:#FBE9E7;
+  --toast:rgba(255,255,255,0.92);
+  --radius:20px;
+  --font:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:ui-monospace,"Roboto Mono","SFMono-Regular",Menlo,monospace;
+  --ease:cubic-bezier(0.2,0.8,0.2,1);
 }
 
 /* KriZygisk themes. The theme is chosen in the header (dark / light / Liquid Glass) and set as
@@ -45,24 +45,24 @@ html[data-theme="light"] {
 }
 html[data-theme="dark"],
 html[data-theme="glass"] {
-  --bg: #000000;
-  --panel: #0A0C0F;
-  --sunk: #12151A;
-  --segment: #12151A;
-  --text: #ECEEF1;
-  --muted: #A3AAB5;
-  --line: #262B33;
-  --accent: #3EE6B0;
-  --on-accent: #02130E;
-  --accent-soft: #0A2A22;
-  --accent-text: #5FF0C2;
-  --good: #72D898;
-  --good-bg: #0D1F14;
-  --warn: #F2B366;
-  --warn-bg: #241A0C;
-  --bad: #FF9E94;
-  --bad-bg: #2A1110;
-  --toast: #0A0C0F;
+  --bg:#000000;
+  --panel:#0A0C0F;
+  --sunk:#12151A;
+  --segment:#12151A;
+  --text:#ECEEF1;
+  --muted:#A3AAB5;
+  --line:#262B33;
+  --accent:#3EE6B0;
+  --on-accent:#02130E;
+  --accent-soft:#0A2A22;
+  --accent-text:#5FF0C2;
+  --good:#72D898;
+  --good-bg:#0D1F14;
+  --warn:#F2B366;
+  --warn-bg:#241A0C;
+  --bad:#FF9E94;
+  --bad-bg:#2A1110;
+  --toast:#0A0C0F;
 }
 html[data-theme="dark"],
 html[data-theme="dark"] body {
@@ -93,8 +93,8 @@ body {
  * above it) and keeps its content clear of them. --window-inset-* come from the root manager's
  * insets.css when it provides one (KernelSU); env() is the WebView's own answer. */
 :root {
-  --inset-top: max(var(--window-inset-top, 0px), env(safe-area-inset-top, 0px));
-  --inset-bottom: max(var(--window-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  --inset-top:max(var(--window-inset-top,0px),env(safe-area-inset-top,0px));
+  --inset-bottom:max(var(--window-inset-bottom,0px),env(safe-area-inset-bottom,0px));
 }
 
 html {
@@ -240,7 +240,7 @@ svg {
   display: flex;
   flex-direction: column;
   background: var(--sunk);
-  --tone: var(--muted);
+  --tone:var(--muted);
   transition: background 0.3s var(--ease);
 }
 
@@ -770,7 +770,7 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
 .list-card {
   flex: 1;
   padding: 4px 16px;
-  --glass-wash: linear-gradient(#ffffff05,#ffffff1c);
+  --glass-wash:linear-gradient(#ffffff05,#ffffff1c);
 }
 
 .app-row {
@@ -1052,18 +1052,18 @@ html[data-theme="glass"] .theme-toggle::before { transform: translateX(68px); }
  * the page material with a faint wash and a lit top edge, small spaced section titles. Text and
  * status colours keep the contrast-checked palette above. */
 :root {
-  --accent2: #0A9E74;
-  --pill-wash: linear-gradient(135deg, rgba(0, 124, 99, 0.16), rgba(10, 158, 116, 0.10));
-  --pill-edge: inset 0 0 0 1px rgba(0, 124, 99, 0.28);
+  --accent2:#0A9E74;
+  --pill-wash:linear-gradient(135deg,rgba(0,124,99,0.16),rgba(10,158,116,0.10));
+  --pill-edge:inset 0 0 0 1px rgba(0,124,99,0.28);
 }
 html[data-theme="dark"],
 html[data-theme="glass"] {
-  --accent2: #0FBF8C;
-  --cap-wash: linear-gradient(135deg, rgba(62, 230, 176, 0.04), rgba(15, 191, 140, 0.025));
-  --cap-edge: rgba(62, 230, 176, 0.15);
-  --cap-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --pill-wash: linear-gradient(135deg, rgba(62, 230, 176, 0.20), rgba(15, 191, 140, 0.11));
-  --pill-edge: inset 0 0 0 1px rgba(62, 230, 176, 0.20);
+  --accent2:#0FBF8C;
+  --cap-wash:linear-gradient(135deg,rgba(62,230,176,0.04),rgba(15,191,140,0.025));
+  --cap-edge:rgba(62,230,176,0.15);
+  --cap-shadow:0 10px 30px rgba(0,0,0,0.6),inset 0 1px 0 rgba(255,255,255,0.05);
+  --pill-wash:linear-gradient(135deg,rgba(62,230,176,0.20),rgba(15,191,140,0.11));
+  --pill-edge:inset 0 0 0 1px rgba(62,230,176,0.20);
 }
 
 .logo {
@@ -1101,7 +1101,7 @@ html[data-theme="dark"] details.more > summary {
 html[data-theme="dark"] .hero.tone-ok {
   background: linear-gradient(135deg, rgba(62, 230, 176, 0.12), rgba(15, 191, 140, 0.06)), #040607;
   box-shadow: inset 0 0 0 1px rgba(62, 230, 176, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 24px rgba(62, 230, 176, 0.06);
-  --tone: var(--accent);
+  --tone:var(--accent);
 }
 html[data-theme="dark"] .hero.tone-ok .value-good,
 html[data-theme="glass"] .hero.tone-ok .value-good { color: var(--accent-text); }
@@ -1141,14 +1141,14 @@ html[data-theme="dark"] .theme-toggle {
  * wash, rim, inner light, shadow, blur) on ASB's black canvas, the same numbers as its
  * html:root[data-asb-glass="1"] tokens. The tab bar keeps ASB's quieter dock wash. */
 html[data-theme="glass"] {
-  --glass: rgba(12, 18, 15, 0.52);
-  --glass-strong: rgba(6, 10, 8, 0.84);
-  --glass-inner: rgba(255, 255, 255, 0.04);
-  --glass-edge: rgba(255, 255, 255, 0.16);
-  --glass-wash: linear-gradient(135deg, rgba(255, 255, 255, 0.115), rgba(255, 255, 255, 0.024) 46%, rgba(196, 214, 255, 0.05));
-  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(255, 255, 255, 0.055);
-  --glass-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
-  --glass-blur: blur(22px) saturate(1.28);
+  --glass:rgba(12,18,15,0.52);
+  --glass-strong:rgba(6,10,8,0.84);
+  --glass-inner:rgba(255,255,255,0.04);
+  --glass-edge:rgba(255,255,255,0.16);
+  --glass-wash:linear-gradient(135deg,rgba(255,255,255,0.115),rgba(255,255,255,0.024) 46%,rgba(196,214,255,0.05));
+  --glass-shine:inset 0 1px 0 rgba(255,255,255,0.2),inset 0 -1px 0 rgba(255,255,255,0.055);
+  --glass-shadow:0 12px 30px rgba(0,0,0,0.25);
+  --glass-blur:blur(22px) saturate(1.28);
 }
 html[data-theme="glass"],
 html[data-theme="glass"] body {
@@ -1168,7 +1168,7 @@ html[data-theme="glass"] .toast {
 html[data-theme="glass"] .hero.tone-ok {
   background: var(--glass-wash), linear-gradient(135deg, rgba(62, 230, 176, 0.14), rgba(15, 191, 140, 0.07)), rgba(6, 10, 9, 0.62);
   border-color: rgba(62, 230, 176, 0.24);
-  --tone: var(--accent);
+  --tone:var(--accent);
 }
 html[data-theme="glass"] .hero.tone-warn { background: var(--glass-wash), color-mix(in srgb, var(--warn) 16%, rgba(18, 14, 8, 0.5)); }
 html[data-theme="glass"] .hero.tone-down { background: var(--glass-wash), color-mix(in srgb, var(--bad) 16%, rgba(18, 10, 10, 0.5)); }
@@ -1378,7 +1378,7 @@ main:has(> #view-overview:not([hidden])) { height: 100vh; }
   text-align: left;
   cursor: pointer;
 }
-.lang-menu button[aria-pressed="true"] { background: var(--pill-wash, var(--accent-soft)); box-shadow: var(--pill-edge, none); color: var(--accent-text); font-weight: 700; }
+.lang-menu button[aria-pressed="true"] { background: var(--pill-wash,var(--accent-soft)); box-shadow: var(--pill-edge,none); color: var(--accent-text); font-weight: 700; }
 html[data-theme="glass"] .lang-menu { background: var(--glass-strong); border-color: var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 
 /* The header has four controls since the language moved up: the brand gives way (the title

@@ -316,3 +316,44 @@ Release ZIP: 989,517 → 983,860 bytes (−5,657).
   −156 / ±0 / −88 against the line above; `baseline.json` lowered. Against the v3.3 release ZIP
   (579,465 / 431,829 / 628,169 / 524,201): −1,102 / −1,394 / −2,886 / −798 bytes, 4 KiB blocks
   157/121/169/143 → 156/120/168/143; release ZIP 986,311 → 984,410 bytes.
+
+## Stage 7 (K6): the exec gate kernel module loader, paid for in the same files (2026-12-07)
+Baseline: a7ae59d (`baseline.json` as committed there). New: `diagnostics.sh` loads the KRILIKD
+exec gate as a kernel module (`lkm`, run by `guard` in a boot that starts Zygisk) when the user
+put `krilikd_exec_gate-<kmi>.ko` into `/data/adb/krizygisk/exec_gate`, writes `exec_gate_lkm`,
+shows it in the Action button and adds it to the report (+1,058 B of installed script on its
+own). The `.ko` files are not in the ZIP and are not downloaded: nothing of them is counted.
+
+| ABI | a7ae59d | After | Δ | 4 KiB blocks |
+|---|---:|---:|---:|---|
+| arm64-v8a | 578,363 | 578,123 | −240 | 156 → 156 |
+| armeabi-v7a | 430,435 | 430,195 | −240 | 120 → 120 |
+| x86_64 | 625,283 | 625,043 | −240 | 168 → 168 |
+| riscv64 | 523,403 | 523,163 | −240 | 143 → 143 |
+
+Release ZIP: −1,454 bytes (estimate, see below), with the README text for the module included
+(+352 compressed).
+
+Paid for by (same behaviour; the host tests run on the new and, where marked, the old files):
+- **Stage scripts** (post-fs-data, service, post-mount, late-load, hotinstall,
+  emulated-soft-reboot): the `if -x ptrace64 … elif -x ptrace32 … fi` pair is one
+  `for b in 64 32` loop: −86…−91 B each. `entry_safe` now checks every stage name, its
+  arguments, the 32-bit fallback and "no binary, exit 0"; the old scripts pass the same checks.
+- **diagnostics.sh**: `guard` runs `lkm` itself (no extra call in post-fs-data); `value` reads
+  every one-key file (state, safe mode, version); no `[ -f ] &&` before `value` (it is empty for
+  a missing file); `L`, the render awk program and the export's tail written shorter; the work
+  directory variable is `WD`. With the loader: 18,354 → 18,937 B.
+- **safe-resetprop.sh**: `rp_get`/`rp_set` pass the unquoted `$RP_SUB` (empty, or the one word
+  `resetprop`) instead of an if/else each: −132 B.
+- **style.css**: custom property values and two `var()` fallbacks written without the spaces
+  esbuild keeps there: −158 B minified (24,083 → 23,925).
+- **ZIP only:** customize.sh and verify.sh ship without whole-line comments and blank lines (the
+  source keeps them; kept as they are if bash parses the result differently): −2,028 and −27 B
+  compressed. They are never installed, so the installed bytes do not change.
+
+How measured: the installed scripts by the packaging's own rules (comment/blank-line strip,
+quote-aware unindent, `@WORK_DIRECTORY@`), which reproduce a7ae59d's `diagnostics.sh` (18,354)
+byte for byte; style.css with the pinned esbuild 0.25.0, which reproduces a7ae59d's 24,083 byte
+for byte. No native file changed. The ZIP number re-packs the same entry list with zlib's default
+deflate on both sides; CI's `size_budget` step and ZIP give the exact figures.
+`baseline.json` lowered to these values.

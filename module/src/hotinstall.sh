@@ -11,9 +11,5 @@ if [ -f "$MODDIR/.hot_upgrade" ]; then
   echo "- Apply now: KriZygisk WebUI -> Apply (quick userspace restart), or the manager's soft reboot."
   exit 0
 fi
-if [ -x "$MODDIR/bin/zygisk-ptrace64" ]; then
-  exec "$MODDIR/bin/zygisk-ptrace64" stage hotinstall "$@"
-elif [ -x "$MODDIR/bin/zygisk-ptrace32" ]; then
-  exec "$MODDIR/bin/zygisk-ptrace32" stage hotinstall "$@"
-fi
+for b in 64 32; do [ -x "$MODDIR/bin/zygisk-ptrace$b" ] && exec "$MODDIR/bin/zygisk-ptrace$b" stage hotinstall "$@"; done
 exit 0
