@@ -442,24 +442,21 @@ n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
   done
 }
 
-# K22: every status file of the work directory as one JSON document (schema 1), printed and
-# kept as status.json. A snapshot of the files at this moment, made on request: the *.status
-# files stay the source (ASB reads them). Values are strings (quotes, backslashes and control
-# characters dropped: no status value has them), `module` and `suspended` are arrays, `_mtime`
-# is the file's time (seconds since 1970): older than boot_time means stale. The two files
-# without a dot in $SF (monitor_mode, exec_gate_lkm) hold one bare value. No `next` and no
-# for-in over a function parameter: Android 9's one-true-awk stops with "illegal jump type".
+# K22: the status files of the work directory as one JSON document (schema 1), printed and kept
+# as status.json; the *.status files stay the source (ASB reads them). Values are strings without
+# quotes, backslashes or control characters; `module` and `suspended` are arrays; `_mtime` older
+# than boot_time means stale. monitor_mode and exec_gate_lkm (no dot) hold one bare value.
+# No functions, no `next`: Android 9's awk fails on both; the "@" line at the end closes the last file.
 SF='module.prop monitor_mode exec_gate_lkm *.status'  # relative to the work directory
 status_json() {
-  (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done) 2>/dev/null |
+  (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done; echo @) 2>/dev/null |
   awk -v b="$(boot_id)" -v t="$(sed -n 's/^btime //p' /proc/stat)" '
-function q(s){gsub(/["\\[:cntrl:]]/,"",s);return "\""s"\""}
-function e(){if(n){printf "%s%s:{%s",c,q(n),o;for(a in L)printf ",%s:[%s]",q(a),L[a];printf "}";c=","}delete L;delete S}
-BEGIN{printf "{\"schema\":1,\"boot_id\":%s,\"boot_time\":%d,\"files\":{",q(b),t}
-{if(/^@/){e();n=substr($1,2);o="\"_mtime\":"$2+0}
-else if(n!~/[.]/){if(NF)o=o","q(n~/^m/?"mode":"state")":"q($0)}
-else if(i=index($0,"=")){k=substr($0,1,i-1);v=q(substr($0,i+1));if(k~/^(module|suspended)$/){L[k]=L[k]S[k]v;S[k]=","}else o=o","q(k)":"v}}
-END{e();print "}}"}' | tee "$WD/status.json.tmp" && mv "$WD/status.json.tmp" "$WD/status.json"
+BEGIN{gsub(/["\\[:cntrl:]]/,"",b);printf "{\"schema\":1,\"boot_id\":\"%s\",\"boot_time\":%d,\"files\":{",b,t}
+{gsub(/["\\[:cntrl:]]/,"")
+if(/^@/){if(n){printf "%s\"%s\":{%s",c,n,o;for(a in L)printf ",\"%s\":[%s]",a,L[a];printf "}";c=","}split("",L);split("",S);n=substr($1,2);o="\"_mtime\":"$2+0}
+else if(n!~/[.]/){if(NF)o=o",\""(n~/^m/?"mode":"state")"\":\""$0"\""}
+else if(i=index($0,"=")){k=substr($0,1,i-1);v="\""substr($0,i+1)"\"";if(k~/^(module|suspended)$/){L[k]=L[k]S[k]v;S[k]=","}else o=o",\""k"\":"v}}
+END{print "}}"}' | tee "$WD/status.json.tmp" && mv "$WD/status.json.tmp" "$WD/status.json"
 }
 
 export_report() {
