@@ -273,3 +273,31 @@ counts what stays in the module directory for each ABI (bytes, and 4 KiB blocks 
 allocate), and fails CI when any ABI grows against `baseline.json`. Lower the baseline after a
 saving with `--update` (it refuses growth unless `KZ_SIZE_ALLOW_GROWTH=1`, the owner's call).
 
+
+## Stage 6 results (measured, installed bytes, all ABIs; 2026-12-07)
+Baseline: 68aaa14 built here, which was already above `baseline.json` (+1,087 arm64, +175
+armeabi-v7a, +959 x86_64, +423 riscv64 and one 4 KiB block on riscv64: the exec gate idle
+work and the 32-bit status had grown the monitor and diagnostics.sh), so CI's size budget was
+red at that commit. After: the version handshake with the exec gate, `monitor_gate_fallback`,
+`diagnostics.sh sigs` and the fallback in its status (+749 B of script on every ABI) and the
+saving below.
+
+| ABI | 68aaa14 | After | Δ | 4 KiB blocks (68aaa14 → after) |
+|---|---:|---:|---:|---|
+| arm64-v8a | 580,921 | 578,470 | −2,451 | 157 → 156 |
+| armeabi-v7a | 432,917 | 430,706 | −2,211 | 121 → 120 |
+| x86_64 | 629,849 | 625,382 | −4,467 | 169 → 168 |
+| riscv64 | 525,449 | 523,574 | −1,875 | 144 → 143 |
+
+Release ZIP: 989,517 → 983,860 bytes (−5,657).
+
+- **No log gate in the monitor** (`KZ_LOG_ALWAYS`, logging.hpp): every LOGI/LOGW/LOGE tested
+  `&kz_log_quiet == 0 || kz_log_quiet == 0`, the switch libzygisk uses to stay silent in app
+  processes. The monitor never has libzygisk in its process, so the weak symbol is always
+  absent and the test always true; it is now the constant it already was. Each log site of
+  ptracer/*.cpp loses a GOT load, a compare and a branch: libzygisk_ptrace.so −3,296 arm64,
+  −3,040 armeabi-v7a, −5,296 x86_64, −2,704 riscv64 (the handshake itself costs +80…96 B).
+  Same log lines, same tags; libzygisk and `common` keep the gate.
+- `baseline.json` lowered with `--update` (every ABI smaller, no growth allowed).
+- Not shipped and not counted: `tools/test_modules` (CI checks that no test module is in the
+  release ZIP).

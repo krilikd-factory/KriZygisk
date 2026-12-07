@@ -398,12 +398,12 @@ status() {
 # the signature table as strings; loader/test/jni_sigs_host/match.py names the row on a PC.
 sigs() {
   dd=$(command -v dexdump) || dd=/apex/com.android.art/bin/dexdump
-  lib="${0%/*}/lib64/libzygisk.so"; [ -f "$lib" ] || lib="${0%/*}/lib/libzygisk.so"
+  lib=${0%/*}/lib64/libzygisk.so; [ -f "$lib" ] || lib=${0%/*}/lib/libzygisk.so
   [ -x "$dd" ] || { echo 'dexdump: none'; return 1; }
   "$dd" "${KZ_FRAMEWORK:-/system/framework/framework.jar}" 2>/dev/null | awk -F"'" '
-    /: \(in / { z = index($0, "Lcom/android/internal/os/Zygote;)") > 0; n = ""; next }
-    z && /^ *name *:/ && $2 ~ /^native(ForkAndSpecialize|SpecializeAppProcess|ForkSystemServer)$/ { n = $2; next }
-    n != "" && /^ *type *:/ { print n, $2; n = ""; if (++c == 3) exit }' | while read -r n t; do
+/: \(in /{z=index($0,"internal/os/Zygote;)");n="";next}
+z&&/^ *name *:/&&$2~/^native(ForkAndSpecialize|SpecializeAppProcess|ForkSystemServer)$/{n=$2;next}
+n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
     grep -qF "$t" "$lib" 2>/dev/null && m=known || m=none
     echo "$n $t $m"
   done

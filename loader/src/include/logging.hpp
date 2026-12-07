@@ -26,7 +26,13 @@ extern int kz_log_quiet __attribute__((weak));
 #ifdef __cplusplus
 }
 #endif
+#ifdef KZ_LOG_ALWAYS
+// The monitor (libzygisk_ptrace.so) is never loaded with libzygisk: kz_log_quiet is always
+// absent there, so the check is a constant and each log call site loses its test (CMakeLists).
+#define KZ_LOG_OPEN() 1
+#else
 #define KZ_LOG_OPEN() (&kz_log_quiet == 0 || kz_log_quiet == 0)
+#endif
 #undef LOGI
 #undef LOGW
 #undef LOGE
