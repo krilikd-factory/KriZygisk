@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Host test for when the monitor disarms the KRILIKD exec gate and arms it again
-# (loader/src/ptracer/gate_idle.hpp); plain and under ASan + UBSan.
+# (loader/src/ptracer/gate_idle.hpp) and for the gate version handshake
+# (loader/src/ptracer/gate_proto.hpp); plain and under ASan + UBSan.
 #
 #   run.sh
 set -euo pipefail
@@ -20,4 +21,8 @@ grep -q 'gate_idle::decide(s)' "$MON"
 grep -q 'gate_idle::on_zygote_exit(gate_mode_, gate_idle_, tracing_state_ == TRACING)' "$MON"
 grep -q 'gate_handler_.command("disarm")' "$MON"
 grep -q 'gate_handler_.command("arm")' "$MON"
+# The handshake goes first, its answer decides, and a refusal is written into the status.
+grep -q 'write(fd_, gate_proto::kHello, sizeof(gate_proto::kHello) - 1)' "$MON"
+grep -q 'gate_proto::accepts(n, errno)' "$MON"
+grep -q 'nmonitor_gate_fallback="' "$MON"
 echo "monitor wiring: ok"

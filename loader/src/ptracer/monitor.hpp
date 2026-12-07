@@ -259,6 +259,7 @@ private:
     // Private State
     bool gate_mode_ = false;
     bool gate_idle_ = false;       // exec gate disarmed while the injected Zygote lives
+    const char *gate_fallback_ = nullptr;  // why a present exec gate is not used (status file)
     bool system_server_started_ = false;
     bool hyos_spawner_present_ = false;
     bool hyos_spawner_ready_ = false;

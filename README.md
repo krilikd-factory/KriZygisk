@@ -233,7 +233,7 @@ Status contract 1 (read-only, fixed codes only), in the work directory `/data/sy
 
 | File | Writer | Fields |
 |:---|:---|:---|
-| `module.prop` | monitor | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error`; `zygote_32_status=unsupported` when a 32-bit Zygote started next to the 64-bit one (its apps run without modules; seen in ptrace mode, not with the exec gate) |
+| `module.prop` | monitor | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error`; `monitor_gate_fallback` when `/dev/krilikd_exec_gate` exists but is not used and init is traced instead: `open` (cannot be opened, e.g. SELinux), `protocol` (the gate does not speak protocol 1: `version 1` failed with something other than `EINVAL`), `refused` (`watch`/`arm` failed, e.g. kernel safe mode); `zygote_32_status=unsupported` when a 32-bit Zygote started next to the 64-bit one (its apps run without modules; seen in ptrace mode, not with the exec gate) |
 | `boot_guard.status` | boot guard | `state` (`armed` / `safe` / `rival`), `failed_boots`, `limit`, `rival` |
 | `kernel_hiding.status` | daemon | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | daemon | `enabled`, `boot_id`, `suspended=` (one line per module) |

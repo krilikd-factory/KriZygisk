@@ -1,9 +1,11 @@
 // Host test for gate_idle (loader/src/ptracer/gate_idle.hpp): when the monitor disarms the
-// KRILIKD exec gate after Zygote injection and when it arms it again.
+// KRILIKD exec gate after Zygote injection and when it arms it again; and gate_proto.hpp:
+// which answers to the "version 1" handshake let the monitor use the gate.
 #include <cstdio>
 #include <cstdlib>
 
 #include "gate_idle.hpp"
+#include "gate_proto.hpp"
 
 using gate_idle::Idle;
 using gate_idle::OnZygoteExit;
@@ -101,6 +103,23 @@ int main() {
     std::printf("%s full cycle: idle, armed on exit, idle again after the next injection\n",
                 rearmed_while_bare && idle_again ? "ok  " : "FAIL");
     failures += !(rearmed_while_bare && idle_again);
+
+    // Version handshake (gate_proto.hpp): new client against each kind of gate.
+    struct Case { const char *what; ssize_t written; int err; bool use; } cases[] = {
+        {"gate speaks protocol 1 (KRILIKD-kernel 294d46b+)", 9, 0, true},
+        {"gate from before 'version' (EINVAL): protocol 1", -1, EINVAL, true},
+        {"gate with another protocol (EPROTONOSUPPORT)", -1, EPROTONOSUPPORT, false},
+        {"undocumented error (EIO): do not guess", -1, EIO, false},
+        {"undocumented error (EPERM): do not guess", -1, EPERM, false},
+        {"short write: not an answer", 4, 0, false},
+        {"stale EINVAL after a short write", 4, EINVAL, false},
+    };
+    for (const auto &c : cases) {
+        bool got = gate_proto::accepts(c.written, c.err);
+        std::printf("%s %-58s -> %s\n", got == c.use ? "ok  " : "FAIL", c.what, got ? "use gate" : "trace init");
+        failures += got != c.use;
+    }
+    static_assert(sizeof(gate_proto::kHello) - 1 == 9, "the hello is 'version 1'");
 
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

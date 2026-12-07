@@ -286,8 +286,13 @@ jobs:
         run: bash loader/test/quiesce_host/run.sh
       - name: Mounts Zygote keeps
         run: bash loader/test/zygote_unmount_host/run.sh
-      - name: Exec gate idle after injection
+      - name: Exec gate idle after injection, version handshake
         run: bash loader/test/gate_idle_host/run.sh
+      # The real monitor, built for the host, traces a fake init (PID 1 of its own PID namespace)
+      # in a chroot laid out like Android: normal start, restart, stub chain, crash loop, init
+      # release, exec gate accepted/refused. Root for the namespaces, chroot and ptrace of PID 1.
+      - name: ptrace monitor (fake init and Zygote)
+        run: sudo env "PATH=$PATH" bash loader/test/ptracer_host/run.sh
       - name: diagnostics.sh (busybox ash)
         run: bash module/test/diagnostics/run.sh
       - name: Safe mode in every late entry point

@@ -17,6 +17,7 @@
 #include "daemon.hpp"
 #include "files.hpp"
 #include "gate_idle.hpp"
+#include "gate_proto.hpp"
 #include "logging.hpp"
 #include "monitor.hpp"
 #include "utils.hpp"
@@ -392,6 +393,11 @@ void AppMonitor::update_status() {
         installed_status += "\nmonitor_stop_reason=";
         installed_status += monitor_stop_reason_;
     }
+    // The KRILIKD exec gate is there but was not used this boot (open / protocol / refused).
+    if (gate_fallback_) {
+        installed_status += "\nmonitor_gate_fallback=";
+        installed_status += gate_fallback_;
+    }
     installed_status += '\n';
     write_abi_status_section(installed_status, d_status);
     installed_status += '\n';
@@ -460,8 +466,8 @@ bool AppMonitor::prepare_environment() {
     initial_version_code_ = -1;
     bool post = false;
     auto is_generated_key = [](std::string_view line) {
-        return line.starts_with("monitor_status=") || line.starts_with("monitor_stop_reason=") ||
-               line.starts_with("zygote_") || line.starts_with("daemon_");
+        return line.starts_with("monitor_") || line.starts_with("zygote_") ||
+               line.starts_with("daemon_");
     };
     file_readline(false, orig_prop.get(), [&](std::string_view line_view) -> bool {
         std::string line(line_view);
@@ -552,6 +558,7 @@ void AppMonitor::run() {
     // without it (any other kernel, or exec_gate=off) the monitor traces init as before.
     gate_mode_ = gate_handler_.Init();
     write_monitor_mode();
+    update_status();  // monitor_gate_fallback, when a present gate was not taken
     if (!ptrace_handler_.Init(!gate_mode_)) {
         LOGE("failed to initialise the ptrace handler, exiting...");
         return;
@@ -754,20 +761,26 @@ bool AppMonitor::ExecGateHandler::Init() {
         usleep(25 * 1000);  // a previous monitor's descriptor is still being closed
     }
     if (fd_ < 0) {
-        if (errno != ENOENT) PLOGE("open exec gate");
+        if (errno != ENOENT) {
+            PLOGE("open exec gate");
+            monitor_.gate_fallback_ = "open";
+        }
         return false;
     }
-    // Protocol 1 (KRILIKD-kernel docs/krilikd-exec-gate.md): a gate that does not speak it says
-    // EPROTONOSUPPORT; one from before the "version" command says EINVAL and speaks it.
-    bool ok = write(fd_, "version 1", 9) == 9 || errno != EPROTONOSUPPORT;
+    // Protocol 1 (KRILIKD-kernel docs/krilikd-exec-gate.md): 0 = the gate speaks it, EINVAL = a
+    // gate from before the "version" command (protocol 1 by definition). Anything else
+    // (EPROTONOSUPPORT, an unknown error) means another protocol: trace init, say why.
+    ssize_t n = write(fd_, gate_proto::kHello, sizeof(gate_proto::kHello) - 1);
+    const char *fallback = gate_proto::accepts(n, errno) ? nullptr : "protocol";
     std::string watch = "watch " + monitor_.get_abi_manager().program_path_;
-    ok = ok && command(watch.c_str());
+    bool ok = !fallback && command(watch.c_str());
 #if defined(__LP64__)
     ok = ok && command("watch /system_ext/bin/hyos_spawner") && command("watch /system/bin/hyos_spawner");
 #endif
     ok = ok && command("arm");
     if (!ok) {
         LOGW("exec gate unusable; tracing init");
+        monitor_.gate_fallback_ = fallback ? fallback : "refused";
         close_gate();
         return false;
     }

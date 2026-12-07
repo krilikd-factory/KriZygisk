@@ -233,7 +233,7 @@ KriZygisk — Zygisk-провайдер, которого [AutoSystemBoost](http
 
 | Файл | Кто пишет | Поля |
 |:---|:---|:---|
-| `module.prop` | монитор | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error`; `zygote_32_status=unsupported`, если рядом с 64-bit Zygote запустился 32-bit (его приложения работают без модулей; видно в режиме ptrace, не с exec gate) |
+| `module.prop` | монитор | `name=KriZygisk`, `monitor_status`, `monitor_stop_reason`, `zygote_<abi>_status`, `daemon_<abi>_status`, `daemon_<abi>_error`; `monitor_gate_fallback`, если `/dev/krilikd_exec_gate` есть, но не используется и вместо него трассируется init: `open` (не открывается, например из-за SELinux), `protocol` (gate не говорит на протоколе 1: `version 1` вернул ошибку, отличную от `EINVAL`), `refused` (`watch`/`arm` не прошли, например безопасный режим ядра); `zygote_32_status=unsupported`, если рядом с 64-bit Zygote запустился 32-bit (его приложения работают без модулей; видно в режиме ptrace, не с exec gate) |
 | `boot_guard.status` | защита загрузки | `state` (`armed` / `safe` / `rival`), `failed_boots`, `limit`, `rival` |
 | `kernel_hiding.status` | демон | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | демон | `enabled`, `boot_id`, `suspended=` (строка на модуль) |
