@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Host check of e2e.sh against a fake adb (selftest/adb): a device where everything works must
+# pass, and the same device with KZ_E2E_BREAK=1 (libzygisk.so emptied, nothing injected) must
+# fail. It proves the script's reading of logcat and status, not the emulator.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+W="$(mktemp -d "${TMPDIR:-/tmp}/kz_e2e_self.XXXXXX")"; trap 'rm -rf "$W"' EXIT
+mkdir -p "$W/bin" "$W/mods" "$W/st"
+cp "$HERE/adb" "$W/bin/adb"; chmod +x "$W/bin/adb"
+python3 - "$W" <<'PY'
+import sys, zipfile
+w = sys.argv[1]
+zipfile.ZipFile(w + '/kz.zip', 'w').writestr('module.prop', 'id=zygisksu\n')
+for m in ('zygisk', 'unload', 'zn'):
+    zipfile.ZipFile('%s/mods/kz_test_%s.zip' % (w, m), 'w').writestr('module.prop', 'id=kz_test_%s\n' % m)
+z = zipfile.ZipFile(w + '/m.apk', 'w')
+for a in ('x86_64', 'x86'):
+    for b in ('busybox', 'magisk', 'magiskpolicy', 'magiskboot', 'magiskinit'):
+        z.writestr('lib/%s/lib%s.so' % (a, b), 'x')
+PY
+echo x > "$W/setup.sh"
+cd "$W"
+run() { PATH="$W/bin:$PATH" FAKE_ST="$W/st" bash "$HERE/../e2e.sh" kz.zip mods m.apk setup.sh "$1" > "$1.log" 2>&1; }
+run good || { cat good.log; echo "FAIL e2e.sh fails on a working device"; exit 1; }
+[ "$(grep -c '^ok ' good/result.txt)" = 14 ] || { cat good/result.txt; echo "FAIL expected 14 checks"; exit 1; }
+rm -f st/*
+if KZ_E2E_BREAK=1 run broken; then cat broken.log; echo "FAIL e2e.sh passes with injection broken"; exit 1; fi
+grep -q '^FAIL zygote_64_status is not injected' broken/result.txt && grep -q '^FAIL JNI hook' broken/result.txt \
+  || { cat broken/result.txt; echo "FAIL the broken run fails for the wrong reason"; exit 1; }
+# A module that reports FAIL is caught even when every expected line is there.
+rm -f st/*; sed -i 's/log "jni ok getUidForName=4243"/log "jni ok getUidForName=4243"; log "fd FAIL exempt=0"/' bin/adb
+if run failing; then echo "FAIL a FAIL line went unnoticed"; exit 1; fi
+echo "e2e.sh self-test: ok (working device passes, broken injection and a FAIL line fail)"

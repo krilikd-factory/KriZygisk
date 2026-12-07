@@ -8,6 +8,11 @@ run-name: >-
 
 on:
   workflow_dispatch:
+    inputs:
+      e2e_break:
+        description: 'Emulator e2e with libzygisk.so emptied: the e2e jobs must go red'
+        type: boolean
+        default: false
   push:
     branches: [ master ]
     tags: [ v* ]
@@ -100,6 +105,25 @@ jobs:
         with:
           name: KriZygisk-bti-probe
           path: ${{ runner.temp }}/bti_probe/KriZygisk-bti-probe.zip
+          if-no-files-found: error
+
+      # K3: small Zygisk / Zygisk Next modules that exercise each API (tools/test_modules), for
+      # the emulator e2e job and manual checks. Never part of the KriZygisk ZIP.
+      - name: Test modules (not shipped)
+        run: |
+          set -euo pipefail
+          CM=$(ls -d "$ANDROID_HOME"/cmake/*/bin 2>/dev/null | sort -V | tail -1)
+          [ -n "$CM" ] && export PATH="$CM:$PATH"
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" tools/test_modules/build.sh "$RUNNER_TEMP/test_modules"
+          for z in module/build/outputs/release/KriZygisk-v*.zip; do
+            if unzip -l "$z" | grep -qE 'kz_test|test_modules'; then echo "::error::$z carries a test module"; exit 1; fi
+          done
+
+      - name: Upload test modules
+        uses: actions/upload-artifact@v4
+        with:
+          name: KriZygisk-test-modules
+          path: ${{ runner.temp }}/test_modules/kz_test_*.zip
           if-no-files-found: error
 
       - name: Prepare build artifacts
@@ -299,6 +323,8 @@ jobs:
         run: bash module/test/entry_safe/run.sh
       - name: Upstream watch report format
         run: python3 .github/scripts/upstream_watch.py --self-test
+      - name: Emulator e2e script against a fake adb (passes when working, fails when broken)
+        run: bash tools/test_modules/selftest/run.sh
       - name: Other Zygisk implementations and leftovers (customize.sh, ash and mksh)
         run: |
           bash module/test/providers/run.sh
@@ -340,3 +366,87 @@ jobs:
         run: node module/test/webui/run.js
       - name: Release index.html is the same page as the source
         run: node module/test/webui/html_min.js release-artifact/webroot
+
+  # K1: KriZygisk on real Android in the emulator (x86_64 google_apis images: "adb root" works,
+  # unlike Play images). Root is Magisk's own live AVD setup of the pinned release (no flashing);
+  # then KriZygisk and the test modules are installed and checked from logcat and the status
+  # (tools/test_modules/e2e.sh lists every check). Required: Android 11 (30), 13 (33), 14 (34),
+  # 15 (35): the Zygote JNI rows r (11-13) and u (14-16) and both exec paths of init. Experimental
+  # (failures shown, not blocking): Android 9 (28, legacy system-as-root, row q_alt family not
+  # covered; old images are the least stable on runners) and 16 (36, newest image). Not covered:
+  # Android 10 (29) and 12 (31/32) to keep the matrix small, 17+ (no Magisk live-setup support
+  # in 31.1), arm64 (no arm64 emulation on x86_64 runners), 16 QPR2 (row c: no image yet), real
+  # kernels (KRILIKD exec gate, SUSFS, KernelSU, APatch: phone only).
+  emulator-e2e:
+    name: Emulator e2e (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33, 34, 35]
+        experimental: [false]
+        include:
+          - api: 28
+            experimental: true
+          - api: 36
+            experimental: true
+    env:
+      MAGISK_VERSION: v31.1
+      MAGISK_APK_SHA256: 89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7
+      AVD_SETUP_SHA256: b5735be0111720912f5d92f0f73661e72f88e7558eceb0b800eeb7a354078167
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download the release build
+        uses: actions/download-artifact@v4
+        with:
+          pattern: KriZygisk-v*-release
+          path: release-artifact
+          merge-multiple: true
+
+      - name: Download the test modules
+        uses: actions/download-artifact@v4
+        with:
+          name: KriZygisk-test-modules
+          path: test-modules
+
+      # The installable ZIP again from the uploaded (unzipped) release artifact, and the pinned
+      # Magisk: its APK and its avd_setup.sh, both checked against the hashes above.
+      - name: KriZygisk ZIP and Magisk
+        run: |
+          set -euo pipefail
+          (cd release-artifact && zip -q -r -X "$RUNNER_TEMP/KriZygisk.zip" .)
+          curl -fsSL -o "$RUNNER_TEMP/magisk.apk" "https://github.com/topjohnwu/Magisk/releases/download/$MAGISK_VERSION/Magisk-$MAGISK_VERSION.apk"
+          curl -fsSL -o "$RUNNER_TEMP/avd_setup.sh" "https://raw.githubusercontent.com/topjohnwu/Magisk/$MAGISK_VERSION/scripts/avd_setup.sh"
+          echo "$MAGISK_APK_SHA256  $RUNNER_TEMP/magisk.apk" | sha256sum -c -
+          echo "$AVD_SETUP_SHA256  $RUNNER_TEMP/avd_setup.sh" | sha256sum -c -
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot the emulator and run the checks
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          KZ_E2E_BREAK: ${{ inputs.e2e_break && '1' || '0' }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: bash tools/test_modules/e2e.sh "$RUNNER_TEMP/KriZygisk.zip" test-modules "$RUNNER_TEMP/magisk.apk" "$RUNNER_TEMP/avd_setup.sh" e2e-out
+
+      - name: Upload e2e logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs-api${{ matrix.api }}
+          path: e2e-out/
+          if-no-files-found: ignore

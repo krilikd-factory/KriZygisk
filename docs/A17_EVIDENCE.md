@@ -19,7 +19,8 @@ evidence of runtime support.
 | Any 16 KB page kernel | all | arm64-v8a, x86_64 | libzygisk.so, zygisk-ptrace now 16 KB aligned (zygiskd already was) | loadable by ELF layout | static (`module/test/elf_pages/check.py`, in CI); device_unverified |
 | 16 KB page kernel | loader | all | load-base lookup (`findLibraryBaseInMaps`) | page-size aware | host_tested with 4 KB / 16 KB page size (`loader/test/elf_pages_host`) |
 | BTI (Pixel 8+ class) | ZN inline hooks (Dobby) | arm64 | Dobby trampolines return with `br x17` | hypothesis: may fault on BTI-guarded code | device_unverified, not changed |
-| Emulator | - | - | - | not run | - |
+| Emulator, Android 11/13/14/15 (+9, 16 experimental) | app, Zygote | x86_64 | ptrace monitor (init traced), Magisk live root; Zygisk API (flags, companion, exemptFd, JNI, PLT, unload) and ZN API (inline, PLT) via `tools/test_modules` | CI job written, not yet run on GitHub | `ci.yml` job "Emulator e2e" (`tools/test_modules/e2e.sh`); script logic host_tested against a fake adb |
+| Emulator, Android 17 | - | - | - | not covered: Magisk 31.1 live setup stops at API 36 | unsupported_with_reason |
 
 Unknown signature: every Zygote entry point that resolves no table variant is logged
 (`hook.cpp`, "no matching signature"), that process class is left unhooked (no partial patch).

@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Emulator end-to-end test of KriZygisk (ci.yml, job "Emulator e2e"; also runs by hand against
+# any x86_64 google_apis AVD that is up and answers "adb root").
+#
+#   e2e.sh <KriZygisk ZIP> <test modules dir> <Magisk APK> <Magisk avd_setup.sh> [out dir]
+#
+# Root: Magisk's own "live" AVD setup (scripts/avd_setup.sh of the pinned Magisk release; it stops
+# Zygote, starts magiskd and modules as a boot would, and starts Zygote again). Nothing is
+# flashed. KriZygisk and the test modules (tools/test_modules: kz_test_zygisk, kz_test_unload,
+# kz_test_zn) are installed with "magisk --install-module", then the live setup runs again so
+# KriZygisk's monitor catches the new Zygote. Checks, all from logcat (tag KZTest) and the
+# status KriZygisk writes:
+#   - Zygote 64 injected, daemon running (module.prop status of zygisksu)
+#   - Zygisk API in one app: getFlags, companion (uid 0), exemptFd, JNI hook, PLT hook, unload
+#     (the first of a few stock apps with a uid of its own; Settings runs as uid 1000, which
+#     DenyList and exclude_apps do not cover)
+#   - Zygisk Next API in Zygote: inline hook and PLT hook
+#   - Magisk DenyList: PROCESS_ON_DENYLIST reaches the module
+#   - KriZygisk exclude_apps: an excluded app gets no module at all
+# Any missing or FAIL line fails the run.
+#
+# KZ_E2E_BREAK=1 empties libzygisk.so after installation, so nothing can be injected: the run
+# must fail (ci.yml: Run workflow with "e2e_break"). That is how to see the test catch a
+# broken injection.
+set -uo pipefail
+KZ_ZIP=$1 MODS=$2 APK=$3 SETUP=$4 OUT=${5:-e2e-out}
+mkdir -p "$OUT"
+T=/data/local/tmp
+fail=0
+say() { echo "== $*"; }
+bad() { echo "::error::e2e: $*"; echo "FAIL $*" >> "$OUT/result.txt"; fail=1; }
+good() { echo "ok   $*"; echo "ok   $*" >> "$OUT/result.txt"; }
+sh_() { adb shell "$@" </dev/null; }
+boot_wait() {
+  for _ in $(seq 1 150); do
+    [ "$(sh_ getprop sys.boot_completed | tr -d '\r')" = 1 ] && return 0
+    sleep 2
+  done
+  return 1
+}
+save_logs() {
+  adb logcat -d -b main,system,crash > "$OUT/logcat.txt" 2>&1
+  sh_ cat /data/adb/modules/zygisksu/module.prop > "$OUT/zygisksu-module.prop" 2>&1
+  sh_ 'for f in /data/system_de/nyazygisk/*; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done' > "$OUT/workdir.txt" 2>&1
+  sh_ dmesg > "$OUT/dmesg.txt" 2>&1
+}
+# Lines of the target app's checks since the last "logcat -c".
+kzlines() { adb logcat -d -s KZTest:I | tr -d '\r' | grep ' KZTest' | sed 's/.* KZTest *: //'; }
+start_app() {
+  sh_ am force-stop "$APP"
+  adb logcat -c
+  sh_ am start -W -n "$ACT" >/dev/null
+  sleep 6
+}
+expect() {  # expect <label> <regex over the KZTest lines>
+  if grep -Eq "$2" <<<"$LINES"; then good "$1"; else bad "$1 (no line matching: $2)"; fi
+}
+
+say "Android $(sh_ getprop ro.build.version.release | tr -d '\r') (SDK $(sh_ getprop ro.build.version.sdk | tr -d '\r')), $(sh_ getprop ro.product.cpu.abi | tr -d '\r')"
+unzip -l "$KZ_ZIP" | grep -q kz_test && bad "test modules found inside the KriZygisk ZIP"
+
+say "Magisk live setup"
+adb root >/dev/null; adb wait-for-device; boot_wait || { bad "emulator did not boot"; exit 1; }
+W=$(mktemp -d)
+abi=$(sh_ getprop ro.product.cpu.abi | tr -d '\r')
+unzip -p "$APK" "lib/$abi/libbusybox.so" > "$W/busybox"
+for b in magisk magiskpolicy magiskboot magiskinit; do unzip -p "$APK" "lib/$abi/lib$b.so" > "$W/$b"; done
+[ "$abi" = x86_64 ] && unzip -p "$APK" "lib/x86/libmagisk.so" > "$W/magisk32"
+cp "$APK" "$W/magisk.apk"; cp "$SETUP" "$W/avd_setup.sh"
+adb push "$W"/* "$T/" >/dev/null
+sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-1.txt" 2>&1
+boot_wait || { bad "no boot after the Magisk live setup"; save_logs; exit 1; }
+sh_ magisk -v | tr -d '\r' | grep -q . && good "Magisk $(sh_ magisk -V | tr -d '\r') live" || { bad "magisk not running"; save_logs; exit 1; }
+
+# The test app: a stock app with a launcher activity and a uid no other package shares.
+APP='' ACT=''
+for p in com.android.documentsui com.android.contacts com.android.deskclock com.android.calendar \
+         com.android.camera2 com.android.dialer com.google.android.apps.messaging com.android.messaging; do
+  uid=$(sh_ cmd package list packages -U "$p" | tr -d '\r' | sed -n "s/^package:$p uid:\([0-9]*\)$/\1/p" | head -n1)
+  [ -n "$uid" ] && [ "$uid" -ge 10000 ] || continue
+  [ "$(sh_ cmd package list packages -U | tr -d '\r' | grep -c " uid:$uid$")" = 1 ] || continue
+  a=$(sh_ cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$p" | tr -d '\r' | tail -n1)
+  case "$a" in "$p"/*) APP=$p ACT=$a; break ;; esac
+done
+[ -n "$APP" ] && good "test app $ACT (uid $uid)" || { bad "no stock app with its own uid and a launcher activity"; save_logs; exit 1; }
+
+say "Install KriZygisk and the test modules"
+adb push "$KZ_ZIP" "$T/kz.zip" >/dev/null
+for m in zygisk unload zn; do adb push "$MODS/kz_test_$m.zip" "$T/" >/dev/null; done
+sh_ "magisk --install-module $T/kz.zip" > "$OUT/install-krizygisk.txt" 2>&1 || bad "KriZygisk install failed"
+for m in zygisk unload zn; do sh_ "magisk --install-module $T/kz_test_$m.zip" >> "$OUT/install-tests.txt" 2>&1 || bad "kz_test_$m install failed"; done
+for m in zygisk unload; do sh_ "echo $APP > /data/adb/modules_update/kz_test_$m/target"; done
+# A boot would load KriZygisk's SELinux rules (magiskinit); the live setup does not.
+sh_ "magiskpolicy --live --apply /data/adb/modules_update/zygisksu/sepolicy.rule" || bad "sepolicy.rule rejected"
+if [ "${KZ_E2E_BREAK:-0}" = 1 ]; then
+  say "KZ_E2E_BREAK=1: emptying libzygisk.so, this run must fail"
+  sh_ ': > /data/adb/modules_update/zygisksu/lib64/libzygisk.so'
+fi
+
+say "Live setup again: modules load, Zygote restarts under KriZygisk"
+adb logcat -c
+sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-2.txt" 2>&1
+boot_wait || { bad "no boot with KriZygisk"; save_logs; exit 1; }
+sleep 10
+ZN=$(adb logcat -d -s KZTest:I | tr -d '\r' | sed -n 's/.* KZTest *: //p')
+prop=$(sh_ cat /data/adb/modules/zygisksu/module.prop | tr -d '\r')
+echo "$prop" | grep -E '_status=|monitor_' || true
+grep -qx 'zygote_64_status=injected' <<<"$prop" && good "Zygote 64 injected" || bad "zygote_64_status is not injected"
+grep -qx 'daemon_64_status=running' <<<"$prop" && good "daemon 64 running" || bad "daemon_64_status is not running"
+LINES=$ZN
+expect "ZN inline hook in Zygote" '^zn-inline ok'
+expect "ZN PLT hook in Zygote" '^zn-plt ok'
+
+say "Zygisk API in $APP"
+start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
+expect "getFlags" '^flags ok'
+expect "companion runs as root" '^companion ok uid=0'
+expect "exemptFd" '^fd ok'
+expect "JNI hook" '^jni ok'
+expect "PLT hook" '^plt ok'
+expect "DLCLOSE_MODULE_LIBRARY unloads" '^unload ok'
+grep -q 'FAIL' <<<"$LINES" && bad "a module check failed"
+
+say "Magisk DenyList reaches the module"
+sh_ "magisk --sqlite \"INSERT OR REPLACE INTO denylist (package_name, process) VALUES('$APP', '$APP')\"" || bad "denylist write"
+sleep 2
+start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
+expect "PROCESS_ON_DENYLIST" '^flags ok 0x[0-9a-f]+ denylist'
+sh_ "magisk --sqlite \"DELETE FROM denylist WHERE package_name='$APP'\""
+
+say "KriZygisk exclusion list"
+C=/data/system_de/nyazygisk/config.prop
+sh_ "cp $C $T/config.prop.bak 2>/dev/null; grep -v '^exclude_apps=' $C > $T/c 2>/dev/null; echo exclude_apps=$APP >> $T/c; cat $T/c > $C"
+sleep 3
+start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
+if [ -z "$LINES" ]; then good "excluded app gets no module"; else bad "excluded app still ran module code"; fi
+sh_ "if [ -f $T/config.prop.bak ]; then cat $T/config.prop.bak > $C; else grep -v '^exclude_apps=' $C > $T/c; cat $T/c > $C; fi"
+
+save_logs
+say "result"; cat "$OUT/result.txt"
+exit "$fail"

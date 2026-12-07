@@ -1,0 +1,6 @@
+id=kz_test_zn
+name=KriZygisk test: Zygisk Next API
+version=1
+versionCode=1
+author=KRILIKD Factory
+description=Test only, not for daily use. Checks ZN inline and PLT hooks in Zygote and undoes them; logs to logcat (tag KZTest).

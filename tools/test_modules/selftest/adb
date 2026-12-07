@@ -1,0 +1,46 @@
+#!/bin/bash
+# Fake adb for selftest/run.sh (a dry run of e2e.sh): a device where everything works (or, with st/broken, where
+# libzygisk.so was emptied and nothing is injected).
+ST=${FAKE_ST:?}
+log() { printf '12-07 10:00:00.000  1234  1234 I KZTest  : %s\n' "$1" >> "$ST/logcat"; }
+case "$1" in
+  root|wait-for-device|push) exit 0 ;;
+  logcat)
+    case "$*" in
+      *-c*) : > "$ST/logcat" ;;
+      *KZTest*) cat "$ST/logcat" 2>/dev/null ;;
+      *) echo "full logcat" ;;
+    esac; exit 0 ;;
+  shell) shift; c="$*" ;;
+  *) exit 0 ;;
+esac
+case "$c" in
+  "getprop sys.boot_completed") echo 1 ;;
+  "getprop ro.build.version.release") echo 14 ;;
+  "getprop ro.build.version.sdk") echo 34 ;;
+  "getprop ro.product.cpu.abi") echo x86_64 ;;
+  "magisk -v") echo "31.1:MAGISK:R" ;;
+  "magisk -V") echo 31100 ;;
+  "cmd package list packages -U com.android.documentsui") echo "package:com.android.documentsui uid:10046" ;;
+  "cmd package list packages -U com.android.contacts") echo "package:com.android.contacts uid:10050" ;;
+  "cmd package list packages -U"*) printf 'package:com.android.documentsui uid:10046\npackage:com.android.settings uid:1000\npackage:com.android.contacts uid:10050\n' ;;
+  "cmd package resolve-activity"*) printf 'priority=0 preferredOrder=0\n%s/.LauncherActivity\n' "${c##* }" ;;
+  *"avd_setup.sh"*)
+    : > "$ST/logcat"
+    if [ ! -f "$ST/broken" ]; then log "zn-inline ok hooked=1364 plain=364 after=364"; log "zn-plt ok getppid=4244"; fi ;;
+  *": > /data/adb/modules_update/zygisksu/lib64/libzygisk.so"*) touch "$ST/broken" ;;
+  "cat /data/adb/modules/zygisksu/module.prop")
+    if [ -f "$ST/broken" ]; then printf 'id=zygisksu\nmonitor_status=tracing\nzygote_64_status=not_injected\ndaemon_64_status=running\n'
+    else printf 'id=zygisksu\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n'; fi ;;
+  *"INSERT OR REPLACE INTO denylist"*) touch "$ST/deny" ;;
+  *"DELETE FROM denylist"*) rm -f "$ST/deny" ;;
+  *"echo exclude_apps="*) touch "$ST/excl" ;;
+  *"config.prop.bak"*) rm -f "$ST/excl" ;;
+  "am start -W -n "*)
+    [ -f "$ST/broken" ] || [ -f "$ST/excl" ] && exit 0
+    [ -f "$ST/deny" ] && log "flags ok 0x2 denylist" || log "flags ok 0x0"
+    log "companion ok uid=0"; log "fd ok exempt=1"; log "jni ok getUidForName=4243"
+    log "plt ok getGidForName=4242 commit=1"; log "unload ok 4321" ;;
+  *) : ;;
+esac
+exit 0

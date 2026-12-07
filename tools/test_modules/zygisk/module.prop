@@ -1,0 +1,6 @@
+id=kz_test_zygisk
+name=KriZygisk test: Zygisk API
+version=1
+versionCode=1
+author=KRILIKD Factory
+description=Test only, not for daily use. Checks JNI and PLT hooks, companion, exemptFd and process flags in one app (file target, default com.android.settings) and logs to logcat (tag KZTest).

@@ -1,0 +1,6 @@
+id=kz_test_unload
+name=KriZygisk test: unload
+version=1
+versionCode=1
+author=KRILIKD Factory
+description=Test only, not for daily use. Asks to be unloaded (DLCLOSE_MODULE_LIBRARY) and logs when it is (tag KZTest).
