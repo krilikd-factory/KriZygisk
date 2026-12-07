@@ -6,7 +6,9 @@
 #   diagnostics.sh boot-completed  mark this boot as completed
 #   diagnostics.sh guard           post-fs-data, after capture: exit 0 when this boot must run
 #                                  without Zygisk (boot guard / safe mode)
-#                                  or without KriZygisk (another Zygisk is enabled), 1 otherwise
+#                                  or without KriZygisk (another Zygisk is enabled), 1 otherwise;
+#                                  before 1 it loads the exec gate kernel module the user put
+#                                  into /data/adb/krizygisk/exec_gate, if any (lkm below)
 #   diagnostics.sh safe-now        exit 0 when this boot runs in safe mode (later boot stages)
 #   diagnostics.sh guard-clear     leave safe mode; KriZygisk starts again after a reboot
 #   diagnostics.sh status          human-readable status (the Action button)
@@ -22,7 +24,8 @@
 # exclusion list (package names).
 
 # The KZ_* overrides exist for the host tests (module/test/diagnostics/run.sh) only.
-WORK_DIR="${KZ_WORK_DIR:-@WORK_DIRECTORY@}"
+# WD: the daemon's work directory (config.prop and the status files it publishes).
+WD="${KZ_WORK_DIR:-@WORK_DIRECTORY@}"
 DIAG_ROOT="${KZ_DIAG_ROOT:-/data/adb/krizygisk}"
 DIAG="$DIAG_ROOT/diag"
 TOMBSTONES="${KZ_TOMBSTONES:-/data/tombstones}"
@@ -49,7 +52,7 @@ prepare() {
   return 0
 }
 
-state_get() { sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -n1; }
+state_get() { value "$STATE" "$1"; }
 
 # Tombstones of Zygote / system_server written after the previous boot started.
 zygote_tombstones() {
@@ -58,9 +61,7 @@ zygote_tombstones() {
     case "$t" in *.pb) continue ;; esac
     [ -f "$t" ] || continue
     [ -n "$(find "$t" -prune -newer "$STATE" 2>/dev/null)" ] || continue
-    if grep -qE '>>> (zygote|zygote64|system_server) <<<' "$t" 2>/dev/null; then
-      echo "$t"
-    fi
+    grep -qE '>>> (zygote|zygote64|system_server) <<<' "$t" 2>/dev/null && echo "$t"
   done
 }
 
@@ -77,6 +78,8 @@ capture() {
   if [ "$prev_id" = "$now_id" ]; then
     return 0
   fi
+  # A new boot: the module status of the last one does not describe it (lkm writes it again).
+  rm -f "$WD/exec_gate_lkm"
   if [ -n "$prev_id" ]; then
     completed=$(state_get completed)
     # Only boots that ran KriZygisk count against it; a safe-mode boot that also failed is
@@ -90,9 +93,7 @@ capture() {
     if [ "$completed" != "1" ] || [ -n "$tombs" ]; then
       rm -rf "$PREV.new" && mkdir -p "$PREV.new"
       printf 'boot_id=%s\ncompleted=%s\ncaptured_at=%s\n' "$prev_id" "${completed:-0}" "$(date +%s)" > "$PREV.new/summary.txt"
-      for t in $tombs; do
-        cp "$t" "$PREV.new/" 2>/dev/null
-      done
+      [ -n "$tombs" ] && cp $tombs "$PREV.new/" 2>/dev/null
       if [ "$completed" != "1" ]; then
         for p in "$PSTORE"/console-ramoops* "$PSTORE"/pmsg-ramoops*; do
           [ -f "$p" ] && head -c "$MAX_PSTORE_BYTES" "$p" > "$PREV.new/${p##*/}" 2>/dev/null
@@ -107,13 +108,14 @@ capture() {
 
 boot_completed() {
   prepare || return 0
+  rm -f "$DIAG_ROOT/exec_gate/pending"
   [ "$(state_get boot_id)" = "$(boot_id)" ] || return 0
   write_state "$(boot_id)" 1 0 "$(state_get active)"
 }
 
 guard_status() {
-  printf 'schema=1\nstate=%s\nfailed_boots=%s\nlimit=%s\nrival=%s\n' "$1" "$2" "$GUARD_LIMIT" "$3" > "$WORK_DIR/boot_guard.status.tmp" 2>/dev/null \
-    && mv "$WORK_DIR/boot_guard.status.tmp" "$WORK_DIR/boot_guard.status" 2>/dev/null
+  printf 'schema=1\nstate=%s\nfailed_boots=%s\nlimit=%s\nrival=%s\n' "$1" "$2" "$GUARD_LIMIT" "$3" > "$WD/boot_guard.status.tmp" 2>/dev/null \
+    && mv "$WD/boot_guard.status.tmp" "$WD/boot_guard.status" 2>/dev/null
 }
 
 # The card and the runtime status say why Zygisk is off until the monitor writes them again.
@@ -125,7 +127,7 @@ mark_safe() {
       && cat "$MODULE_PROP.tmp" > "$MODULE_PROP"
     rm -f "$MODULE_PROP.tmp"
   fi
-  rp="$WORK_DIR/module.prop"
+  rp="$WD/module.prop"
   if [ -f "$rp" ]; then
     sed -e "s/^description=.*/description=$card/" -e 's/^monitor_status=.*/monitor_status=stopped/' \
         -e 's/^\(zygote_[a-z0-9_]*_status\)=.*/\1=not_injected/' -e 's/^\(daemon_[a-z0-9_]*_status\)=.*/\1=stopped/' \
@@ -157,13 +159,14 @@ guard() {
     mark_safe "⛔ Not started: another Zygisk ($r)"
   else
     if [ ! -f "$SAFE" ]; then
-      if grep -qx 'boot_guard=0' "$WORK_DIR/config.prop" 2>/dev/null || [ "$failed" -lt "$GUARD_LIMIT" ]; then
+      if grep -qx 'boot_guard=0' "$WD/config.prop" 2>/dev/null || [ "$failed" -lt "$GUARD_LIMIT" ]; then
         guard_status armed "$failed"
+        lkm
         return 1
       fi
-      { echo "failed_boots=$failed"; echo "since=$(date +%s)"; } > "$SAFE"
+      printf 'failed_boots=%s\nsince=%s\n' "$failed" "$(date +%s)" > "$SAFE"
     fi
-    n=$(sed -n 's/^failed_boots=//p' "$SAFE" 2>/dev/null | head -n1)
+    n=$(value "$SAFE" failed_boots)
     guard_status safe "${n:-$failed}"
     mark_safe "🛟 Safe mode: ${n:-$failed} boots did not complete"
   fi
@@ -179,11 +182,39 @@ safe_now() {
 guard_clear() {
   prepare || return 1
   rm -f "$SAFE"
-  if [ -f "$STATE" ]; then
-    write_state "$(state_get boot_id)" "$(state_get completed)" 0 "$(state_get active)"
-  fi
+  [ -f "$STATE" ] && write_state "$(state_get boot_id)" "$(state_get completed)" 0 "$(state_get active)"
   guard_status armed 0
   echo "Safe mode cleared: KriZygisk starts again after the next reboot."
+}
+
+# KRILIKD exec gate as a kernel module (KRILIKD-kernel docs/EXEC_GATE_LKM.md), run by guard
+# only in a boot that starts KriZygisk, before the monitor. Nothing happens unless the user put
+# krilikd_exec_gate-<kmi>.ko into $DIAG_ROOT/exec_gate (it is never in the ZIP and never
+# downloaded). Loaded at most once per boot, never next to a gate that is already there, never
+# again after a boot that loaded it and did not complete: "pending" left by another boot becomes
+# "blocked" (delete it to retry). One line in $WD/exec_gate_lkm: off, loaded <kmi>,
+# builtin, blocked, unknown_kmi, missing <kmi>, failed <kmi>: <insmod error>, no_device <kmi>.
+# On every outcome but loaded the monitor finds no gate (or refuses it after "version 1") and
+# traces init.
+lkm() {
+  d=$DIAG_ROOT/exec_gate
+  [ -d "$d" ] || return 0
+  p=$d/pending g=${KZ_GATE_DEV:-/dev/krilikd_exec_gate}
+  # 6.1.99-android14-11-g... -> android14-6.1 (the KMI generation the module is built for).
+  k=$(uname -r | sed -n 's/^\([0-9]*\.[0-9]*\)\.[0-9]*-\(android[0-9]*\)-.*/\2-\1/p')
+  if grep -qxE 'exec_gate=(off|0)' "$WD/config.prop" 2>/dev/null; then r=off
+  elif [ -d "${KZ_SYS_MODULE:-/sys/module}/krilikd_exec_gate" ]; then r="loaded $k"
+  elif [ -e "$g" ]; then r=builtin
+  elif [ -f "$p" ] && [ "$(cat "$p")" != "$(boot_id)" ] && mv -f "$p" "$d/blocked" || [ -f "$d/blocked" ]; then r=blocked
+  elif [ -z "$k" ]; then r=unknown_kmi
+  elif [ ! -f "$d/krilikd_exec_gate-$k.ko" ]; then r="missing $k"
+  elif boot_id > "$p"; e=$(insmod "$d/krilikd_exec_gate-$k.ko" 2>&1); then
+    # misc_register runs in the module's init; give udev/ueventd a second to create the node.
+    for i in 1 2 3 4 5 6 7 8 9 10; do [ -e "$g" ] && break; sleep 0.1; done
+    [ -e "$g" ] && r="loaded $k" || r="no_device $k"
+  else rm -f "$p"; r="failed $k: $(printf %s "$e" | tr '\n' ' ' | head -c 160)"
+  fi
+  echo "$r" > "$WD/exec_gate_lkm"
 }
 
 value() { sed -n "/^$2=/{s/^$2=//p;q;}" "$1" 2>/dev/null; }
@@ -201,7 +232,7 @@ lang_ru() {
   case "$(getprop ro.product.locale 2>/dev/null)" in ru*|uk*|be*|kk*) return 0 ;; esac
   return 1
 }
-L() { if [ "$LRU" = 1 ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+L() { [ "$LRU" = 1 ] && printf %s "$1" || printf %s "$2"; }
 # UTF-8 aware helpers for a byte-oriented awk (LC_ALL=C everywhere, so busybox/toybox awk on
 # the phone and gawk/mawk on a host count the same way): a character is a lead byte plus its
 # continuation bytes (0x80-0xBF); widths and cuts count characters and never split one.
@@ -234,12 +265,12 @@ wrap() {  # indent
 }
 render() {
   LC_ALL=C awk -v w="$W" "$AWKLIB"'
-    function rest(s, n,   i) { for (i = 0; i < n; i++) s = substr(s, index(s, "\t") + 1); return s }
-    { gsub(/\r/, "") }
-    /^R\t/ { split($0, f, "\t"); lab = f[3]; pad = lab; while (clen(pad) < 16) pad = pad " "
-      head = f[2] " " pad " "; ind = sprintf("%" clen(head) "s", ""); emit(head rest($0, 3), w, ind); next }
-    /^W\t/ { split($0, f, "\t"); emit(rest($0, 2), w, f[2]); next }
-    { print }'
+function rest(s,n,i){for(i=0;i<n;i++)s=substr(s,index(s,"\t")+1);return s}
+{gsub(/\r/,"")}
+/^R\t/{split($0,f,"\t");pad=f[3];while(clen(pad)<16)pad=pad" "
+head=f[2]" "pad" ";ind=sprintf("%"clen(head)"s","");emit(head rest($0,3),w,ind);next}
+/^W\t/{split($0,f,"\t");emit(rest($0,2),w,f[2]);next}
+{print}'
 }
 rule() { printf '%s\n' '--------------------------------------------'; }
 
@@ -248,17 +279,17 @@ status() {
   ERR=0; WARN=0; UNK=0; NOTES=''; ND=$(L 'нет данных' 'no data'); UV=$(L 'неизвестно' 'unknown')
   note() { NOTES="$NOTES
 - $1"; }
-  ver=$(sed -n 's/^version=//p' "$MODULE_PROP" 2>/dev/null | head -n1)
-  rp="$WORK_DIR/module.prop"
+  ver=$(value "$MODULE_PROP" version)
+  rp="$WD/module.prop"
   # --- what is known now -------------------------------------------------------------------------
   if [ -f "$SAFE" ]; then
-    n=$(sed -n 's/^failed_boots=//p' "$SAFE" 2>/dev/null | head -n1)
+    n=$(value "$SAFE" failed_boots)
     ERR=1; note "$(L "Безопасный режим: Zygisk выключен после ${n:-$GUARD_LIMIT} незавершённых загрузок подряд. Повторить: WebUI > «Попробовать снова» или переустановка, затем перезагрузка." "Safe mode: Zygisk is off after ${n:-$GUARD_LIMIT} boots in a row did not complete. To try again: WebUI > Try again, or reinstall, then reboot.")"
   fi
   # Another Zygisk enabled (guard): this boot runs without KriZygisk.
-  rv=$(value "$WORK_DIR/boot_guard.status" rival)
+  rv=$(value "$WD/boot_guard.status" rival)
   [ -n "$rv" ] && { ERR=1; note "$(L "Не запущен: включён и $rv. Оставьте один Zygisk." "Not started: $rv is on too. Keep one Zygisk.")"; }
-  ms=''; [ -f "$rp" ] && ms=$(value "$rp" monitor_status)
+  ms=$(value "$rp" monitor_status)
   case "$ms" in
     tracing) mon_m='+'; mon_v=$(L 'работает' 'running') ;;
     detached) mon_m='+'; mon_v=$(L 'работает, init отпущен' 'running, init released') ;;
@@ -268,7 +299,7 @@ status() {
   esac
   zrows=''
   for b in 64 32; do
-    zs=''; [ -f "$rp" ] && zs=$(value "$rp" "zygote_${b}_status")
+    zs=$(value "$rp" "zygote_${b}_status")
     case "$zs" in ''|unsupported) continue ;; esac
     case "$zs" in
       injected) zm='+'; zv=$(L 'внедрён' 'injected') ;;
@@ -292,12 +323,13 @@ status() {
   # with the exec gate it does not see it, so the device's ABI list decides).
   [ -n "$(getprop ro.product.cpu.abilist32)" ] && [ -n "$(value "$rp" zygote_64_status)" ] && zrows="$zrows-|32-bit $(L приложения apps)|$(L 'без модулей' 'without modules')
 "
-  mm=$(cat "$WORK_DIR/monitor_mode" 2>/dev/null | head -n1)
+  mm=$(head -n1 "$WD/monitor_mode" 2>/dev/null)
   if [ -n "$mm" ]; then cm='+'; cv="$mm"; else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
   # A KRILIKD exec gate is there but was not taken (open / protocol / refused): still works, by ptrace.
-  gf=''; [ -f "$rp" ] && gf=$(value "$rp" monitor_gate_fallback)
+  gf=$(value "$rp" monitor_gate_fallback)
   [ -n "$gf" ] && cv="$cv, exec gate: $gf"
-  kh="$WORK_DIR/kernel_hiding.status"
+  lm=$(cat "$WD/exec_gate_lkm" 2>/dev/null) && cv="$cv, LKM: $lm"
+  kh="$WD/kernel_hiding.status"
   if [ -f "$kh" ]; then
     owner=$(value "$kh" unmount_owner); sv=$(value "$kh" susfs_version)
     case "$owner" in
@@ -309,7 +341,7 @@ status() {
     [ -n "$sv" ] && uv="$uv (SUSFS $sv)"
     [ "$(value "$kh" susfs)" = unknown ] && { [ "$um" = '+' ] && um='?'; UNK=1; uv="$uv, SUSFS: $UV"; }
   else um='?'; UNK=1; uv=$ND; fi
-  cp="$WORK_DIR/crash_protection.status"
+  cp="$WD/crash_protection.status"
   sus=$(sed -n 's/^suspended=//p' "$cp" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
   if [ ! -f "$cp" ]; then pm='?'; UNK=1; pv=$ND
   else case "$(value "$cp" enabled)" in
@@ -320,7 +352,7 @@ status() {
   if [ -n "$sus" ]; then [ "$pm" = '+' ] && pm='!'; WARN=1; pv="$pv; $(L 'приостановлены до перезагрузки' 'suspended until reboot'): $sus"
     note "$(L 'Приостановленные модули роняли Zygote в этой загрузке; после перезагрузки они попробуют снова.' 'Suspended modules crashed Zygote in this boot; they try again after a reboot.')"; fi
   # --- safe resetprop (OnePlus): the last boot pass, as its status file says ---------------------
-  srf="$WORK_DIR/safe-resetprop.status"; sst=$(value "$srf" state)
+  srf="$WD/safe-resetprop.status"; sst=$(value "$srf" state)
   sa=$(value "$srf" applied); so=$(value "$srf" already_ok); sk=$(value "$srf" skipped_absent); se=$(value "$srf" errors)
   scounts=''
   # ":" separates count and word (mksh reads a bare "|" in a ${var%%pattern} as an alternative).
@@ -340,7 +372,7 @@ status() {
     *) srm='?'; UNK=1; srv=$ND ;;
   esac
   # --- modules -----------------------------------------------------------------------------------
-  msf="$WORK_DIR/modules.status"; mrows=''; mcount=0
+  msf="$WD/modules.status"; mrows=''; mcount=0
   if [ -f "$msf" ]; then
     reporter=$(value "$msf" reporter)
     mrows=$(sed -n 's/^module=\(.*\)|\(.*\)$/\1|\2/p' "$msf" | while IFS='|' read -r id st; do
@@ -391,8 +423,7 @@ status() {
     rule
     echo "$(L 'Итог' 'Result'): $RES"
   } | render
-  [ "$ERR" = 1 ] && return 1
-  return 0
+  [ "$ERR" != 1 ]
 }
 
 # One line per Zygote entry point, "<name> <JNI signature> <in table: known|none>", as this
@@ -416,17 +447,17 @@ n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
 # files stay the source (ASB reads them). Values are strings (quotes, backslashes and control
 # characters dropped: no status value has them), `module` and `suspended` are arrays, `_mtime`
 # is the file's time (seconds since 1970): older than boot_time means stale.
-SF='module.prop monitor_mode *.status'  # relative to the work directory
+SF='module.prop monitor_mode exec_gate_lkm *.status'  # relative to the work directory
 status_json() {
-  (cd "$WORK_DIR" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done) 2>/dev/null |
+  (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done) 2>/dev/null |
   awk -v b="$(boot_id)" -v t="$(sed -n 's/^btime //p' /proc/stat)" '
 function q(s){gsub(/["\\[:cntrl:]]/,"",s);return "\""s"\""}
 function e(k){if(n){printf "%s%s:{%s",c,q(n),o;for(k in L)printf ",%s:[%s]",q(k),L[k];printf "}";c=","}split("",L);split("",S)}
 BEGIN{printf "{\"schema\":1,\"boot_id\":%s,\"boot_time\":%d,\"files\":{",q(b),t}
 /^@/{e();n=substr($1,2);o="\"_mtime\":"$2+0;next}
+n~/^(monitor_mode|exec_gate_lkm)$/{if(NF)o=o","q(n~/^m/?"mode":"state")":"q($0);next}
 i=index($0,"="){k=substr($0,1,i-1);v=q(substr($0,i+1));if(k~/^(module|suspended)$/){L[k]=L[k]S[k]v;S[k]=","}else o=o","q(k)":"v;next}
-n=="monitor_mode"&&NF{o=o",\"mode\":"q($0)}
-END{e();print "}}"}' | tee "$WORK_DIR/status.json.tmp" && mv "$WORK_DIR/status.json.tmp" "$WORK_DIR/status.json"
+END{e();print "}}"}' | tee "$WD/status.json.tmp" && mv "$WD/status.json.tmp" "$WD/status.json"
 }
 
 export_report() {
@@ -438,8 +469,8 @@ export_report() {
   tmp="$DIAG/report-$stamp"
   rm -rf "$tmp" && mkdir -p "$tmp" || exit 1
   status > "$tmp/status.txt" 2>&1
-  (cd "$WORK_DIR" && cp $SF zn_modules_state "$tmp/") 2>/dev/null
-  grep -v '^exclude_apps=' "$WORK_DIR/config.prop" > "$tmp/config.prop" 2>/dev/null
+  (cd "$WD" && cp $SF zn_modules_state "$tmp/") 2>/dev/null
+  grep -v '^exclude_apps=' "$WD/config.prop" > "$tmp/config.prop" 2>/dev/null
   for d in "$MODULES_DIR"/*; do
     [ -d "$d/zygisk" ] || [ -f "$d/zn_modules.txt" ] || continue
     st=enabled
@@ -470,13 +501,10 @@ export_report() {
   dmesg 2>/dev/null | grep 'krizygisk: ' | tail -n 200 > "$tmp/dmesg.txt"
   [ -s "$tmp/dmesg.txt" ] || rm -f "$tmp/dmesg.txt"
   [ -d "$PREV" ] && cp -r "$PREV" "$tmp/prev_boot" 2>/dev/null
-  if tar -czf "$out" -C "$DIAG" "report-$stamp" 2>/dev/null; then
-    rm -rf "$tmp"
-    echo "$out"
-  else
-    rm -rf "$tmp"
-    exit 1
-  fi
+  tar -czf "$out" -C "$DIAG" "report-$stamp" 2>/dev/null; r=$?
+  rm -rf "$tmp"
+  [ $r = 0 ] || exit 1
+  echo "$out"
 }
 
 case "$1" in

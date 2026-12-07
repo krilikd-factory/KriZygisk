@@ -373,6 +373,19 @@ androidComponents.onVariants { variant ->
                     else logger.warn("${f.name}: indentation kept (bash unavailable or the parse differs)")
                     tight.delete()
                 }
+                // customize.sh and verify.sh are not installed but are in the ZIP: their whole-line
+                // comments and blank lines go too (the source keeps them), only if bash parses the
+                // result to the same program (a '#' line inside a quoted string would differ).
+                // Indentation stays: the installer is what a user reads in the ZIP.
+                listOf("customize.sh", "verify.sh").map { File(moduleDir.get().asFile, it) }.filter { it.exists() }.forEach { f ->
+                    val bare = File(f.path + ".bare")
+                    bare.writeText(f.readLines().filterIndexed { i, l -> (i == 0 && l.startsWith("#!")) || !(l.isBlank() || l.trimStart().startsWith("#")) }
+                        .joinToString(separator = "\n", postfix = "\n"))
+                    val want = parsed(f)
+                    if (want != null && want == parsed(bare)) bare.copyTo(f, overwrite = true)
+                    else logger.warn("${f.name}: comments kept (bash unavailable or the parse differs)")
+                    bare.delete()
+                }
             }
 
             fileTree(moduleDir).visit {

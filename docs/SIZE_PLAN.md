@@ -319,38 +319,51 @@ Release ZIP: 989,517 → 983,860 bytes (−5,657).
 
 ## Stage 7 results (measured, installed bytes, all ABIs; 2026-12-07)
 Baseline: a7ae59d (`baseline.json` as committed there, which the local build of that tree
-matched). After: the v3.4 work of this stage, paid for inside the same budget.
+matched). After: the v3.4 work of this stage (Zygisk only, launch.status, `diagnostics.sh json`,
+installer languages, narrowed sepolicy) merged with the exec gate kernel module loader (K6),
+all paid for inside the same budget. Measured on the release build of the merge.
 
 | ABI | a7ae59d | After | Δ | 4 KiB blocks |
 |---|---:|---:|---:|---|
-| arm64-v8a | 578,363 | 577,979 | −384 | 156 → 156 |
-| armeabi-v7a | 430,435 | 430,367 | −68 | 120 → 120 |
-| x86_64 | 625,283 | 624,907 | −376 | 168 → 168 |
-| riscv64 | 523,403 | 522,931 | −472 | 143 → 143 |
+| arm64-v8a | 578,363 | 577,910 | −453 | 156 → 156 |
+| armeabi-v7a | 430,435 | 430,298 | −137 | 120 → 120 |
+| x86_64 | 625,283 | 624,838 | −445 | 168 → 168 |
+| riscv64 | 523,403 | 522,862 | −541 | 143 → 143 |
 
-Release ZIP: 984,387 → 1,018,316 bytes (+33,929): the installer's eleven extra languages
+Release ZIP: 984,387 → 1,016,721 bytes (+32,334). The installer's eleven extra languages
 (`i18n/<lang>.sh` and their SHA-256, about 31 KB compressed) are read from the ZIP during the
-install and never extracted, so they cost download bytes only. `.github/`, `tools/`,
-`loader/test/` and `docs/` are not in the ZIP.
+install and never extracted, so they cost download bytes only; customize.sh and verify.sh now
+ship without whole-line comments and blank lines (−2 KB compressed, never installed either).
+`.github/`, `tools/`, `loader/test/`, `docs/` and exec gate `.ko` files are not in the ZIP.
 
-What grew (arm64): zygiskd +24 (launch.status, the `zygisk_only` plan, the new action),
-libzygisk.so +16 (one app start in four reports its time), diagnostics.sh +776 (`json`, the
-status.json snapshot). The WebUI's Zygisk-only switch is inside the WebUI line below.
+What grew (arm64): diagnostics.sh 18,354 → 19,737 (+1,383: `lkm`, which loads the exec gate
+module from `guard` and writes `exec_gate_lkm`, about +1,058 on its own; `json` and the
+status.json snapshot, about +776; less the savings below), zygiskd +24 (launch.status, the
+`zygisk_only` plan, the new action), libzygisk.so +16 (one app start in four reports its time).
 
-What paid for it:
+What paid for it (same behaviour; the host tests run on the new files):
 - **String tables instead of pointer arrays in zygiskd** (`zd_nth`): action names, config keys,
   root sources, exclusion and kernel-hiding texts are one NUL-separated string each; on 64-bit
-  every entry saves its pointer and its relocation (less on armeabi-v7a, whose pointers are 4 B).
-  The injector's allowed-fd list likewise.
+  every entry saves its pointer and its relocation (less on armeabi-v7a, whose pointers are 4 B:
+  zygiskd is +292 B there, the reason armeabi-v7a saves least). The injector's allowed-fd list
+  likewise.
 - **WebUI**: the settings rows are built from one table in script.js (`TOGGLES`) instead of a
   copy per row in index.html; SVG paths of each icon merged into one `d`; custom-property values
-  in the minified CSS lose spaces after `:` and `,` and long hex colours (`tightenCustomProps`,
-  release only). index.html −999, script.js −25, style.css −176.
+  written without the spaces esbuild keeps (in the source, and `tightenCustomProps` in the
+  release build for what is left, with short hex colours). index.html −999, script.js −25,
+  style.css −187.
+- **Stage scripts** (post-fs-data, service, post-mount, late-load, hotinstall,
+  emulated-soft-reboot): the `ptrace64`/`ptrace32` if/elif pair is one `for b in 64 32` loop,
+  −86…−91 B each; `entry_safe` checks every stage name, its arguments and the 32-bit fallback.
+- **diagnostics.sh**: `guard` runs `lkm` itself; `value` reads every one-key file; the status
+  file list is one glob (`module.prop monitor_mode exec_gate_lkm *.status`), shared by the
+  report and `json`; the work directory variable is `WD`.
+- **safe-resetprop.sh**: `rp_get`/`rp_set` pass the unquoted `$RP_SUB` instead of an if/else
+  each: −132 B.
 - **sepolicy.rule**: one rule with a target set for `proc` and `nsfs` (K16 narrowed the
   permissions to `getattr open read`; same bytes as the two rules it replaces).
-- **diagnostics.sh**: the status file list is one glob, shared by the report and `json`.
 
-`baseline.json` lowered with `--update` (every ABI smaller, no growth allowed). Not done for
-size: the WebUI in ASB's 13 languages (K20): eleven more string tables would add about
+`baseline.json` set to these figures with `--update` (every ABI smaller than a7ae59d). Not done
+for size: the WebUI in ASB's 13 languages (K20): eleven more string tables would add about
 20–25 KB installed even compressed, against a budget that may not grow; the installer carries
 the languages instead.
