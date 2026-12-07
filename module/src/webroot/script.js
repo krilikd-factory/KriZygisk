@@ -19,6 +19,22 @@ const THEMES = ["dark", "light", "glass"];
 const LEGACY_LANG_STORAGE_KEY = "nyazygisk.lang";
 const GOOD_STATUSES = new Set(["running", "injected", "tracing", "detached"]);
 const BAD_STATUSES = new Set(["stopped", "exited", "crashed", "not_injected"]);
+// config.prop switches shown as toggles: name (the label's i18n key; the input id is the name
+// with "-" for "_"), config key when it is not the name, whether a missing key means on, and
+// for the slim rows the placeholder they replace (t1 Settings, t2 Apps): their markup is built
+// here instead of a copy per row in index.html (page order within each placeholder).
+// zygisk_only (K21): no Zygisk Next module in any process from the next Zygote start; it sits on
+// the Apps page because the Settings page has to fit one screen.
+const TOGGLES = [
+  ["anonymous_memory", 0, 0, 1],
+  ["custom_linker", 0, 0, 1],
+  ["detach_init", "detach_init_after_boot", 0, 1],
+  ["crash_protection", 0, 1, 1],
+  ["zygisk_only", 0, 0, 2],
+  ["dmesg_log"],
+  ["exclude_unmount", 0, 1],
+];
+const toggleId = (name) => name.replace(/_/g, "-");
 const PACKAGE_RE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/;
 
 const I18N = {
@@ -117,6 +133,7 @@ const I18N = {
     bridge_missing: "Не найден поддерживаемый мост WebUI",
     anonymous_memory: "Анонимная память",
     custom_linker: "Собственный компоновщик",
+    zygisk_only: "Только Zygisk (без модулей ZN)",
     detach_init: "Снимать трассировку после загрузки",
     plt_engine: "Движок PLT-хуков",
     app_exclude: "Исключение приложений",
@@ -266,6 +283,7 @@ const I18N = {
     bridge_missing: "No supported WebUI bridge detected",
     anonymous_memory: "Anonymous memory",
     custom_linker: "Custom linker",
+    zygisk_only: "Zygisk only (no ZN modules)",
     detach_init: "Release init after boot",
     plt_engine: "PLT hook engine",
     app_exclude: "App exclusion",
@@ -383,6 +401,11 @@ function setTheme(theme) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  [1, 2].forEach((slot) => {
+    $("t" + slot).outerHTML = TOGGLES.filter((x) => x[3] === slot).map(([name, , on]) =>
+      `<label class="toggle-row slim" for="${toggleId(name)}"><span class="strong" data-i18n="${name}"></span>` +
+      `<input id="${toggleId(name)}" type="checkbox" role="switch"${on ? " checked" : ""}><span class="switch" aria-hidden="true"></span></label>`).join("");
+  });
   updateThemeButtons();
   $("theme-toggle").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-theme-choice]");
@@ -461,20 +484,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-reload").addEventListener("click", () => {
     refresh(true);
   });
-  $("anonymous-memory").addEventListener("change", (event) => {
-    saveToggle(event.target, "anonymous_memory");
-  });
-  $("custom-linker").addEventListener("change", (event) => {
-    saveToggle(event.target, "custom_linker");
-  });
-  $("detach-init").addEventListener("change", (event) => {
-    saveToggle(event.target, "detach_init_after_boot");
-  });
-  $("crash-protection").addEventListener("change", (event) => {
-    saveToggle(event.target, "crash_protection");
-  });
-  $("dmesg-log").addEventListener("change", (event) => {
-    saveToggle(event.target, "dmesg_log");
+  TOGGLES.forEach(([name, key]) => {
+    $(toggleId(name)).addEventListener("change", (event) => saveToggle(event.target, key || name));
   });
   $("denylist-mode-select").addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-mode]");
@@ -490,9 +501,6 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-copy").addEventListener("click", copyInfo);
   $("btn-safe-retry").addEventListener("click", clearSafeMode);
   $("btn-apply").addEventListener("click", applyUpdate);
-  $("exclude-unmount").addEventListener("change", (event) => {
-    saveToggle(event.target, "exclude_unmount");
-  });
   $("app-search").addEventListener("input", () => {
     renderApps();
   });
@@ -1110,14 +1118,12 @@ async function refresh(showSuccessToast) {
     // the UI state instead of overwriting it with the stale config.prop snapshot.
     if (configWrite === writeBeforeRead) {
       const config = parseProp(sections.config);
-      $("anonymous-memory").checked = config.anonymous_memory === "1";
-      $("custom-linker").checked = config.custom_linker === "1";
-      $("detach-init").checked = config.detach_init_after_boot === "1";
-      $("crash-protection").checked = config.crash_protection !== "0";
-      $("dmesg-log").checked = config.dmesg_log === "1";
+      TOGGLES.forEach(([name, key, on]) => {
+        const v = config[key || name];
+        $(toggleId(name)).checked = on ? v !== "0" : v === "1";
+      });
       currentDenylistMode = ["0", "1", "2"].includes(config.denylist_mode) ? config.denylist_mode : "2";
       updateDenylistButtons();
-      $("exclude-unmount").checked = config.exclude_unmount !== "0";
       currentPltEngine = ["yukiplt", "bytehook", "lsplt"].includes(config.plt_engine)
         ? config.plt_engine
         : "yukiplt";

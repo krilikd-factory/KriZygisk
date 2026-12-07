@@ -32,6 +32,38 @@ static void dmesg_log_off_by_default(void) {
     CHECK(!DL("dmesg_log=yes\n"));
 }
 
+#define ZO(s) zd_parse_zygisk_only(s, strlen(s))
+static void zygisk_only_off_by_default(void) {
+    CHECK(!ZO(""));
+    CHECK(ZO("a=1\nzygisk_only=1 \r\n"));
+    CHECK(!ZO("zygisk_only=0\n"));
+    CHECK(!ZO("zygisk_only=yes\nzygisk_only=true\n"));
+    CHECK(zd_cfg_pick("q\ny=2\nx=1\n", 10, "x=1\0y=2\0") == 1);
+    CHECK(zd_cfg_pick("q\n", 2, "x=1\0y=2\0") == -1);
+}
+
+static void launch_status_median_p90(void) {
+    uint32_t ring[ZD_LAUNCH_WINDOW] = {0};
+    char *t = zd_launch_status_text(ring, 0);
+    CHECK(strcmp(t, "schema=1\nsamples=0\n") == 0, "%s", t);
+    free(t);
+    ring[0] = 700;
+    t = zd_launch_status_text(ring, 1);
+    CHECK(strcmp(t, "schema=1\nsamples=1\nwindow=1\nmedian_us=700\np90_us=700\nmax_us=700\n") == 0, "%s", t);
+    free(t);
+    // 1..10 in any order: lower median 5, nearest-rank p90 9.
+    const uint32_t ten[] = {10, 3, 7, 1, 9, 2, 8, 4, 6, 5};
+    memcpy(ring, ten, sizeof(ten));
+    t = zd_launch_status_text(ring, 10);
+    CHECK(strcmp(t, "schema=1\nsamples=10\nwindow=10\nmedian_us=5\np90_us=9\nmax_us=10\n") == 0, "%s", t);
+    free(t);
+    // A full ring after 1000 samples: only the window counts, samples keeps the total.
+    for (uint32_t i = 0; i < ZD_LAUNCH_WINDOW; i++) ring[i] = 100 + i;
+    t = zd_launch_status_text(ring, 1000);
+    CHECK(strcmp(t, "schema=1\nsamples=1000\nwindow=64\nmedian_us=131\np90_us=157\nmax_us=163\n") == 0, "%s", t);
+    free(t);
+}
+
 static void load_result_codes(void) {
     const char *want[] = {NULL, "loaded", "dlopen_failed", "no_entry", "rejected", NULL};
     for (uint8_t c = 0; c <= 5; c++) {
@@ -453,6 +485,8 @@ static void description_marks_unsupported_targets(void) {
 const struct test_case tests_misc[] = {
         {"settings_tests::denylist_mode_values_and_default", denylist_mode_values_and_default},
         {"settings_tests::dmesg_log_off_by_default", dmesg_log_off_by_default},
+        {"settings_tests::zygisk_only_off_by_default", zygisk_only_off_by_default},
+        {"settings_tests::launch_status_median_p90", launch_status_median_p90},
         {"settings_tests::load_result_codes", load_result_codes},
         {"settings_tests::modules_status_text_is_sanitized", modules_status_text_is_sanitized},
         {"settings_tests::module_json_matches_the_old_serde_output", module_json_matches_the_old_serde_output},

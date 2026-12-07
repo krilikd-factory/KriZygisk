@@ -9,12 +9,23 @@ MAX_KSU_VERSION=@MAX_KSU_VERSION@
 MIN_MAGISK_VERSION=@MIN_MAGISK_VERSION@
 
 # Installer output in the style of the ASB installer: one frame, sections with an icon, rows
-# marked ✓ (done), • (note) and ! (needs attention); a stop is framed with what to do. Russian
-# when the system language is Russian, English otherwise.
+# marked ✓ (done), • (note) and ! (needs attention); a stop is framed with what to do. In the
+# system language: English and Russian are written here, the other languages of the WebUI's
+# family (ASB's 13) come from i18n/<lang>.sh in the ZIP, which defines krz_tr: it matches the
+# English text and prints the translation. That file is read from the ZIP for the install only
+# (never installed) and only after its hash matched; English is the fallback for anything else.
 KRZ_SEP="────────────────────────────────────────────"
 krz_loc=$(getprop persist.sys.locale 2>/dev/null); [ -n "$krz_loc" ] || krz_loc=$(getprop ro.product.locale 2>/dev/null)
 case "$krz_loc" in ru*) KRZ_RU=1 ;; *) KRZ_RU=0 ;; esac
-krz_t() { if [ "$KRZ_RU" = 1 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+krz_tr() { return 1; }
+krz_lang=${krz_loc%%[-_]*}; [ "$krz_lang" = in ] && krz_lang=id  # older Androids say in-ID
+case "$krz_lang" in
+  de|es|fr|it|pt|tr|uk|zh|ar|hy|id)
+    unzip -o "$ZIPFILE" "i18n/$krz_lang.sh" "i18n/$krz_lang.sh.sha256" -d "$TMPDIR" >&2
+    [ "$(sha256sum "$TMPDIR/i18n/$krz_lang.sh" 2>/dev/null | cut -d ' ' -f 1)" = "$(cat "$TMPDIR/i18n/$krz_lang.sh.sha256" 2>/dev/null)" ] \
+      && . "$TMPDIR/i18n/$krz_lang.sh" ;;
+esac
+krz_t() { if [ "$KRZ_RU" = 1 ]; then printf '%s' "$2"; elif ! krz_tr "$1"; then printf '%s' "$1"; fi; }
 krz_sec() { ui_print " "; ui_print "  $1  $(krz_t "$2" "$3")"; }
 krz_ok() { ui_print "      ✓  $(krz_t "$1" "$2")"; }
 krz_note() { ui_print "      •  $(krz_t "$1" "$2")"; }

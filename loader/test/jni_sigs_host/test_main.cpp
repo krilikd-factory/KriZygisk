@@ -53,6 +53,7 @@ int main(int argc, char **argv) {
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
         auto f = split(line, '|');
+        if (f.size() == 4 && line.back() == '|') f.emplace_back();  // an empty last field
         if (f.size() != 5) { printf("FAIL bad fixture line: %s\n", line.c_str()); bad++; continue; }
         const bool oneui = f[1] == "1";
         int win = -1;
@@ -60,6 +61,9 @@ int main(int argc, char **argv) {
             if (f[2] == zygote_sigs[j].name && f[3] == zygote_sigs[j].signature &&
                 zygote_variant_enabled(zygote_sigs[j].variant, oneui)) win = (int) j;
         if (win < 0) { printf("FAIL %s: %s%s has no enabled table entry\n", f[0].c_str(), f[2].c_str(), f[3].c_str()); bad++; continue; }
+        // Rows read from a compiled framework.jar (tools/framework_sigs) have no parameter
+        // names: a dex keeps none for native methods. The signature alone is checked for them.
+        if (f[4].empty()) { checked++; continue; }
         auto jp = split(f[4], ','), cp = split(zygote_sigs[win].params, ',');
         if (jp.size() != cp.size()) { printf("FAIL %s: %s arity %zu vs %zu\n", f[0].c_str(), f[2].c_str(), jp.size(), cp.size()); bad++; continue; }
         for (size_t k = 0; k < jp.size(); k++) {

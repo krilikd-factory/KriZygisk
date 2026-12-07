@@ -220,7 +220,8 @@ async function open(browser, opt) {
       const c = await open(browser, { scheme });
       const res = await c.p.evaluate(() => {
         const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-        const rgb = (h) => { h = h.replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4))); };
+        // The release CSS writes #abc for #aabbcc (tightenCustomProps): expand it first.
+        const rgb = (h) => { h = h.replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&'); return [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4))); };
         const L = (h) => { const [r, g, b] = rgb(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
         const cr = (a, b) => { const x = L(v(a)), y = L(v(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
         return [['--text', '--panel', 4.5], ['--text', '--bg', 4.5], ['--muted', '--panel', 4.5], ['--muted', '--bg', 4.5], ['--muted', '--sunk', 4.5], ['--good', '--panel', 4.5], ['--warn', '--panel', 4.5],

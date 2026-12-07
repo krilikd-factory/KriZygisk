@@ -291,5 +291,32 @@ for r in $fbs; do
   done
 done
 
+# launch.status (K13): every key the daemon writes is in the contract row.
+SET="$HERE/../../../loader/src/daemon/settings.c"
+lks=$(grep -oE '\\n[a-z0-9_]+=%u' "$SET" | sed 's/^..//; s/=.*//' | sort -u)
+ok "daemon writes five launch.status keys" '[ "$(printf "%s\n" $lks | wc -l)" = 5 ]'
+for k in $lks; do
+  for doc in "$HERE/../../../README.md" "$HERE/../../../docs/README.ru.md"; do
+    ok "contract documents launch.status $k in ${doc##*/}" 'grep -q "^| \`launch.status\` |.*\`$k\`" "$doc"'
+  done
+done
+
+# K22: status.json - one valid JSON document of the status files, printed and kept.
+printf 'schema=1\nsamples=9\nwindow=9\nmedian_us=800\np90_us=2100\nmax_us=2500\n' > "$T/work/launch.status"
+printf 'schema=1\nreporter=app\nmodule=modA|loaded\nmodule=bad"mod\\x|no_entry\n' > "$T/work/modules.status"
+printf 'exec_gate\n' > "$T/work/monitor_mode"
+js=$(run json)
+# jq_ a/b/c: the value at that path of the JSON in $js (lists printed as Python lists).
+jq_() { python3 -c 'import json,sys
+d=json.loads(sys.argv[1])
+for k in sys.argv[2].split("/"): d=d[k]
+print(d)' "$js" "$1"; }
+ok "J1 json parses: schema 1, this boot's id" '[ "$(jq_ schema)" = 1 ] && [ "$(jq_ boot_id)" = "$(cat "$T/boot_id")" ]'
+ok "J1 kept as status.json, same text" '[ "$(cat "$T/work/status.json")" = "$js" ] && [ ! -e "$T/work/status.json.tmp" ]'
+ok "J2 launch.status numbers" '[ "$(jq_ files/launch.status/p90_us)" = 2100 ] && [ "$(jq_ files/launch.status/schema)" = 1 ]'
+ok "J2 module lines are an array, quotes and backslashes dropped" '[ "$(jq_ files/modules.status/module)" = "['"'"'modA|loaded'"'"', '"'"'badmodx|no_entry'"'"']" ]'
+ok "J2 monitor_mode as mode, files carry their time" '[ "$(jq_ files/monitor_mode/mode)" = exec_gate ] && [ "$(jq_ files/module.prop/_mtime)" -gt 0 ]'
+ok "J3 export carries status.json" 'p=$(run export) && tar -xzOf "$p" --wildcards "*/status.json" | python3 -c "import json,sys; json.load(sys.stdin)"'
+
 echo "diagnostics: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

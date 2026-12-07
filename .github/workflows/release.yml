@@ -54,6 +54,25 @@ jobs:
           # attestation made below), unless its note already says it. The file stays unchanged.
           out="$RUNNER_TEMP/notes-$tag.md"; cp "$notes" "$out"
           grep -q 'gh attestation verify' "$notes" || printf '\n---\n\n🔏 **Verify the ZIP · Проверка ZIP** (GitHub build attestation, `gh` CLI):\n\n```sh\ngh attestation verify KriZygisk-%s-*-release.zip --repo %s\n```\n' "$tag" "$GITHUB_REPOSITORY" >> "$out"
+          # The "Works with" footer every release of the three projects ends with (plan C5, the
+          # same block as ASB's docs/RELEASE_FOOTER.md): a release is often opened by a direct link,
+          # past the README. Versions tested together belong in the note itself, so a note that
+          # already has the block keeps its own.
+          grep -q 'Works with · Работает вместе с' "$notes" || cat >> "$out" <<'FOOTER'
+
+          ---
+
+          ### 🧩 Works with · Работает вместе с
+
+          | | Latest · Последний |
+          |:---|:---|
+          | ⚛️ **KRILIKD Kernel** | [releases/latest](https://github.com/krilikd-factory/KRILIKD-KERNEL/releases/latest) |
+          | 🚀 **AutoSystemBoost** | [releases/latest](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest) |
+
+          💬 [Zygisk](https://t.me/KRILIKD/3425) · test builds · тестовые сборки
+
+          🐞 **Bug · Ошибка:** WebUI → **Save report to Downloads** · **Отчёт в «Загрузки»** (or ASB · или ASB: Logs → Send logs) → [@KRILIKD_AI](https://t.me/KRILIKD_AI) privately · в личку; then an [issue](https://github.com/krilikd-factory/KriZygisk/issues/new/choose) with the log number · затем задача с номером лога. Never attach logs to an issue · логи в задачу не прикладывайте ([log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md)).
+          FOOTER
           notes=$out
           if gh release view "$tag" >/dev/null 2>&1; then
             if [ "${{ inputs.notes_only }}" = true ]; then

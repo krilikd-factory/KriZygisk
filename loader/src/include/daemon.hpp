@@ -141,6 +141,8 @@ inline int GetModuleDir(size_t index) { return zkd_get_module_dir(index); }
 
 inline void ZygoteRestart() { zkd_zygote_restart(); }
 
+inline void ReportLaunchTime(uint32_t us) { zkd_report_launch_time(us); }
+
 inline void SystemServerStarted() { zkd_system_server_started(); }
 
 inline int GetSharedMemoryFd() { return zkd_get_shared_memory_fd(); }

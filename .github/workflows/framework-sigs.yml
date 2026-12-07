@@ -1,0 +1,81 @@
+name: Framework signatures
+
+# K10: Zygote's three native JNI signatures read from the compiled framework.jar of Google's
+# public emulator system images (dl.google.com, size and SHA-1 checked against the repository
+# XML), next to loader/test/jni_sigs_host/platforms.txt. Source-level checks are the weekly
+# Platform watch; this one reads the binary. It only reports: a row goes into platforms.txt by
+# hand, from a run that printed it. Read-only, no secrets, no issue.
+on:
+  schedule:
+    - cron: '17 3 9 * *'
+  workflow_dispatch:
+    inputs:
+      apis:
+        description: 'android-<api> packages, space separated (see sysimg_sigs.py --list)'
+        default: '36 37.0'
+      tag:
+        description: 'image tag'
+        default: 'google_apis'
+
+permissions:
+  contents: read
+
+jobs:
+  sigs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '21'
+      - uses: android-actions/setup-android@v4.0.1
+        with:
+          cmdline-tools-version: 14742923
+          packages: ''
+      # build-tools: d8 for the self-test, dexdump for the images.
+      - name: build-tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "build-tools;37.0.0"
+      - name: Tools
+        run: |
+          command -v debugfs || { sudo apt-get update && sudo apt-get install -y e2fsprogs; }
+          ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1
+      - name: Self-test (dex path, no download)
+        run: bash tools/framework_sigs/selftest/run.sh
+      - name: Read the images
+        env:
+          APIS: ${{ inputs.apis || '36 37.0' }}
+          TAG: ${{ inputs.tag || 'google_apis' }}
+        run: |
+          python3 -I tools/framework_sigs/sysimg_sigs.py --list --tag "$TAG"
+          {
+            echo "### Zygote natives from emulator framework.jar ($TAG, x86_64)"
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          new=0
+          for api in $APIS; do
+            rc=0
+            TMPDIR="$RUNNER_TEMP" python3 -I tools/framework_sigs/sysimg_sigs.py "$api" --tag "$TAG" \
+              --known loader/test/jni_sigs_host/platforms.txt > "sigs-$api.txt" 2> "sigs-$api.log" || rc=$?
+            cat "sigs-$api.log" "sigs-$api.txt"
+            cat "sigs-$api.txt" >> "$GITHUB_STEP_SUMMARY"
+            case $rc in
+              0) echo "# android-$api: every signature is in platforms.txt" >> "$GITHUB_STEP_SUMMARY" ;;
+              3) new=1; grep '^# NEW' "sigs-$api.log" >> "$GITHUB_STEP_SUMMARY" ;;
+              *) echo "# android-$api: not read (exit $rc): $(tail -n 1 "sigs-$api.log")" >> "$GITHUB_STEP_SUMMARY" ;;
+            esac
+          done
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$new" = 1 ]; then
+            echo "::warning::a signature from an emulator image is not in platforms.txt (see the summary)"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: framework-sigs
+          path: sigs-*.*
+          if-no-files-found: ignore

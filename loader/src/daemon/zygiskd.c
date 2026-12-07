@@ -58,6 +58,7 @@ enum action {
     REFRESH_MODULES,
     REGISTER_ZN_COMPANION_BROKER,
     REPORT_MODULE_LOADS,
+    REPORT_LAUNCH_TIME,
     ACTION_COUNT,
 };
 
@@ -1414,8 +1415,15 @@ static bool handle_get_zn_plan(int fd) {
         return fail("read string: %s", io_str());
     }
     LOGD("GetZnPlan request for process: name=%s, path=%s", name, path);
-    struct plan_entry *v;
-    size_t n = scan_zn_modules(name, path, &v);
+    // Zygisk only (config.prop zygisk_only=1, read at each request: Zygote starts and
+    // hyos_spawner ask once each): an empty plan, so no ZN module, hook or companion anywhere.
+    size_t cn = 0;
+    char *cfg = read_text(ZD_CONFIG_PATH, &cn);
+    bool zygisk_only = cfg && zd_parse_zygisk_only(cfg, cn);
+    free(cfg);
+    struct plan_entry *v = NULL;
+    size_t n = zygisk_only ? 0 : scan_zn_modules(name, path, &v);
+    if (zygisk_only) LOGI("Zygisk only: no ZN module for %s", name);
     bool ok = zd_write_usize(fd, n);
     for (size_t i = 0; i < n; i++) {
         ok = ok && zd_write_string(fd, v[i].lib, strlen(v[i].lib)) && zd_write_u8(fd, v[i].companion ? 1 : 0) &&
@@ -1541,6 +1549,9 @@ static bool handle_report_module_loads(int fd) {
     return true;
 }
 
+static pthread_mutex_t g_launch_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t g_launch_us[ZD_LAUNCH_WINDOW], g_launch_total;
+
 static bool notify_controller(int32_t value) {
     if (!zd_unix_datagram_sendto(g_controller, &value, sizeof(value)))
         return fail("sendto controller: %s", strerror(errno));
@@ -1564,12 +1575,15 @@ static const uint8_t gate[ACTION_COUNT] = {
         [REFRESH_MODULES] = G_ROOT | G_U8,
         [REGISTER_ZN_COMPANION_BROKER] = G_ROOT | G_U8,
         [REPORT_MODULE_LOADS] = G_TRUSTED | G_U8,
+        [REPORT_LAUNCH_TIME] = G_ROOT,
 };
-static const char *const names[ACTION_COUNT] = {
-        "PingHeartbeat", "GetProcessFlags", "CacheMountNamespace", "UpdateMountNamespace",
-        "ReadModules", "RequestCompanionSocket", "GetModuleDir", "ZygoteRestart",
-        "SystemServerStarted", "GetSharedMemoryFd", "RequestZnCompanionSocket", "GetZnPlan",
-        "ReportZnModule", "RefreshModules", "RegisterZnCompanionBroker", "ReportModuleLoads"};
+// Action names for the log, in action order (zd_nth).
+static const char names[] =
+        "PingHeartbeat\0GetProcessFlags\0CacheMountNamespace\0UpdateMountNamespace\0"
+        "ReadModules\0RequestCompanionSocket\0GetModuleDir\0ZygoteRestart\0"
+        "SystemServerStarted\0GetSharedMemoryFd\0RequestZnCompanionSocket\0GetZnPlan\0"
+        "ReportZnModule\0RefreshModules\0RegisterZnCompanionBroker\0ReportModuleLoads\0"
+        "ReportLaunchTime";
 
 static bool handle(int fd) {
     uint8_t action;
@@ -1577,10 +1591,10 @@ static bool handle(int fd) {
     if (action >= ACTION_COUNT) return fail("Invalid daemon action code: %u", action);
     int64_t peer = zd_peer_uid(fd);
     char pb[32];
-    LOGV("New daemon action: %s (peer_uid=%s)", names[action], peer_dbg(peer, pb));
+    LOGV("New daemon action: %s (peer_uid=%s)", zd_nth(names, action), peer_dbg(peer, pb));
     uint8_t g = gate[action];
     if ((g & G_ROOT && peer != 0) || (g & G_TRUSTED && !trusted(peer))) {
-        LOGW("%s: rejecting request from %s peer %s", names[action],
+        LOGW("%s: rejecting request from %s peer %s", zd_nth(names, action),
              g & G_ROOT ? "non-root" : "untrusted", peer_dbg(peer, pb));
         if (g & G_U8) WR(zd_write_u8(fd, 0));
         if (g & G_USIZE) WR(zd_write_usize(fd, 0));
@@ -1652,6 +1666,19 @@ static bool handle(int fd) {
         case REPORT_ZN_MODULE: return handle_report_zn_module(fd);
         case REPORT_MODULE_LOADS: return handle_report_module_loads(fd);
         case REGISTER_ZN_COMPANION_BROKER: return handle_register_zn_companion_broker(fd);
+        case REPORT_LAUNCH_TIME: {
+            // K13: µs one sampled app start spent in KriZygisk before specializing (sent by
+            // the app process while it is still Zygote's root child, without waiting).
+            uint32_t us;
+            RD(zd_read_u32(fd, &us), "read launch time");
+            pthread_mutex_lock(&g_launch_lock);
+            g_launch_us[g_launch_total++ % ZD_LAUNCH_WINDOW] = us;
+            char *text = zd_launch_status_text(g_launch_us, g_launch_total);
+            write_replace(ZD_CONFIG_DIR, "launch.status", text, strlen(text));
+            pthread_mutex_unlock(&g_launch_lock);
+            free(text);
+            return true;
+        }
         default: return fail("Invalid daemon action code: %u", action);
     }
 }

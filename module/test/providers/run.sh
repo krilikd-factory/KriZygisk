@@ -30,7 +30,8 @@ mod() {  # dir id name [files...]
   for f in "$@"; do mkdir -p "$(dirname "$d/$f")"; : > "$d/$f"; done
 }
 inst() {  # runs the block; prints output, then RC=<code>
-  out=$(cd "$T" && PATH="$T/bin:$PATH" KZ_ADB="$T/adb" KZ_SDE="$T/sde" MODID=zygisksu MAGISK_VER_CODE="${MVC:-}" $SH -c '
+  out=$(cd "$T" && PATH="$T/bin:$PATH" KZ_ADB="$T/adb" KZ_SDE="$T/sde" MODID=zygisksu MAGISK_VER_CODE="${MVC:-}" \
+    ZIPFILE="$T/module.zip" TMPDIR="$T/tmp" $SH -c '
     ui_print() { echo "$1"; }; abort() { echo "$1"; echo ABORTED; exit 1; }
     . ./block.sh; echo DONE' 2>&1) || true
 }
@@ -60,6 +61,23 @@ fresh; meow rezygisk "Meow Zygisk" "$MJ"; : > "$T/adb/modules/rezygisk/remove"; 
 ok "a MeowZygisk being removed passes without the warning" 'grep -q DONE <<<"$out" && grep -q "removal pending" <<<"$out" && ! grep -q "removes KriZygisk" <<<"$out"'
 fresh; meow rezygisk "Meow Zygisk" "$MJ"; printf '#!/bin/sh\necho ru-RU\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"; inst; rm -f "$T/bin/getprop"
 ok "MeowZygisk stop in Russian" 'grep -q ABORTED <<<"$out" && grep -q "MeowZygisk удаляет KriZygisk" <<<"$out" && grep -q "Ничего не изменено" <<<"$out"'
+
+# K20: another system language comes from i18n/<lang>.sh in the ZIP, read only when its hash
+# matches; anything else stays English.
+mkdir -p "$T/zip/i18n" "$T/tmp"; cp "$HERE/../../src/i18n/de.sh" "$T/zip/i18n/"
+sha256sum "$T/zip/i18n/de.sh" | cut -d ' ' -f 1 | tr -d '\n' > "$T/zip/i18n/de.sh.sha256"
+mkzip() { (cd "$T/zip" && rm -f "$T/module.zip" && python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); [z.write(f) for f in sys.argv[2:]]' "$T/module.zip" i18n/de.sh i18n/de.sh.sha256); }
+mkzip; printf '#!/bin/sh\necho de-DE\n' > "$T/bin/getprop"; chmod +x "$T/bin/getprop"
+fresh; meow rezygisk "Meow Zygisk" "$MJ"; rm -rf "$T/tmp/i18n"; inst
+ok "MeowZygisk stop in German" 'grep -q ABORTED <<<"$out" && grep -q "MeowZygisk entfernt KriZygisk" <<<"$out" && grep -q "Es wurde nichts geändert" <<<"$out" && grep -q "MeowZygisk (rezygisk)" <<<"$out"'
+fresh; mod lsposed zygisk_lsposed LSPosed zygisk/arm64-v8a.so; rm -rf "$T/tmp/i18n"; inst
+ok "German clean install" 'grep -q DONE <<<"$out" && grep -q "Zygisk-Anbieter" <<<"$out" && ! grep -q "Zygisk providers" <<<"$out"'
+printf 0000 > "$T/zip/i18n/de.sh.sha256"; mkzip
+fresh; meow rezygisk "Meow Zygisk" "$MJ"; rm -rf "$T/tmp/i18n"; inst
+ok "a German file with the wrong hash is not read: English" 'grep -q ABORTED <<<"$out" && grep -q "MeowZygisk removes KriZygisk" <<<"$out" && ! grep -q "entfernt" <<<"$out"'
+printf '#!/bin/sh\necho fi-FI\n' > "$T/bin/getprop"
+fresh; meow rezygisk "Meow Zygisk" "$MJ"; rm -rf "$T/tmp/i18n"; inst; rm -f "$T/bin/getprop"
+ok "a language without a file stays English" 'grep -q ABORTED <<<"$out" && grep -q "Nothing was changed" <<<"$out"'
 
 fresh; mod weird some.id "Some Zygisk" bin/zygiskd64; inst
 ok "unknown id with a Zygisk daemon is a provider" 'grep -q ABORTED <<<"$out" && grep -q "(weird)" <<<"$out"'

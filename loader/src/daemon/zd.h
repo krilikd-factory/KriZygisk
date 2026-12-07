@@ -212,8 +212,17 @@ void zd_get_property(const char *name, char out[92]);
 // settings.c
 
 enum { DENYLIST_IGNORE = 0, DENYLIST_UNMOUNT_SKIP = 1, DENYLIST_UNMOUNT_LOAD = 2 };
+int zd_cfg_pick(const char *cfg, size_t n, const char *alts);
+// The i-th of the NUL-separated strings in s ("a\0b\0c" -> 1 is "b"); i must be in range. Name
+// tables are written this way instead of arrays of pointers: each pointer costs 8 bytes plus a
+// relocation in every 64-bit binary, the string bytes are the same either way.
+const char *zd_nth(const char *s, unsigned i);
 uint8_t zd_parse_denylist_mode(const char *cfg, size_t n);
 bool zd_parse_dmesg_log(const char *cfg, size_t n);
+bool zd_parse_zygisk_only(const char *cfg, size_t n);
+/// Launch-time samples kept for launch.status (a ring; the oldest is replaced).
+#define ZD_LAUNCH_WINDOW 64
+char *zd_launch_status_text(const uint32_t *ring, uint32_t total);
 enum { LOAD_LOADED = 1, LOAD_DLOPEN_FAILED = 2, LOAD_NO_ENTRY = 3, LOAD_REJECTED = 4 };
 /// "loaded", ... or NULL for an unknown code.
 const char *zd_load_result_str(uint8_t code);

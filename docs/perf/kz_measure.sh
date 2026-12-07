@@ -40,5 +40,7 @@ rss() { awk '/^VmRSS:/ { print $2; exit }' "/proc/$1/status" 2>/dev/null; }
     echo "settings_cold_start_ms run$i=$t"
     am force-stop com.android.settings
   done
+  # K13: KriZygisk's own time per sampled app start (launch.status; absent for other providers).
+  sed -n 's/^\(samples\|median_us\|p90_us\|max_us\)=/launch \1=/p' /data/system_de/nyazygisk/launch.status 2>/dev/null
 } > "$OUT" 2>&1
 echo "written: $OUT"

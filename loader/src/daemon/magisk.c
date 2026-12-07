@@ -15,8 +15,7 @@
 #include "zd.h"
 
 // The manager packages of Magisk and its variants (official, alpha, kitsune).
-static const char *const pkgs[] = {"com.topjohnwu.magisk", "io.github.vvb2060.magisk",
-                                   "io.github.huskydg.magisk"};
+static const char pkgs[] = "com.topjohnwu.magisk\0io.github.vvb2060.magisk\0io.github.huskydg.magisk";
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct strv g_v[3];  // the requester, the uids granted root, the DenyList packages
@@ -56,7 +55,7 @@ int zd_mg_detect(void) {
     char *var = magisk(argv2);
     g_variant = var && strstr(var, "alpha") ? 1 : var && strstr(var, "kitsune") ? 2 : 0;
     free(var);
-    LOGI("Detected Magisk variant: %s", pkgs[g_variant]);
+    LOGI("Detected Magisk variant: %s", zd_nth(pkgs, g_variant));
     return v >= MIN_MAGISK_VERSION ? ZD_V_SUPPORTED : ZD_V_TOO_OLD;
 }
 
@@ -68,13 +67,13 @@ bool zd_mg_refresh(void) {
     pthread_mutex_lock(&g_lock);
     bool changed = false;
     if (!g_loaded || memcmp(fp, g_fp, 2 * sizeof(*fp)) != 0) {
-        static const char *const q[] = {"SELECT value FROM strings WHERE key=\"requester\" LIMIT 1",
-                                         "SELECT uid FROM policies WHERE policy=2",
-                                         "SELECT package_name FROM denylist"};
+        static const char q[] = "SELECT value FROM strings WHERE key=\"requester\" LIMIT 1\0"
+                                "SELECT uid FROM policies WHERE policy=2\0"
+                                "SELECT package_name FROM denylist";
         char *out[3] = {NULL, NULL, NULL};
         // Each query needs the one before it; a fork without a denylist table still answers.
         for (int i = 0; i < 3 && (i == 0 || out[i == 1 ? 0 : 1]); i++) {
-            char *argv[] = {"magisk", "--sqlite", (char *) q[i], NULL};
+            char *argv[] = {"magisk", "--sqlite", (char *) zd_nth(q, i), NULL};
             out[i] = magisk(argv);
         }
         // A database change counts as a change: it is a user's action, and rare.
@@ -134,9 +133,9 @@ static bool answer(int what, int32_t uid) {
     // The requester recorded in magisk.db while it is installed, else the detected variant's
     // package, else any known manager package (a fork whose `magisk -v` names no variant).
     int64_t u = g_v[0].n && *g_v[0].v[0] ? pkg_uid(g_v[0].v[0]) : -1;
-    if (u < 0) u = pkg_uid(pkgs[g_variant]);
+    if (u < 0) u = pkg_uid(zd_nth(pkgs, g_variant));
     for (int i = 0; u < 0 && i < 3; i++)
-        if (pkg_uid(pkgs[i]) == uid) return true;
+        if (pkg_uid(zd_nth(pkgs, i)) == uid) return true;
     if (u < 0) LOGD("Could not determine Magisk manager UID.");
     return u == uid;
 }

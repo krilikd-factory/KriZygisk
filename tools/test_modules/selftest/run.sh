@@ -22,7 +22,15 @@ printf '# Boot up\n' > "$W/setup.sh"  # the line e2e.sh adds KriZygisk's SELinux
 cd "$W"
 run() { PATH="$W/bin:$PATH" FAKE_ST="$W/st" bash "$HERE/../e2e.sh" kz.zip mods m.apk setup.sh "$1" > "$1.log" 2>&1; }
 run good || { cat good.log; echo "FAIL e2e.sh fails on a working device"; exit 1; }
-[ "$(grep -c '^ok ' good/result.txt)" = 17 ] || { cat good/result.txt; echo "FAIL expected 17 checks"; exit 1; }
+[ "$(grep -c '^ok ' good/result.txt)" = 24 ] || { cat good/result.txt; echo "FAIL expected 24 checks"; exit 1; }
+# A slow launch (median over the budget) and a Zygote denial on proc each fail the run.
+rm -f st/*
+if FAKE_MEDIAN=400000 run slow; then echo "FAIL a launch median over the budget went unnoticed"; exit 1; fi
+grep -q '^FAIL launch median 400000 us is over the budget' slow/result.txt || { cat slow/result.txt; echo "FAIL slow run fails for the wrong reason"; exit 1; }
+rm -f st/*; touch st/avc
+if run denied; then echo "FAIL a Zygote denial on proc went unnoticed"; exit 1; fi
+grep -q '^FAIL Zygote was denied on a proc or nsfs file' denied/result.txt || { cat denied/result.txt; echo "FAIL denial run fails for the wrong reason"; exit 1; }
+
 rm -f st/*
 if KZ_E2E_BREAK=1 run broken; then cat broken.log; echo "FAIL e2e.sh passes with injection broken"; exit 1; fi
 grep -q '^FAIL zygote_64_status is not injected' broken/result.txt && grep -q '^FAIL JNI hook' broken/result.txt \
@@ -30,4 +38,4 @@ grep -q '^FAIL zygote_64_status is not injected' broken/result.txt && grep -q '^
 # A module that reports FAIL is caught even when every expected line is there.
 rm -f st/*; sed -i 's/log "jni ok getUidForName=4243"/log "jni ok getUidForName=4243"; log "fd FAIL exempt=0"/' bin/adb
 if run failing; then echo "FAIL a FAIL line went unnoticed"; exit 1; fi
-echo "e2e.sh self-test: ok (working device passes, broken injection and a FAIL line fail)"
+echo "e2e.sh self-test: ok (working device passes; broken injection, a slow launch, a proc denial and a FAIL line fail)"

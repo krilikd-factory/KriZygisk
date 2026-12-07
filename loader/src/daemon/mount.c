@@ -108,7 +108,6 @@ static bool collect_unmount_targets(int pid, struct strv *out) {
             }
         }
     }
-    static const char *const root_sources[] = {"magisk", "KSU", "APatch", "kpatch"};
     struct zd_mount **sel = calloc(count + 1, sizeof(*sel));
     if (sel == NULL) abort();
     size_t ns = 0;
@@ -116,8 +115,8 @@ static bool collect_unmount_targets(int pid, struct strv *out) {
         bool hit = strncmp(m[i].root, "/adb/modules", 12) == 0 ||
                    strncmp(m[i].mount_point, "/data/adb/modules", 17) == 0 ||
                    (ksu_source && m[i].source && strcmp(m[i].source, ksu_source) == 0);
-        for (size_t k = 0; !hit && m[i].source && k < 4; k++)
-            hit = strcmp(m[i].source, root_sources[k]) == 0;
+        for (const char *r = "magisk\0KSU\0APatch\0kpatch\0"; !hit && m[i].source && *r; r += strlen(r) + 1)
+            hit = strcmp(m[i].source, r) == 0;
         if (hit) sel[ns++] = &m[i];
     }
     // Mount ids are unique: no ties.

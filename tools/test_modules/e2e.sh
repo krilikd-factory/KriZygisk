@@ -19,6 +19,10 @@
 #   - Zygisk Next API in Zygote: inline hook and PLT hook
 #   - Magisk DenyList: PROCESS_ON_DENYLIST reaches the module
 #   - KriZygisk exclude_apps: an excluded app gets no module at all
+#   - diagnostics.sh json (K22) is valid JSON and shows Zygote 64 injected
+#   - launch.status (K13): at least one sample, median and p90 within the budget below
+#   - SELinux (K16): no denial for Zygote on proc or nsfs files after the narrowed rules
+#   - zygisk_only=1 (K21): after a Zygote restart no ZN module runs, a Zygisk module still does
 # Any missing or FAIL line fails the run.
 #
 # KZ_E2E_BREAK=1 empties libzygisk.so after installation, so nothing can be injected: the run
@@ -26,6 +30,11 @@
 # broken injection.
 set -uo pipefail
 KZ_ZIP=$1 MODS=$2 APK=$3 SETUP=$4 OUT=${5:-e2e-out}
+# K13 launch-time budget (µs, nearest rank over launch.status's window). Generous on purpose:
+# a shared runner's emulator renders in software and boots while the samples are taken, so
+# only a gross slowdown (a hang, a retry loop, a blocking call per launch) may fail the job.
+KZ_LAUNCH_MEDIAN_US=${KZ_LAUNCH_MEDIAN_US:-250000}
+KZ_LAUNCH_P90_US=${KZ_LAUNCH_P90_US:-1000000}
 mkdir -p "$OUT"
 T=/data/local/tmp
 fail=0
@@ -176,6 +185,58 @@ sleep 3
 start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
 if [ -z "$LINES" ]; then good "excluded app gets no module"; else bad "excluded app still ran module code"; fi
 sh_ "if [ -f $T/config.prop.bak ]; then cat $T/config.prop.bak > $C; else grep -v '^exclude_apps=' $C > $T/c; cat $T/c > $C; fi"
+
+say "status.json (K22): one JSON document of the status files"
+sh_ sh /data/adb/modules/zygisksu/diagnostics.sh json | tr -d '\r' > "$OUT/status.json"
+if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == 1 and d["files"]["module.prop"]["zygote_64_status"] == "injected"' "$OUT/status.json" 2>/dev/null; then
+  good "diagnostics.sh json: schema 1, Zygote 64 injected"
+else
+  bad "diagnostics.sh json is not valid or does not show Zygote 64 injected"
+fi
+
+say "Launch time (K13): KriZygisk's own work per app start, against a generous budget"
+# One app start in four reports (pid & 3 == 0); the boot and the starts above usually give a
+# few samples, otherwise the test app is started again (at most 16 times) until one arrives.
+launch() { sh_ cat "$WORK/launch.status" | tr -d '\r'; }
+lv() { sed -n "s/^$1=//p" <<<"$LS"; }
+LS=$(launch)
+for _ in $(seq 1 16); do
+  [ "$(lv samples)" -ge 1 ] 2>/dev/null && break
+  sh_ am start -S -W -n "$ACT" >/dev/null; LS=$(launch)
+done
+echo "$LS" | tee "$OUT/launch.status" | sed 's/^/     /'
+n=$(lv samples) md=$(lv median_us) p9=$(lv p90_us)
+if [ "${n:-0}" -ge 1 ] 2>/dev/null; then
+  good "launch.status: $n samples, median $md us, p90 $p9 us"
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '### Launch time, API %s\nsamples %s, median %s us, p90 %s us (budget %s / %s us)\n' \
+    "$(sh_ getprop ro.build.version.sdk | tr -d '\r')" "$n" "$md" "$p9" "$KZ_LAUNCH_MEDIAN_US" "$KZ_LAUNCH_P90_US" >> "$GITHUB_STEP_SUMMARY"
+  [ "$md" -le "$KZ_LAUNCH_MEDIAN_US" ] && good "launch median within $KZ_LAUNCH_MEDIAN_US us" || bad "launch median $md us is over the budget of $KZ_LAUNCH_MEDIAN_US us"
+  [ "$p9" -le "$KZ_LAUNCH_P90_US" ] && good "launch p90 within $KZ_LAUNCH_P90_US us" || bad "launch p90 $p9 us is over the budget of $KZ_LAUNCH_P90_US us"
+else
+  bad "no launch time sample in $WORK/launch.status"
+fi
+
+say "SELinux (K16): no denial for Zygote on proc or nsfs files"
+{ sh_ dmesg; adb logcat -d -b all; } 2>/dev/null | tr -d '\r' | grep 'avc: *denied' | grep 'scontext=u:r:zygote:s0' > "$OUT/avc-zygote.txt"
+if grep -E 'tcontext=u:object_r:(proc|nsfs):s0 tclass=file' "$OUT/avc-zygote.txt"; then
+  bad "Zygote was denied on a proc or nsfs file (sepolicy.rule narrowed too far)"
+else
+  good "no Zygote denial on proc or nsfs ($(grep -c . "$OUT/avc-zygote.txt") other Zygote denials, see avc-zygote.txt)"
+fi
+
+say "Zygisk only (K21): zygisk_only=1, Zygote restarted: no ZN module, Zygisk modules still load"
+sh_ "grep -v '^zygisk_only=' $C > $T/c; echo zygisk_only=1 >> $T/c; cat $T/c > $C"
+adb logcat -c
+sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-3.txt" 2>&1
+if boot_wait; then
+  sleep 10
+  ZN=$(adb logcat -d -s KZTest:I | tr -d '\r' | sed -n 's/.* KZTest *: //p')
+  if grep -q '^zn-' <<<"$ZN"; then bad "a ZN module ran with zygisk_only=1"; else good "no ZN module with zygisk_only=1"; fi
+  start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
+  expect "Zygisk module still loads with zygisk_only=1" '^jni ok'
+else
+  bad "no boot after the third live setup (zygisk_only=1)"
+fi
 
 save_logs
 say "result"; cat "$OUT/result.txt"

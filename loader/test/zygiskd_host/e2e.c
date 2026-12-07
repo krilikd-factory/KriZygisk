@@ -194,6 +194,19 @@ static void wait_file_has(const char *path, const char *needle, int ms) {
     CHECK(wait_for(ms, file_has, &c), "%s never contained %s:\n%s", path, needle, get(path) ? get(path) : "(missing)");
 }
 
+struct lcheck {
+    struct world *w;
+    const char *needle;
+};
+static bool log_has(void *p) {
+    struct lcheck *c = p;
+    return has_log(c->w, c->needle);
+}
+static bool wait_for_log(struct world *w, const char *needle) {
+    struct lcheck c = {w, needle};
+    return wait_for(3000, log_has, &c);
+}
+
 static ssize_t recv_dgram(int fd, char *buf, size_t n, int ms) {
     struct pollfd p = {fd, POLLIN, 0};
     if (poll(&p, 1, ms) <= 0) return -1;
@@ -483,6 +496,50 @@ static void zn_plan_and_report(void) {
     zkd_report_zn_module("/etc/passwd", 11, true); // outside the modules dir: ignored, acked
     CHECK(has_log(&w, "ignoring report for `/etc/passwd` outside the modules directory"));
     free(want), free(canon), free(state), free(line);
+    stop(&w);
+}
+
+// K21: zygisk_only=1 in config.prop empties every ZN plan; the switch is read per request.
+static void zygisk_only_empties_zn_plan(void) {
+    struct world w = world();
+    start(&w);
+    put(w.cfg, "zygisk_only=1\n");
+    struct zkd_zn_plan_entry *plan;
+    CHECK(zkd_get_zn_plan("zygote64", 8, "/system/bin/app_process64", 25, 1, &plan) == 0);
+    CHECK(has_log(&w, "I zygiskd64: Zygisk only: no ZN module for zygote64"));
+    put(w.cfg, "zygisk_only=0\n");
+    size_t n = zkd_get_zn_plan("zygote64", 8, "/system/bin/app_process64", 25, 1, &plan);
+    CHECK(n == 1, "plan %zu", n);
+    zkd_free_zn_plan(plan, n, true);
+    stop(&w);
+}
+
+// K13: launch.status from the reports of root peers; an app peer's report is dropped.
+static void launch_time_status(void) {
+    struct world w = world();
+    start(&w);
+    char *ls = join(w.cfgdir, "launch.status");
+    zkd_report_launch_time(1500);
+    zkd_report_launch_time(500);
+    zkd_report_launch_time(900);
+    wait_file_has(ls, "samples=3\n", 3000);
+    char *t = get(ls);
+    CHECK(t && strcmp(t, "schema=1\nsamples=3\nwindow=3\nmedian_us=900\np90_us=1500\nmax_us=1500\n") == 0, "%s", t);
+    free(t);
+    chmod(w.work, 0755);
+    pid_t c = fork();
+    if (c == 0) {
+        CHECK(setgid(10123) == 0 && setuid(10123) == 0);
+        zkd_report_launch_time(1);
+        _exit(0);
+    }
+    int st;
+    waitpid(c, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "child failed");
+    CHECK(wait_for_log(&w, "ReportLaunchTime: rejecting request from non-root peer"), "app report not refused");
+    t = get(ls);
+    CHECK(t && strstr(t, "samples=3\n"), "%s", t);
+    free(t), free(ls);
     stop(&w);
 }
 
@@ -851,6 +908,8 @@ const struct test_case tests_e2e[] = {
         {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
         {"e2e::untrusted_peer_is_refused", untrusted_peer_is_refused},
         {"e2e::zn_plan_and_report", zn_plan_and_report},
+        {"e2e::zygisk_only_empties_zn_plan", zygisk_only_empties_zn_plan},
+        {"e2e::launch_time_status", launch_time_status},
         {"e2e::companion_roundtrip", companion_roundtrip},
         {"e2e::zn_companion_and_broker", zn_companion_and_broker},
         {"e2e::refresh_and_zygote_restart", refresh_and_zygote_restart},

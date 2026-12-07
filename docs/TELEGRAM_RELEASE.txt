@@ -3,16 +3,22 @@
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # The workflow adds the version after "KriZygisk" itself: do not write it in @title.
 # end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk — gate отходит в сторону, внедрение не бывает двойным
 ## 🚪 Exec gate KRILIKD
-- Выключается после внедрения Zygote и включается снова, когда Zygote завершается
-- Проверка версии протокола: при несовпадении честный переход на ptrace
 ## 🛡 Надёжнее
-- Rearm больше не запускает второй инжектор на Zygote, который ещё внедряется
-- Неполный набор хуков Zygote откатывается (из NyaZygisk v2.7)
 ## 🧪 Проверено
-- Каждая сборка проверяется e2e на эмуляторах Android с Magisk и тестовыми модулями
-- diagnostics.sh sigs показывает сигнатуры Zygote прямо с телефона
+## 🍃 Меньше
+@title 🧬 KriZygisk — gate отходит в сторону, «Только Zygisk», установщик на 13 языках
+## 🚪 Exec gate и внедрение
+- Gate выключается после внедрения Zygote; при чужом протоколе честный переход на ptrace
+- Rearm больше не запускает второй инжектор; неполный набор хуков откатывается
+## 🎚 Новое
+- Переключатель «Только Zygisk»: без модулей Zygisk Next, по умолчанию выключен
+- launch.status: медиана и p90 времени KriZygisk на запуск приложения
+- diagnostics.sh json: весь статус одним status.json
+- Установщик на языке системы: 13 языков, модуль не вырос
+## 🧪 Проверено
+- E2e на эмуляторах с Magisk, фаззинг, повторяемая сборка байт в байт
+- Сигнатуры Zygote сверяются с AOSP, GrapheneOS, LineageOS и образами Android 16/17
 ## 🍃 Меньше
 - Установленный размер меньше v3.3 на всех ABI, все три PLT-движка на месте
 @footer ⚠️ Только один Zygisk. С v2.7–v3.3 обновляется поверх, настройки сохраняются.

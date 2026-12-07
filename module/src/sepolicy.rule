@@ -25,8 +25,15 @@ allow zygote tmpfs file *
 allow zygote appdomain_tmpfs file *
 allow zygote magisk memfd_file {getattr read write map execute}
 allow zygote su memfd_file {getattr read write map execute}
-allow zygote proc file *
-allow zygote nsfs file *
+# Read only (was every permission, inherited from NeoZygisk). nsfs: a specializing app gets
+# the cached clean or root mount namespace as a descriptor of /proc/<helper>/ns/mnt from the
+# daemon and calls setns on it - receiving that read-only descriptor is checked as read, and
+# setns then checks capabilities (sys_chroot above), not the file. proc: files under /proc
+# without a type of their own, which Zygote and the modules in it only read. Nothing in
+# KriZygisk writes, maps or ioctls either, and getattr stays for stat() by modules. Checked by
+# the emulator e2e job (no zygote denial on proc or nsfs, Android 9 to 16). One rule with a
+# target set, the same bytes on the device as the two rules it replaces.
+allow zygote {proc nsfs} file {getattr open read}
 
 # A module library reaches a specializing process as a memfd passed over the control
 # socket, and the receiver needs read and write on it to accept the descriptor at all plus

@@ -44,7 +44,7 @@ What sets it apart:
 >
 > 🚪 **Works with the KRILIKD kernel.** With the kernel's exec gate, Zygote is caught right as it starts, without tracing init all boot. With SUSFS, unmounting is left to the kernel and not done twice.
 >
-> 🍃 **The lightest full-featured Zygisk we know of.** About **590 KB installed** on arm64 (v2.8 took ≈780 KB, the first builds ≈915 KB), and nothing was cut for it: both module APIs, crash protection, per-module status, the WebUI and diagnostics are all there. The daemon is plain C, the loader carries no heavy C++ containers, the WebUI is minified. We know of no lighter Zygisk with the same set of features.
+> 🍃 **Small, with nothing cut out.** About **590 KB installed** on arm64, measured in every build ([docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); v2.8 took ≈780 KB, the first builds ≈915 KB), with both module APIs, crash protection, per-module status, the WebUI and diagnostics. The daemon is plain C, the loader carries no heavy C++ containers, the WebUI is minified. Of the other providers only MeowZygisk v4 was measured the same way (704 808 B on arm64, [below](#-how-it-compares)); no size or speed ranking against the rest is claimed until it is measured ([docs/perf](docs/perf/README.md)).
 >
 > 💤 **Quiet when idle.** The daemon does not wake up: changes come through inotify, with no polling and no timers. Extra threads leave on their own and the daemon starts no helper tools.
 >
@@ -111,13 +111,24 @@ Not yet in KriZygisk: Zygisk Next API modules for native services other than Zyg
 
 MeowZygisk, read at its release v4 (2026-11-09; source read, not run on a phone): a ReZygisk fork that keeps the module id `rezygisk`. ¹ Its `LICENSE` file is GPL-3.0, its README and NOTICE say AGPL-3.0. It also injects the 32-bit Zygote and Tango's arm32 translator; KriZygisk installs the primary ABI only and says so where it matters (WebUI and Action: "32-bit apps without modules"). Its built-in Meow Wheel rewrites about 40 system properties after boot unless that is switched off; KriZygisk writes at most four fixed debug properties, on a supported OnePlus only (see [Safe resetprop](#-safe-resetprop-for-oneplus)). Installed on arm64 (64-bit only ABI list): MeowZygisk v4 704 808 B, KriZygisk v3.2 579 562 B.
 
+## 📋 Checked on
+
+Only runs that were recorded; a device is added from a report (`diagnostics.sh export` or the BTI probe), never from a guess. Unknown columns stay "not recorded".
+
+| Device | Firmware | Root | Kernel | Date | Result |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| OnePlus 15 | Android 17 (API 37) | not recorded | not recorded | 2026-12-04 | BTI probe only: inline hooks of ZN modules work on BTI-guarded libc pages, no port needed. A full KriZygisk run is not recorded yet |
+| Emulator x86_64 (google_apis), CI | Android 9, 11, 13, 14, 15, 16 (API 28, 30, 33, 34, 35, 36) | Magisk 31.1 (live setup, its own Zygisk off) | emulator kernel, ptrace mode | 2026-12-07 | every check of `tools/test_modules/e2e.sh` passes (Zygote injection, Zygisk API, ZN inline and PLT hooks, DenyList, exclusion list); API 28 and 36 are experimental in CI. The checks added in v3.4 (launch time, status.json, SELinux, Zygisk only) have not run yet |
+
+Not covered yet: arm64 in CI, Android 17 in the emulator (Magisk 31.1's live setup stops at API 36), KernelSU, APatch and SUSFS outside a phone. A report from another phone is welcome in the [KriZygisk issues](https://github.com/krilikd-factory/KriZygisk/issues/new/choose).
+
 ## 🚀 Installation
 
 | Step | |
 |:---:|:---|
 | 0️⃣ | Remove any other Zygisk provider (ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk) in your root manager and reboot. Zygisk Next, NeoZygisk and NyaZygisk are replaced in place. |
 | 1️⃣ | Download the release ZIP from [Releases](https://github.com/krilikd-factory/KriZygisk/releases/latest) (or a fresh build from [CI artifacts](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster); use `release` for daily use and `debug` only to collect logs). Each ZIP has a `.sha256` file; a release ZIP published after v3.1 also carries a GitHub build attestation: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` proves it was built by this repository's Release workflow (no key of ours is involved). |
-| 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). |
+| 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). The installer speaks the system language: English, Russian, German, Spanish, French, Italian, Portuguese, Turkish, Ukrainian, Chinese, Arabic, Armenian or Indonesian (the extra languages are read from the ZIP during the install and not installed; anything else is English). The WebUI stays Russian and English. |
 | 3️⃣ | Reboot, then check the card: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
 
 | Requirement | Minimum |
@@ -138,7 +149,7 @@ MeowZygisk, read at its release v4 (2026-11-09; source read, not run on a phone)
 - **Overview.** Monitor, Zygote and daemon state; root, ROM, kernel and ABI; active modules labelled `Zygisk` / `ZN` with their targets and companions.
 - **ASB module.** On the device card: AutoSystemBoost's version and state (enabled, disabled, pending removal or not installed), and whether its Zygisk part is installed or parked. Read only.
 - **Theme.** The switch in the header: dark (AMOLED), light or Liquid Glass. The choice is remembered; until you pick one the page follows the system.
-- **Settings.** Anonymous memory, custom linker, PLT hook engine and language. Settings are stored in `/data/system_de/nyazygisk/config.prop` and apply to apps started afterwards.
+- **Settings.** Anonymous memory, custom linker, PLT hook engine and language; on the Apps page, **Zygisk only** (`zygisk_only=1`, off by default: no Zygisk Next module, hook or companion in any process started afterwards, Zygisk modules keep working). Settings are stored in `/data/system_de/nyazygisk/config.prop` and apply to apps started afterwards.
 - **App exclusion.** Search and filter. Apps that share a UID are grouped, and apps that need a restart are marked.
 - **config.prop watcher.** Mode (`inotify` / degraded), watch state, reloads and the last error.
 - **Safe resetprop for OnePlus.** No card any more: it runs by itself once per boot on a supported OnePlus; the Action button shows its last result.
@@ -147,7 +158,7 @@ Status is read when the page opens and when you tap Reload; nothing refreshes in
 
 ### ⚗️ Experimental options
 
-Both are **off by default**.
+A first install turns both on (it writes them to a new `config.prop`); an update keeps your saved settings, and a key missing from `config.prop` means off. Why these defaults stay until a phone measurement says otherwise: [docs/perf](docs/perf/README.md#why-the-defaults-stay-as-they-are-k14).
 
 - **Anonymous memory** (`anonymous_memory=1`) turns module mappings in `/proc/self/maps` into anonymous ones. If the system UI fails to start or the card shows `🛰️ Monitor ❌`, turn it off first.
 - **Custom linker** (`custom_linker=1`) loads modules with the built-in ELF loader, so they never enter the system linker's solist. It falls back to the system linker when needed.
@@ -229,7 +240,7 @@ KriZygisk is the Zygisk provider that [AutoSystemBoost](https://github.com/krili
 
 - **Recognised exactly.** ASB's provider registry knows `zygisksu` + `KriZygisk`, so its Zygisk libraries are unparked for it without guessing.
 - **Real runtime state.** ASB's device page and `asbdiag` read KriZygisk's documented status files and show running / partial / not running, the config watcher and safe resetprop. A file from a previous boot is reported as stale, not as current.
-- **Lighter on every app launch.** Per-process hook and ZN-plan logs are debug-only in release builds; warnings and errors are kept.
+- **Less logging on every app launch.** Per-process hook and ZN-plan logs are debug-only in release builds; warnings and errors are kept.
 
 Status contract 1 (read-only, fixed codes only), in the work directory `/data/system_de/nyazygisk/`. Every `*.status` file starts with `schema=1`; each is written atomically by the component that owns it, so a reader never sees half a file:
 
@@ -242,9 +253,10 @@ Status contract 1 (read-only, fixed codes only), in the work directory `/data/sy
 | `modules.status` | daemon | `reporter`, `module=<name>\|<result>` (one line per module) |
 | `watcher.status` | daemon | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `magisk_db_watch` (Magisk only), `last_result`, `last_error`, counters |
 | `safe-resetprop.status` | safe resetprop | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
+| `launch.status` | daemon | time KriZygisk spends per app start before the app is specialized, in µs, over the last `window` (at most 64) sampled starts (one start in four reports): `samples` (total this boot), `window`, `median_us`, `p90_us`, `max_us` |
 | `monitor_mode` | monitor | one line, no `schema`: how Zygote is caught this boot. `exec_gate` (the KRILIKD kernel reports Zygote execs; init is not traced, though `monitor_status` still says `tracing`), `ptrace_init`, `ptrace_init_detached`, `ptrace_init_after_gate_safemode` |
 
-Rules for readers: a missing file means that component did not run (not an error); unknown keys are ignored; a file older than this boot is stale. A new key is added without changing `schema`; removing a key or changing its meaning raises `schema`, and readers accept the current and the previous value. There is deliberately no second, aggregated copy (such as one `status.json`): it would cost installed bytes and could disagree with the files it copies.
+Rules for readers: a missing file means that component did not run (not an error); unknown keys are ignored; a file older than this boot is stale. A new key is added without changing `schema`; removing a key or changing its meaning raises `schema`, and readers accept the current and the previous value. `status.json` is made on request only: `diagnostics.sh json` prints every file above as one JSON document (`schema` 1, `boot_id`, `boot_time`, then `files` with each file's keys and its `_mtime`; an `_mtime` older than `boot_time` is stale) and keeps the copy in the work directory. The `*.status` files stay the source; nothing updates `status.json` in the background.
 
 Recommended on OnePlus: **KernelSU Next** + KriZygisk + ASB. APatch, Magisk and other KernelSU builds remain supported.
 
@@ -286,7 +298,7 @@ loader/test/zn_hook_host/run.sh                # ZN pltHook with real LSPlt + Yu
 | ❓ **Question** | Mention [@KRILIKD_AI](https://t.me/KRILIKD_AI) in the [KRILIKD FACTORY group](https://t.me/KRILIKD) or write to it in a private chat. |
 | 🐞 **Bug** | Collect the log in the ASB WebUI (**Logs → Send logs**), or attach it in the bot's private chat or the [Bugs topic](https://t.me/KRILIKD/3); the bot answers with a log number. Then describe the bug in the GitHub Issues of the right project ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/issues/new/choose) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/issues/new/choose) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/issues/new/choose)) and give that number. Never attach logs to a public issue. |
 | 💡 **Idea** | The [Offers topic](https://t.me/KRILIKD/51) of the group. |
-| 🔒 **Vulnerability** | Privately: **Report a vulnerability** on the Security tab of the affected repository ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/security) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security)). Never in public. |
+| 🔒 **Vulnerability** | Privately: **Report a vulnerability** on the Security tab of the affected repository ([ASB](https://github.com/krilikd-factory/AutoSystemBoost/security) · [KriZygisk](https://github.com/krilikd-factory/KriZygisk/security) · [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security)), as [SECURITY.md](.github/SECURITY.md) says. Never in public. |
 
 What a log contains, who can read it and how to delete it sooner: [log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md). The bot answers members of the group.
 

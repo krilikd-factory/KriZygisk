@@ -8,27 +8,56 @@
 // ---------------------------------------------------------------------------------------------
 // settings.rs
 
-uint8_t zd_parse_denylist_mode(const char *cfg, size_t n) {
+// Index of the first line of config.prop that is exactly one of `alts` (trailing CR, spaces
+// and tabs ignored), or -1. One scanner for every daemon switch; `alts` holds the accepted
+// lines one after another, each NUL-terminated (one string, no pointer table to relocate).
+const char *zd_nth(const char *s, unsigned i) {
+    while (i--) s += strlen(s) + 1;
+    return s;
+}
+
+int zd_cfg_pick(const char *cfg, size_t n, const char *alts) {
     const char *cur = cfg, *end = cfg + n, *l;
     size_t len;
     while (next_line(&cur, end, &l, &len)) {
         trim_end_crst(&l, &len);
-        if (eq_lit(l, len, "denylist_mode=0")) return DENYLIST_IGNORE;
-        if (eq_lit(l, len, "denylist_mode=1")) return DENYLIST_UNMOUNT_SKIP;
-        if (eq_lit(l, len, "denylist_mode=2")) return DENYLIST_UNMOUNT_LOAD;
+        int i = 0;
+        for (const char *a = alts; *a; a += strlen(a) + 1, i++)
+            if (eq_lit(l, len, a)) return i;
     }
-    return DENYLIST_UNMOUNT_LOAD;
+    return -1;
+}
+
+uint8_t zd_parse_denylist_mode(const char *cfg, size_t n) {
+    // DENYLIST_IGNORE, _UNMOUNT_SKIP, _UNMOUNT_LOAD are 0, 1, 2: the index is the mode.
+    int i = zd_cfg_pick(cfg, n, "denylist_mode=0\0denylist_mode=1\0denylist_mode=2\0");
+    return i < 0 ? DENYLIST_UNMOUNT_LOAD : (uint8_t) i;
 }
 
 bool zd_parse_dmesg_log(const char *cfg, size_t n) {
-    const char *cur = cfg, *end = cfg + n, *l;
-    size_t len;
-    while (next_line(&cur, end, &l, &len)) {
-        trim_end_crst(&l, &len);
-        if (eq_lit(l, len, "dmesg_log=1") || eq_lit(l, len, "dmesg_log=on")) return true;
-        if (eq_lit(l, len, "dmesg_log=0") || eq_lit(l, len, "dmesg_log=off")) return false;
-    }
-    return false;
+    return (unsigned) zd_cfg_pick(cfg, n, "dmesg_log=1\0dmesg_log=on\0dmesg_log=0\0dmesg_log=off\0") < 2;
+}
+
+// K21: "Zygisk only" - no Zygisk Next module is planned for any process.
+bool zd_parse_zygisk_only(const char *cfg, size_t n) {
+    return zd_cfg_pick(cfg, n, "zygisk_only=1\0") == 0;
+}
+
+static int cmp_u32(const void *a, const void *b) {
+    uint32_t x = *(const uint32_t *) a, y = *(const uint32_t *) b;
+    return (x > y) - (x < y);
+}
+
+// K13: launch.status from the last `total` (at most ZD_LAUNCH_WINDOW) samples of a ring.
+// Nearest rank: median_us is the lower middle value, p90_us the smallest value with at least
+// 90 % of the window at or below it.
+char *zd_launch_status_text(const uint32_t *ring, uint32_t total) {
+    uint32_t n = total < ZD_LAUNCH_WINDOW ? total : ZD_LAUNCH_WINDOW, v[ZD_LAUNCH_WINDOW];
+    if (n == 0) return xasprintf("schema=1\nsamples=0\n");
+    memcpy(v, ring, n * sizeof(*v));
+    qsort(v, n, sizeof(*v), cmp_u32);
+    return xasprintf("schema=1\nsamples=%u\nwindow=%u\nmedian_us=%u\np90_us=%u\nmax_us=%u\n", total, n,
+                     v[(n - 1) / 2], v[(9 * n + 9) / 10 - 1], v[n - 1]);
 }
 
 const char *zd_load_result_str(uint8_t code) {
@@ -110,27 +139,22 @@ void zd_module_json(struct sb *b, const char *name, const char *kind, const char
 // ---------------------------------------------------------------------------------------------
 // zn_targets.rs: which zn_modules.txt targets KriZygisk serves (Zygote and hyos_spawner only).
 
-static bool in_list(const char *s, size_t n, const char *const *list) {
-    for (; *list; list++)
-        if (eq_lit(s, n, *list)) return true;
+// s is one of the NUL-separated strings of alts (ended by an empty one).
+static bool in_list(const char *s, size_t n, const char *alts) {
+    for (; *alts; alts += strlen(alts) + 1)
+        if (eq_lit(s, n, alts)) return true;
     return false;
 }
 
 int zd_zn_classify(const char *t, size_t n) {
-    static const char *const zygote_names[] = {"zygote",       "zygote64",      "zygote32",
-                                               "app_process",  "app_process32", "app_process64",
-                                               NULL};
-    static const char *const zygote_paths[] = {"/system/bin/app_process",
-                                               "/system/bin/app_process32",
-                                               "/system/bin/app_process64", NULL};
-    static const char *const hyos_paths[] = {"/system_ext/bin/hyos_spawner",
-                                             "/system/bin/hyos_spawner", NULL};
     if (starts_lit(t, n, "name=")) {
-        if (in_list(t + 5, n - 5, zygote_names)) return ZN_TARGET_ZYGOTE;
+        if (in_list(t + 5, n - 5, "zygote\0zygote64\0zygote32\0app_process\0app_process32\0app_process64\0"))
+            return ZN_TARGET_ZYGOTE;
         if (eq_lit(t + 5, n - 5, "hyos_spawner")) return ZN_TARGET_HYOS;
     } else if (starts_lit(t, n, "path=")) {
-        if (in_list(t + 5, n - 5, zygote_paths)) return ZN_TARGET_ZYGOTE;
-        if (in_list(t + 5, n - 5, hyos_paths)) return ZN_TARGET_HYOS;
+        if (in_list(t + 5, n - 5, "/system/bin/app_process\0/system/bin/app_process32\0/system/bin/app_process64\0"))
+            return ZN_TARGET_ZYGOTE;
+        if (in_list(t + 5, n - 5, "/system_ext/bin/hyos_spawner\0/system/bin/hyos_spawner\0")) return ZN_TARGET_HYOS;
     }
     return ZN_TARGET_UNSUPPORTED;
 }

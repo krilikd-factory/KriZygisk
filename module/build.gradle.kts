@@ -290,6 +290,16 @@ androidComponents.onVariants { variant ->
                     check(tags(result) == tags(src)) { "index.html: the tag sequence changed while minifying" }
                     return result
                 }
+                // esbuild keeps custom property values exactly as written (it does not interpret
+                // them): "--bg: #FFFFFF" and "rgba(12, 18, 15, .52)" keep their spaces and long
+                // hex. The space after the colon and after each comma is insignificant CSS
+                // whitespace, and #aabbcc is #abc; a value with a quote (a font list) is left
+                // alone. About 190 bytes on the device.
+                fun tightenCustomProps(css: String): String =
+                    Regex("(--[\\w-]+):\\s*([^;{}\"']*)(?=[;}])").replace(css) { m ->
+                        m.groupValues[1] + ":" + m.groupValues[2].replace(Regex(",\\s+"), ",")
+                            .replace(Regex("#([0-9a-fA-F])\\1([0-9a-fA-F])\\2([0-9a-fA-F])\\3(?![0-9a-fA-F])"), "#$1$2$3").trimEnd()
+                    }
                 // The fallback ships a larger page; on GitHub Actions it is flagged in the run summary.
                 fun noEsbuild(f: File) = logger.warn((if (System.getenv("GITHUB_ACTIONS") == "true") "::warning::" else "") +
                     "esbuild unavailable: ${f.name} squeezed line by line")
@@ -297,6 +307,7 @@ androidComponents.onVariants { variant ->
                     when (f.extension) {
                         "js" -> if (!esbuild(f, iife = f.name == "script.js")) { noEsbuild(f); f.writeText(squeeze(f.readText(), true)) }
                         "css" -> if (!esbuild(f)) { noEsbuild(f); f.writeText(squeeze(f.readText().replace(Regex("/\\*[\\s\\S]*?\\*/"), ""), false)) }
+                            else f.writeText(tightenCustomProps(f.readText()))
                         "html" -> {
                             // The inline <script> in the page head (theme before first paint) goes
                             // through esbuild as well; it is two IIFEs, so no top-level name is

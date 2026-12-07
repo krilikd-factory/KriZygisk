@@ -8,6 +8,7 @@ case "$1" in
   logcat)
     case "$*" in
       *-c*) : > "$ST/logcat" ;;
+      *"-b all"*) [ -f "$ST/avc" ] && echo 'avc: denied { write } for name="x" scontext=u:r:zygote:s0 tcontext=u:object_r:proc:s0 tclass=file permissive=0' ;;
       *KZTest*) cat "$ST/logcat" 2>/dev/null ;;
       *) echo "full logcat" ;;
     esac; exit 0 ;;
@@ -28,7 +29,13 @@ case "$c" in
   "cmd package resolve-activity"*) printf 'priority=0 preferredOrder=0\n%s/.LauncherActivity\n' "${c##* }" ;;
   *"avd_setup.sh"*)
     : > "$ST/logcat"
-    if [ ! -f "$ST/broken" ]; then log "zn-inline ok hooked=1364 plain=364 after=364"; log "zn-plt ok getppid=4244"; fi ;;
+    if [ ! -f "$ST/broken" ] && [ ! -f "$ST/zonly" ]; then log "zn-inline ok hooked=1364 plain=364 after=364"; log "zn-plt ok getppid=4244"; fi ;;
+  *"echo zygisk_only=1"*) touch "$ST/zonly" ;;
+  "cat /data/system_de/nyazygisk/launch.status")
+    [ -f "$ST/broken" ] || printf 'schema=1\nsamples=7\nwindow=7\nmedian_us=%s\np90_us=21000\nmax_us=25000\n' "${FAKE_MEDIAN:-9000}" ;;
+  "sh /data/adb/modules/zygisksu/diagnostics.sh json")
+    z=injected; [ -f "$ST/broken" ] && z=not_injected
+    printf '{"schema":1,"boot_id":"b","boot_time":1,"files":{"module.prop":{"_mtime":2,"zygote_64_status":"%s"}}}\n' "$z" ;;
   *": > /data/adb/modules_update/zygisksu/lib64/libzygisk.so"*) touch "$ST/broken" ;;
   *"SELECT value FROM settings WHERE key='zygisk'"*) echo value=0 ;;
   "cat /data/system_de/nyazygisk/module.prop")

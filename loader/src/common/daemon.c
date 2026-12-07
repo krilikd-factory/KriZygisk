@@ -461,6 +461,13 @@ void zkd_zygote_restart(void) {
     close_keep_errno(fd);
 }
 
+void zkd_report_launch_time(uint32_t us) {
+    int fd = zkd_connect(1);
+    if (fd == -1) return;
+    if (zkd_write_u8(fd, ZKD_REPORT_LAUNCH_TIME)) zkd_write_u32(fd, us);
+    close_keep_errno(fd);
+}
+
 void zkd_system_server_started(void) {
     int fd = zkd_connect(1);
     if (fd == -1) {

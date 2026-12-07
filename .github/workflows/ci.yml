@@ -323,6 +323,10 @@ jobs:
         run: bash module/test/entry_safe/run.sh
       - name: Upstream watch report format
         run: python3 .github/scripts/upstream_watch.py --self-test
+      - name: Platform watch parser (Zygote.java to JNI signatures)
+        run: python3 .github/scripts/platform_watch.py --self-test
+      - name: Installer languages (every text, 11 languages besides English and Russian)
+        run: python3 module/test/installer_i18n/check.py
       - name: Emulator e2e script against a fake adb (passes when working, fails when broken)
         run: bash tools/test_modules/selftest/run.sh
       - name: Other Zygisk implementations and leftovers (customize.sh, ash and mksh)
@@ -334,6 +338,98 @@ jobs:
           sh module/test/safe-resetprop/run.sh
           sh module/test/safe-resetprop/run.sh mksh
           sh module/test/safe-resetprop/run.sh bash
+
+  # K17: libFuzzer with ASan and UBSan over the parsers that read what other processes or the
+  # user wrote: the daemon protocol and its text files, config.prop, module.prop (the monitor)
+  # and the ELF readers. Time-boxed (60 s a target, about 6 minutes with the build), so it
+  # catches regressions on every push without being a long fuzzing campaign; a finding fails
+  # the job and the input is attached as an artifact. Longer local runs:
+  # FUZZ_SECONDS=3600 bash loader/test/fuzz/run.sh.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
+
+      - name: Install clang with libFuzzer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang libclang-rt-dev llvm xz-utils binutils
+          clang --version | head -1
+
+      - name: Fuzz for 60 s per target
+        run: FUZZ_SECONDS=60 KEEP=1 TMPDIR="$RUNNER_TEMP" bash loader/test/fuzz/run.sh
+
+      - name: Upload the inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: ${{ runner.temp }}/kz_fuzz.*/crash_*/
+          if-no-files-found: ignore
+
+  # K18: the release ZIP is the same bytes however often and wherever it is built. Built twice
+  # from clean: in the checkout, then in a copy of it at another path (its own build
+  # directories, no ccache), and compared byte for byte; on a difference the files
+  # that differ are listed. Absolute paths reached the daemon's build id once (fixed with
+  # -ffile-prefix-map in loader/src/daemon/CMakeLists.txt). The toolchain is pinned (NDK
+  # 27.2.12479018, esbuild 0.25.0), so a rebuild on another day gives the same ZIP too.
+  reproducible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
+          fetch-depth: 0 # the version comes from the git history
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4.0.1
+        with:
+          cmdline-tools-version: 14742923
+          packages: ''
+
+      - name: SDK 37 and NDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" > /dev/null
+
+      - name: Build twice and compare
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon zipRelease -Dorg.gradle.jvmargs=-Xmx2048m
+          mkdir -p "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
+          cp module/build/outputs/release/KriZygisk-v*-release.zip "$RUNNER_TEMP/a/"
+          copy="$RUNNER_TEMP/elsewhere/KriZygisk"
+          mkdir -p "$copy"
+          tar --exclude=./loader/build --exclude=./module/build --exclude=./build --exclude=./.gradle -cf - . | tar -xf - -C "$copy"
+          (cd "$copy" && ./gradlew --no-daemon zipRelease -Dorg.gradle.jvmargs=-Xmx2048m)
+          cp "$copy"/module/build/outputs/release/KriZygisk-v*-release.zip "$RUNNER_TEMP/b/"
+          cd "$RUNNER_TEMP"
+          sha256sum a/*.zip b/*.zip
+          if cmp a/*.zip b/*.zip; then
+            echo "Reproducible: both builds gave $(sha256sum a/*.zip | cut -d ' ' -f 1)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            mkdir ua ub && (cd ua && unzip -q ../a/*.zip) && (cd ub && unzip -q ../b/*.zip)
+            diff -rq ua ub || true
+            echo "::error::the two release builds differ (files listed above)"
+            exit 1
+          fi
 
   # The WebUI as users get it: the minified release webroot from the build, plus the source.
   webui-tests:

@@ -158,14 +158,12 @@ const struct zd_kh *zd_kh_init(const char *config_path, bool is_ksu) {
 bool zd_kh_kernel_owns(void) { return atomic_load(&g_decided) && g_decision.kernel_owns; }
 
 static const char *susfs_code(uint8_t s) {
-    static const char *const c[] = {"detected", "absent", "no_answer", "not_probed"};
-    return s < 4 ? c[s] : "not_probed";
+    return zd_nth("detected\0absent\0no_answer\0not_probed", s < 4 ? s : 3);
 }
 
 char *zd_kh_status_text(const struct zd_kh *d) {
-    static const char *const modes[] = {"auto", "on", "off"};
     return xasprintf("schema=1\nmode=%s\nsusfs=%s\nsusfs_version=%s\nunmount_owner=%s\n",
-                     modes[d->mode], susfs_code(d->susfs),
+                     zd_nth("auto\0on\0off", d->mode), susfs_code(d->susfs),
                      d->susfs == SUSFS_DETECTED ? d->version : "",
                      d->kernel_owns ? "kernel" : "krizygisk");
 }
@@ -177,8 +175,7 @@ void zd_kh_write_status(const char *dir, const struct zd_kh *d) {
 }
 
 void zd_kh_susfs_debug(struct sb *b, const struct zd_kh *d) {
-    static const char *const names[] = {"Detected", "Absent", "NoAnswer", "NotProbed"};
-    sb_adds(b, names[d->susfs < 4 ? d->susfs : 3]);
+    sb_adds(b, zd_nth("Detected\0Absent\0NoAnswer\0NotProbed", d->susfs < 4 ? d->susfs : 3));
     if (d->susfs == SUSFS_DETECTED) {
         sb_addc(b, '(');
         sb_add_debug_str(b, d->version);

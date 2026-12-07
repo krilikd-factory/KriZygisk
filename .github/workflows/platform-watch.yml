@@ -1,0 +1,36 @@
+name: Platform watch
+
+# K9, once a week: Zygote.java of every open AOSP release branch (android16 and later, main),
+# GrapheneOS and LineageOS, read from their public sources, against the JNI signature table
+# (loader/test/jni_sigs_host/platforms.txt). A signature the table lacks opens or updates one
+# issue labelled platform-watch; it is closed when the table has them all. Read-only towards the
+# sources; only this workflow's own token, no secrets.
+on:
+  schedule:
+    - cron: '41 4 * * 3'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Only print the report (no issue)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/platform_watch.py --self-test
+          if [ "${{ inputs.check_only }}" = "true" ]; then
+            python3 .github/scripts/platform_watch.py
+          else
+            python3 .github/scripts/platform_watch.py --issue
+          fi

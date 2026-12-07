@@ -24,11 +24,9 @@
 #define AID_APP_END 19999u
 
 const char *zd_load_error_code(uint8_t e) {
-    static const char *const codes[] = {"none",      "io",          "permission",
-                                        "too_large", "not_utf8",    "nul",
-                                        "malformed", "bad_package", "bad_value",
-                                        "packages_list"};
-    return e < sizeof(codes) / sizeof(*codes) ? codes[e] : "none";
+    return zd_nth("none\0io\0permission\0too_large\0not_utf8\0nul\0malformed\0bad_package\0"
+                  "bad_value\0packages_list",
+                  e < 10 ? e : 0);
 }
 
 const char *zd_rc_code(struct zd_rc r) {

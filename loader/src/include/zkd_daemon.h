@@ -34,6 +34,7 @@ enum zkd_action {
     ZKD_REFRESH_MODULES,
     ZKD_REGISTER_ZN_COMPANION_BROKER,
     ZKD_REPORT_MODULE_LOADS,
+    ZKD_REPORT_LAUNCH_TIME,
 };
 
 /// Per-module result codes for zkd_report_module_loads (settings.rs `LoadResult`).
@@ -102,6 +103,10 @@ void zkd_report_zn_module(const char *lib_path, size_t len, bool injected);
 
 int zkd_get_module_dir(size_t index);
 void zkd_zygote_restart(void);
+
+/// K13: how long this app start spent in KriZygisk before specializing, in µs. Fire and
+/// forget: no answer is read, so the app never waits for the daemon here.
+void zkd_report_launch_time(uint32_t us);
 void zkd_system_server_started(void);
 int zkd_get_shared_memory_fd(void);
 void zkd_unmap_shared_memory(void);

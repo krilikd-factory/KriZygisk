@@ -17,8 +17,7 @@
 static int g_root = ROOT_NONE;
 
 const char *zd_root_name(int r) {
-    static const char *const n[] = {"None", "TooOld", "Multiple", "APatch", "KernelSU", "Magisk"};
-    return r >= 0 && r <= ROOT_MAGISK ? n[r] : "None";
+    return zd_nth("None\0TooOld\0Multiple\0APatch\0KernelSU\0Magisk", r >= 0 && r <= ROOT_MAGISK ? r : 0);
 }
 
 int zd_root_get(void) { return g_root; }

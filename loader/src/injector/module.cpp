@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <lsplt.hpp>
@@ -283,25 +284,27 @@ bool ZygiskContext::plt_hook_commit() {
 // idmaps and ART's boot image memfd. Zygote opens those before our snapshot, so
 // they never reach this check, and the list mirrors the static allowlist alone
 // rather than growing a second copy of those rules.
-static constexpr const char *kAllowedFdTargets[] = {
-    "/dev/null",
-    "/sys/kernel/debug/tracing/trace_marker",
-    "/sys/kernel/tracing/trace_marker",
-    "/system/framework/framework-res.apk",
-    "/dev/urandom",
-    "/dev/ion",
-    "/dev/dri/renderD129",
-    "/dev/stune/foreground/tasks",
-    "/dev/blkio/tasks",
-    "/metadata/aconfig/maps/system.package.map",
-    "/metadata/aconfig/maps/system.flag.map",
-    "/metadata/aconfig/boot/system.val",
-};
+//
+// One string of NUL-separated paths, ended by an empty one: an array of pointers would add a
+// pointer and a relocation per entry to every libzygisk.so.
+static constexpr char kAllowedFdTargets[] =
+    "/dev/null\0"
+    "/sys/kernel/debug/tracing/trace_marker\0"
+    "/sys/kernel/tracing/trace_marker\0"
+    "/system/framework/framework-res.apk\0"
+    "/dev/urandom\0"
+    "/dev/ion\0"
+    "/dev/dri/renderD129\0"
+    "/dev/stune/foreground/tasks\0"
+    "/dev/blkio/tasks\0"
+    "/metadata/aconfig/maps/system.package.map\0"
+    "/metadata/aconfig/maps/system.flag.map\0"
+    "/metadata/aconfig/boot/system.val\0";
 
 static constexpr size_t kFdTargetMax = 256;
 
 static bool is_allowed_fd_target(const char *target) {
-    for (const char *allowed : kAllowedFdTargets) {
+    for (const char *allowed = kAllowedFdTargets; *allowed; allowed += strlen(allowed) + 1) {
         if (strcmp(target, allowed) == 0) return true;
     }
     return false;
@@ -579,6 +582,9 @@ void ZygiskContext::run_modules_post() {
 }
 
 void ZygiskContext::app_specialize_pre() {
+    // K13: launch time, from here to the end of the module pre-callbacks (README "Launch time").
+    timespec t0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     uid_t uid = args.app->uid;
     const uid_t app_id = uid % 100000;
     bool is_isolated_aid =
@@ -632,7 +638,18 @@ void ZygiskContext::app_specialize_pre() {
     }
 
     flags |= APP_SPECIALIZE;
-    if (!skip_zygiskd && !excluded) run_modules_pre();
+    if (!skip_zygiskd && !excluded) {
+        run_modules_pre();
+        // One app start in four reports (pids are sequential enough to sample evenly), so
+        // three in four make no extra connection. Still Zygote's root child here; after
+        // specializing the app could not reach the daemon.
+        if ((getpid() & 3) == 0) {
+            timespec t1;
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            zygiskd::ReportLaunchTime(static_cast<uint32_t>((t1.tv_sec - t0.tv_sec) * 1000000 +
+                                                            (t1.tv_nsec - t0.tv_nsec) / 1000));
+        }
+    }
 }
 
 void ZygiskContext::app_specialize_post() {

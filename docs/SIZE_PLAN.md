@@ -316,3 +316,41 @@ Release ZIP: 989,517 → 983,860 bytes (−5,657).
   −156 / ±0 / −88 against the line above; `baseline.json` lowered. Against the v3.3 release ZIP
   (579,465 / 431,829 / 628,169 / 524,201): −1,102 / −1,394 / −2,886 / −798 bytes, 4 KiB blocks
   157/121/169/143 → 156/120/168/143; release ZIP 986,311 → 984,410 bytes.
+
+## Stage 7 results (measured, installed bytes, all ABIs; 2026-12-07)
+Baseline: a7ae59d (`baseline.json` as committed there, which the local build of that tree
+matched). After: the v3.4 work of this stage, paid for inside the same budget.
+
+| ABI | a7ae59d | After | Δ | 4 KiB blocks |
+|---|---:|---:|---:|---|
+| arm64-v8a | 578,363 | 577,979 | −384 | 156 → 156 |
+| armeabi-v7a | 430,435 | 430,367 | −68 | 120 → 120 |
+| x86_64 | 625,283 | 624,907 | −376 | 168 → 168 |
+| riscv64 | 523,403 | 522,931 | −472 | 143 → 143 |
+
+Release ZIP: 984,387 → 1,018,316 bytes (+33,929): the installer's eleven extra languages
+(`i18n/<lang>.sh` and their SHA-256, about 31 KB compressed) are read from the ZIP during the
+install and never extracted, so they cost download bytes only. `.github/`, `tools/`,
+`loader/test/` and `docs/` are not in the ZIP.
+
+What grew (arm64): zygiskd +24 (launch.status, the `zygisk_only` plan, the new action),
+libzygisk.so +16 (one app start in four reports its time), diagnostics.sh +776 (`json`, the
+status.json snapshot). The WebUI's Zygisk-only switch is inside the WebUI line below.
+
+What paid for it:
+- **String tables instead of pointer arrays in zygiskd** (`zd_nth`): action names, config keys,
+  root sources, exclusion and kernel-hiding texts are one NUL-separated string each; on 64-bit
+  every entry saves its pointer and its relocation (less on armeabi-v7a, whose pointers are 4 B).
+  The injector's allowed-fd list likewise.
+- **WebUI**: the settings rows are built from one table in script.js (`TOGGLES`) instead of a
+  copy per row in index.html; SVG paths of each icon merged into one `d`; custom-property values
+  in the minified CSS lose spaces after `:` and `,` and long hex colours (`tightenCustomProps`,
+  release only). index.html −999, script.js −25, style.css −176.
+- **sepolicy.rule**: one rule with a target set for `proc` and `nsfs` (K16 narrowed the
+  permissions to `getattr open read`; same bytes as the two rules it replaces).
+- **diagnostics.sh**: the status file list is one glob, shared by the report and `json`.
+
+`baseline.json` lowered with `--update` (every ABI smaller, no growth allowed). Not done for
+size: the WebUI in ASB's 13 languages (K20): eleven more string tables would add about
+20–25 KB installed even compressed, against a budget that may not grow; the installer carries
+the languages instead.

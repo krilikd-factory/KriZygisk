@@ -13,6 +13,8 @@
 #   diagnostics.sh export          build a report archive in /sdcard/Download (on request only)
 #   diagnostics.sh sigs            Zygote's three native signatures on this device (dexdump of
 #                                  framework.jar) and whether KriZygisk's table has each
+#   diagnostics.sh json            every status file as one JSON document (also kept as
+#                                  <work dir>/status.json)
 #
 # Everything stays under /data/adb/krizygisk/diag (root only, 0700). Nothing runs in the
 # background and nothing is sent anywhere. Previous-boot evidence keeps only tombstones of
@@ -409,6 +411,24 @@ n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
   done
 }
 
+# K22: every status file of the work directory as one JSON document (schema 1), printed and
+# kept as status.json. A snapshot of the files at this moment, made on request: the *.status
+# files stay the source (ASB reads them). Values are strings (quotes, backslashes and control
+# characters dropped: no status value has them), `module` and `suspended` are arrays, `_mtime`
+# is the file's time (seconds since 1970): older than boot_time means stale.
+SF='module.prop monitor_mode *.status'  # relative to the work directory
+status_json() {
+  (cd "$WORK_DIR" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done) 2>/dev/null |
+  awk -v b="$(boot_id)" -v t="$(sed -n 's/^btime //p' /proc/stat)" '
+function q(s){gsub(/["\\[:cntrl:]]/,"",s);return "\""s"\""}
+function e(k){if(n){printf "%s%s:{%s",c,q(n),o;for(k in L)printf ",%s:[%s]",q(k),L[k];printf "}";c=","}split("",L);split("",S)}
+BEGIN{printf "{\"schema\":1,\"boot_id\":%s,\"boot_time\":%d,\"files\":{",q(b),t}
+/^@/{e();n=substr($1,2);o="\"_mtime\":"$2+0;next}
+i=index($0,"="){k=substr($0,1,i-1);v=q(substr($0,i+1));if(k~/^(module|suspended)$/){L[k]=L[k]S[k]v;S[k]=","}else o=o","q(k)":"v;next}
+n=="monitor_mode"&&NF{o=o",\"mode\":"q($0)}
+END{e();print "}}"}' | tee "$WORK_DIR/status.json.tmp" && mv "$WORK_DIR/status.json.tmp" "$WORK_DIR/status.json"
+}
+
 export_report() {
   prepare || exit 1
   stamp=$(date +%Y%m%d-%H%M%S)
@@ -418,9 +438,7 @@ export_report() {
   tmp="$DIAG/report-$stamp"
   rm -rf "$tmp" && mkdir -p "$tmp" || exit 1
   status > "$tmp/status.txt" 2>&1
-  for f in kernel_hiding.status crash_protection.status modules.status watcher.status safe-resetprop.status module.prop zn_modules_state monitor_mode boot_guard.status; do
-    [ -f "$WORK_DIR/$f" ] && cp "$WORK_DIR/$f" "$tmp/" 2>/dev/null
-  done
+  (cd "$WORK_DIR" && cp $SF zn_modules_state "$tmp/") 2>/dev/null
   grep -v '^exclude_apps=' "$WORK_DIR/config.prop" > "$tmp/config.prop" 2>/dev/null
   for d in "$MODULES_DIR"/*; do
     [ -d "$d/zygisk" ] || [ -f "$d/zn_modules.txt" ] || continue
@@ -434,6 +452,7 @@ export_report() {
     echo "abi=$(getprop ro.product.cpu.abi)"
   } > "$tmp/system.txt"
   sigs > "$tmp/zygote-sigs.txt" 2>&1
+  status_json > "$tmp/status.json" 2>/dev/null
   # The whole buffer, with what it says about itself: an empty logcat.txt can then be told apart
   # (logcat failed, the buffer starts after the event, or the lines were never written).
   logcat -d -v threadtime 2>"$tmp/logcat.err" > "$tmp/logcat.all"; lrc=$?
@@ -466,6 +485,7 @@ case "$1" in
   status) status; exit $? ;;
   export) export_report ;;
   sigs) sigs ;;
+  json) status_json ;;
   guard) guard ;;
   safe-now) safe_now ;;
   guard-clear) guard_clear ;;

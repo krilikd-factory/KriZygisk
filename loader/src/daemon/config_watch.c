@@ -42,8 +42,7 @@
 enum { ERR_INIT = 1, ERR_WATCH = 2, ERR_POLL = 3, ERR_READ = 4 };
 
 const char *zd_wm_code(uint8_t m) {
-    static const char *const c[] = {"starting", "inotify", "degraded", "error", "stopped"};
-    return m < 5 ? c[m] : "starting";
+    return zd_nth("starting\0inotify\0degraded\0error\0stopped", m < 5 ? m : 0);
 }
 
 const char *zd_ws_code(uint8_t w) {
