@@ -60,7 +60,7 @@ const I18N = {
     ms_rejected: "Отклонён",
     ms_suspended: "Отключён до перезагрузки",
     suspended_banner: "{names}: уронил Zygote или system_server, отключён до перезагрузки",
-    report_button: "Сохранить отчёт в «Загрузки»",
+    report_button: "Отчёт в «Загрузки»",
     report_saved: "Отчёт сохранён в «Загрузки»",
     report_failed: "Не удалось собрать отчёт",
     copy_info: "Скопировать сведения",
