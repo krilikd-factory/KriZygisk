@@ -18,7 +18,8 @@ on:
 
 # id-token and attestations: the build provenance of the release ZIP (GitHub artifact
 # attestation, Sigstore-signed with no key of ours). Anyone checks a downloaded ZIP with
-#   gh attestation verify KriZygisk-<tag>-release.zip --repo krilikd-factory/KriZygisk
+#   gh attestation verify KriZygisk-<tag>-*-release.zip --repo krilikd-factory/KriZygisk
+# (README, step 1; the release text gets the same line from the template in "Tag and notes").
 permissions:
   contents: write
   id-token: write
@@ -49,6 +50,11 @@ jobs:
           [ -n "$tag" ] || { echo "::error::verName not found in build.gradle.kts"; exit 1; }
           notes="docs/release-notes/$tag.md"
           [ -s "$notes" ] || { echo "::error::$notes is missing"; exit 1; }
+          # Release-text template: every release ends with how to check the ZIP's origin (the
+          # attestation made below), unless its note already says it. The file stays unchanged.
+          out="$RUNNER_TEMP/notes-$tag.md"; cp "$notes" "$out"
+          grep -q 'gh attestation verify' "$notes" || printf '\n---\n\n🔏 **Verify the ZIP · Проверка ZIP** (GitHub build attestation, `gh` CLI):\n\n```sh\ngh attestation verify KriZygisk-%s-*-release.zip --repo %s\n```\n' "$tag" "$GITHUB_REPOSITORY" >> "$out"
+          notes=$out
           if gh release view "$tag" >/dev/null 2>&1; then
             if [ "${{ inputs.notes_only }}" = true ]; then
               gh release edit "$tag" --notes-file "$notes"
