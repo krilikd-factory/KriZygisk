@@ -48,14 +48,18 @@ The README does not show the module card cover. `python3 docs/banner/build_svg.p
 docs/banner/github.svg` writes a separate, symmetric banner in the layout of the ASB and KRILIKD
 banners (name and subtitle centred at the top, the icon in the middle of the helix);
 `node docs/banner/render.js docs/banner/github.svg docs/assets/banner-github.png` renders it (then the
-same 192-colour step as `render.sh`). The animated README cover `docs/assets/readme-banner.svg` (with the strip `readme-link-1..3.svg`) is built
-from it by AutoSystemBoost `docs/assets/brand/build_covers.py`, with the "one system" strip
-shared by the three projects. `banner.png` (the card cover) is not changed by either.
+same 192-colour step as `render.sh`). Since 07.12.2026 the README cover is the Telegram release banner
+below, so GitHub and the group show the same picture: the animated `docs/assets/readme-cover.svg` (with
+the strip `readme-link-1..3.svg`) is built from `docs/assets/banner-post.png` by AutoSystemBoost
+`docs/assets/brand/build_covers.py`, with the "one system" strip shared by the three projects. The
+new file name keeps GitHub's image proxy from serving the old cover. `banner.png` (the card cover) is
+not changed by either.
 
 ## Telegram release banner
 
 `sh docs/banner/render_post.sh` writes `docs/assets/banner-post.png`: the GitHub layout (`build_svg.py
 --post`, helix and icon raised) with five Liquid Glass feature pills a side (`build_post.py`, facts
 from the README feature table), like the ASB and KRILIKD post banners. The group release post
-(AutoSystemBoost `build-test.yml`, `krizygisk_group`) uses it; `/banner.png` is the module card
+(AutoSystemBoost `build-test.yml`, `krizygisk_group`), the README cover and the top of every GitHub
+release (`release.yml`, "Tag and notes") use it; `/banner.png` is the module card
 cover and stays only as the fallback for older refs.

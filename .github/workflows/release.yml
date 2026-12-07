@@ -53,6 +53,17 @@ jobs:
           # Release-text template: every release ends with how to check the ZIP's origin (the
           # attestation made below), unless its note already says it. The file stays unchanged.
           out="$RUNNER_TEMP/notes-$tag.md"; cp "$notes" "$out"
+          # The release banner on top: the same picture as the group post and the README cover
+          # (docs/assets/banner-post.png). It takes the place of the small icon a note opens with.
+          grep -q 'banner-post.png' "$notes" || python3 -I - "$out" "$GITHUB_REPOSITORY" <<'PY'
+          import re, sys
+          path, repo = sys.argv[1], sys.argv[2]
+          text = open(path, encoding="utf-8").read()
+          text = re.sub(r'\A\s*<p align="center">\s*<img [^>]*icon\.svg[^>]*>\s*</p>\s*', "", text, count=1)
+          banner = (f'<p align="center"><img src="https://raw.githubusercontent.com/{repo}/master/docs/assets/banner-post.png" '
+                    'alt="KriZygisk — Zygisk for every root" width="100%"></p>\n\n')
+          open(path, "w", encoding="utf-8").write(banner + text)
+          PY
           grep -q 'gh attestation verify' "$notes" || printf '\n---\n\n🔏 **Verify the ZIP · Проверка ZIP** (GitHub build attestation, `gh` CLI):\n\n```sh\ngh attestation verify KriZygisk-%s-*-release.zip --repo %s\n```\n' "$tag" "$GITHUB_REPOSITORY" >> "$out"
           # The "Works with" footer every release of the three projects ends with (plan C5, the
           # same block as ASB's docs/RELEASE_FOOTER.md): a release is often opened by a direct link,
