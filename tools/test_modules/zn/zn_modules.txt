@@ -1,2 +1,0 @@
-name=zygote zn/arm64-v8a.so
-name=zygote zn/x86_64.so

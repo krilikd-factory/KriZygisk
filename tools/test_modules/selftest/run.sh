@@ -18,7 +18,7 @@ for a in ('x86_64', 'x86'):
     for b in ('busybox', 'magisk', 'magiskpolicy', 'magiskboot', 'magiskinit'):
         z.writestr('lib/%s/lib%s.so' % (a, b), 'x')
 PY
-echo x > "$W/setup.sh"
+printf '# Boot up\n' > "$W/setup.sh"  # the line e2e.sh adds KriZygisk's SELinux rules before
 cd "$W"
 run() { PATH="$W/bin:$PATH" FAKE_ST="$W/st" bash "$HERE/../e2e.sh" kz.zip mods m.apk setup.sh "$1" > "$1.log" 2>&1; }
 run good || { cat good.log; echo "FAIL e2e.sh fails on a working device"; exit 1; }

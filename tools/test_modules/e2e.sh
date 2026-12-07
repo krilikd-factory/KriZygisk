@@ -83,7 +83,13 @@ abi=$(sh_ getprop ro.product.cpu.abi | tr -d '\r')
 unzip -p "$APK" "lib/$abi/libbusybox.so" > "$W/busybox"
 for b in magisk magiskpolicy magiskboot magiskinit; do unzip -p "$APK" "lib/$abi/lib$b.so" > "$W/$b"; done
 [ "$abi" = x86_64 ] && unzip -p "$APK" "lib/x86/libmagisk.so" > "$W/magisk32"
-cp "$APK" "$W/magisk.apk"; cp "$SETUP" "$W/avd_setup.sh"
+cp "$APK" "$W/magisk.apk"
+# A real boot loads module SELinux rules in magiskinit. The live setup reloads the stock policy
+# each run and adds module rules only where it finds a preinit partition (not on Android 9), so
+# KriZygisk's rules are applied right after that reload, before Zygote starts.
+sed '/^# Boot up/i for r in /data/adb/modules_update/zygisksu/sepolicy.rule /data/adb/modules/zygisksu/sepolicy.rule; do [ -f "$r" ] \&\& ./magiskpolicy --live --apply "$r" 2>\&1; done' \
+  "$SETUP" > "$W/avd_setup.sh"
+grep -q 'zygisksu/sepolicy.rule' "$W/avd_setup.sh" || bad "Magisk's avd_setup.sh changed: no '# Boot up' line to add KriZygisk's SELinux rules before"
 adb push "$W"/* "$T/" >/dev/null
 sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-1.txt" 2>&1
 boot_wait || { bad "no boot after the Magisk live setup"; save_logs; exit 1; }
@@ -117,8 +123,6 @@ for m in zygisk unload zn; do adb push "$MODS/kz_test_$m.zip" "$T/" >/dev/null; 
 sh_ "magisk --install-module $T/kz.zip" > "$OUT/install-krizygisk.txt" 2>&1 || bad "KriZygisk install failed"
 for m in zygisk unload zn; do sh_ "magisk --install-module $T/kz_test_$m.zip" >> "$OUT/install-tests.txt" 2>&1 || bad "kz_test_$m install failed"; done
 for m in zygisk unload; do sh_ "echo $APP > /data/adb/modules_update/kz_test_$m/target"; done
-# A boot would load KriZygisk's SELinux rules (magiskinit); the live setup does not.
-sh_ "magiskpolicy --live --apply /data/adb/modules_update/zygisksu/sepolicy.rule" || bad "sepolicy.rule rejected"
 if [ "${KZ_E2E_BREAK:-0}" = 1 ]; then
   say "KZ_E2E_BREAK=1: emptying libzygisk.so, this run must fail"
   sh_ ': > /data/adb/modules_update/zygisksu/lib64/libzygisk.so'

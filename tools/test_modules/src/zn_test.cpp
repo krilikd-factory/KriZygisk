@@ -2,12 +2,16 @@
 // Not shipped; see zygisk_test.cpp. Loaded into Zygote through zn_modules.txt; logs (tag
 // KZTest, process zygote64):
 //   zn-inline ok|FAIL   inlineHook() on a function of this library: the call reaches the hook
-//   zn-plt ok|FAIL      pltHook() on this library's own import of getppid: the call reaches
-//                       the hook; Zygote's other libraries keep the real getppid
+//   zn-plt ok|FAIL      pltHook() on libandroid_runtime.so's import of getgrnam: its GOT slot
+//                       then holds the hook and the original comes back; the slot is read
+//                       from the library's own relocations. (Not this library's imports: it
+//                       was loaded by KriZygisk's custom linker, whose images PLT hooks do not
+//                       support, by design.)
 // Both hooks are undone right after the check, so nothing in Zygote stays changed.
 #include <android/log.h>
-#include <dlfcn.h>
-#include <unistd.h>
+#include <grp.h>
+#include <link.h>
+#include <string.h>
 
 #include "zygisk_next_api.h"
 
@@ -23,10 +27,50 @@ extern "C" __attribute__((noinline, visibility("default"))) int kz_zn_target(int
 namespace {
 
 int (*orig_target)(int) = nullptr;
-pid_t (*orig_getppid)() = nullptr;
+void *orig_getgrnam = nullptr;
 
 int hooked_target(int x) { return orig_target ? orig_target(x) + 1000 : -1; }
-pid_t hooked_getppid() { return 4244; }
+group *hooked_getgrnam(const char *) { return nullptr; }
+
+struct Lib {
+    const char *suffix;
+    ElfW(Addr) bias;
+    const ElfW(Phdr) *phdr;
+    ElfW(Half) phnum;
+};
+
+int find_lib(dl_phdr_info *info, size_t, void *data) {
+    auto *lib = static_cast<Lib *>(data);
+    size_t n = info->dlpi_name ? strlen(info->dlpi_name) : 0, m = strlen(lib->suffix);
+    if (n < m || strcmp(info->dlpi_name + n - m, lib->suffix) != 0) return 0;
+    lib->bias = info->dlpi_addr;
+    lib->phdr = info->dlpi_phdr;
+    lib->phnum = info->dlpi_phnum;
+    return 1;
+}
+
+// The GOT slot of an imported function, from DT_JMPREL (bionic keeps .dynamic unrelocated).
+void **plt_slot(const Lib &lib, const char *name) {
+    const ElfW(Dyn) *dyn = nullptr;
+    for (ElfW(Half) i = 0; i < lib.phnum; i++)
+        if (lib.phdr[i].p_type == PT_DYNAMIC) dyn = reinterpret_cast<const ElfW(Dyn) *>(lib.bias + lib.phdr[i].p_vaddr);
+    if (!dyn) return nullptr;
+    const ElfW(Sym) *symtab = nullptr;
+    const char *strtab = nullptr;
+    const ElfW(Rela) *rel = nullptr;
+    size_t relsz = 0;
+    for (; dyn->d_tag != DT_NULL; dyn++) {
+        if (dyn->d_tag == DT_SYMTAB) symtab = reinterpret_cast<const ElfW(Sym) *>(lib.bias + dyn->d_un.d_ptr);
+        if (dyn->d_tag == DT_STRTAB) strtab = reinterpret_cast<const char *>(lib.bias + dyn->d_un.d_ptr);
+        if (dyn->d_tag == DT_JMPREL) rel = reinterpret_cast<const ElfW(Rela) *>(lib.bias + dyn->d_un.d_ptr);
+        if (dyn->d_tag == DT_PLTRELSZ) relsz = dyn->d_un.d_val;
+    }
+    if (!symtab || !strtab || !rel) return nullptr;
+    for (size_t i = 0; i < relsz / sizeof(ElfW(Rela)); i++)
+        if (strcmp(strtab + symtab[ELF64_R_SYM(rel[i].r_info)].st_name, name) == 0)
+            return reinterpret_cast<void **>(lib.bias + rel[i].r_offset);
+    return nullptr;
+}
 
 void on_loaded(void *, const ZygiskNextAPI *api) {
     int (*volatile call)(int) = kz_zn_target;
@@ -38,15 +82,20 @@ void on_loaded(void *, const ZygiskNextAPI *api) {
     LOG("zn-inline %s hooked=%d plain=%d after=%d",
         r1 == ZN_SUCCESS && v == plain + 1000 && after == plain ? "ok" : "FAIL", v, plain, after);
 
-    Dl_info info{};
+    Lib lib{"/libandroid_runtime.so", 0, nullptr, 0};
+    dl_iterate_phdr(find_lib, &lib);
+    void **slot = lib.phdr ? plt_slot(lib, "getgrnam") : nullptr;
+    void *before = slot ? *slot : nullptr, *during = nullptr, *restored = nullptr;
     int r2 = ZN_FAILED;
-    pid_t p = -1;
-    if (dladdr((void *) on_loaded, &info) && info.dli_fbase) {
-        r2 = api->pltHook(info.dli_fbase, "getppid", (void *) hooked_getppid, (void **) &orig_getppid);
-        p = getppid();
-        if (r2 == ZN_SUCCESS && orig_getppid) api->pltHook(info.dli_fbase, "getppid", (void *) orig_getppid, nullptr);
+    if (slot) {
+        r2 = api->pltHook(reinterpret_cast<void *>(lib.bias), "getgrnam", (void *) hooked_getgrnam, &orig_getgrnam);
+        during = *slot;
+        if (r2 == ZN_SUCCESS) api->pltHook(reinterpret_cast<void *>(lib.bias), "getgrnam", orig_getgrnam, nullptr);
+        restored = *slot;
     }
-    LOG("zn-plt %s getppid=%d", r2 == ZN_SUCCESS && p == 4244 ? "ok" : "FAIL", (int) p);
+    const bool plt_ok = r2 == ZN_SUCCESS && during == (void *) hooked_getgrnam && orig_getgrnam == before && restored == before;
+    LOG("zn-plt %s slot=%d result=%d hooked=%d original=%d restored=%d", plt_ok ? "ok" : "FAIL",
+        slot != nullptr, r2, during == (void *) hooked_getgrnam, orig_getgrnam == before, restored == before);
 }
 
 }  // namespace
