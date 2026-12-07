@@ -10,7 +10,7 @@
 
 **Also updated · Также обновлено** <!-- delete what does not apply · удалите лишнее -->
 - [ ] README / README.ru
-- [ ] WebUI texts in every locale · тексты WebUI во всех языках
+- [ ] WebUI texts in RU and EN · тексты WebUI на RU и EN
 - [ ] Status contract and `diagnostics.sh` · контракт статуса и `diagnostics.sh`
 - [ ] UPSTREAM.md (a new difference from NeoZygisk · новое отличие от NeoZygisk)
 

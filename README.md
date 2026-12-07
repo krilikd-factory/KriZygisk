@@ -128,7 +128,7 @@ Not covered yet: arm64 in CI, Android 17 in the emulator (Magisk 31.1's live set
 |:---:|:---|
 | 0️⃣ | Remove any other Zygisk provider (ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk) in your root manager and reboot. Zygisk Next, NeoZygisk and NyaZygisk are replaced in place. |
 | 1️⃣ | Download the release ZIP from [Releases](https://github.com/krilikd-factory/KriZygisk/releases/latest) (or a fresh build from [CI artifacts](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster); use `release` for daily use and `debug` only to collect logs). Each ZIP has a `.sha256` file; a release ZIP published after v3.1 also carries a GitHub build attestation: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` proves it was built by this repository's Release workflow (no key of ours is involved). |
-| 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). The installer speaks the system language: English, Russian, German, Spanish, French, Italian, Portuguese, Turkish, Ukrainian, Chinese, Arabic, Armenian or Indonesian (the extra languages are read from the ZIP during the install and not installed; anything else is English). The WebUI stays Russian and English. |
+| 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). |
 | 3️⃣ | Reboot, then check the card: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
 
 | Requirement | Minimum |

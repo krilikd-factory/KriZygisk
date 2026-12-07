@@ -128,7 +128,7 @@ MeowZygisk по релизу v4 (2026-11-09; прочитан исходный �
 |:---:|:---|
 | 0️⃣ | Удалите другие Zygisk-провайдеры (ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk) в root-менеджере и перезагрузитесь. Zygisk Next, NeoZygisk и NyaZygisk заменяются на месте. |
 | 1️⃣ | Скачайте ZIP со страницы [релизов](https://github.com/krilikd-factory/KriZygisk/releases/latest) (или свежую сборку из [артефактов CI](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster): `release` — для повседневного использования, `debug` — только для сбора логов). У каждого ZIP есть файл `.sha256`; у релизного ZIP, выпущенного после v3.1, есть ещё аттестация сборки GitHub: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` подтверждает, что его собрал Release-workflow этого репозитория (свои ключи не нужны). |
-| 2️⃣ | Установите из своего root-менеджера: KernelSU или любой его форк (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch или Magisk/Kitsune Mask/Magisk Alpha (в Magisk встроенный Zygisk должен быть **выключен**). Установщик говорит на языке системы: английский, русский, немецкий, испанский, французский, итальянский, португальский, турецкий, украинский, китайский, арабский, армянский или индонезийский (дополнительные языки читаются из ZIP во время установки и не устанавливаются; для остальных — английский). WebUI остаётся на русском и английском. |
+| 2️⃣ | Установите из своего root-менеджера: KernelSU или любой его форк (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch или Magisk/Kitsune Mask/Magisk Alpha (в Magisk встроенный Zygisk должен быть **выключен**). |
 | 3️⃣ | Перезагрузитесь и проверьте карточку: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
 
 | Требование | Минимум |

@@ -325,8 +325,6 @@ jobs:
         run: python3 .github/scripts/upstream_watch.py --self-test
       - name: Platform watch parser (Zygote.java to JNI signatures)
         run: python3 .github/scripts/platform_watch.py --self-test
-      - name: Installer languages (every text, 11 languages besides English and Russian)
-        run: python3 module/test/installer_i18n/check.py
       - name: Emulator e2e script against a fake adb (passes when working, fails when broken)
         run: bash tools/test_modules/selftest/run.sh
       - name: Other Zygisk implementations and leftovers (customize.sh, ash and mksh)

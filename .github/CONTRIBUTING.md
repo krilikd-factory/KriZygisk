@@ -21,7 +21,7 @@
 - The installed size must not grow: `python3 module/test/size_budget/check.py <release ZIP>` fails the build on
   any growth per ABI ([size plan](../docs/SIZE_PLAN.md)).
 - When you change a feature, update its counterparts: the English and Russian READMEs, the WebUI
-  texts in every locale, the status contract (`*.status`, `status.json`) and `diagnostics.sh`.
+  texts in both locales (RU, EN), the status contract (`*.status`, `status.json`) and `diagnostics.sh`.
 - Never add serial numbers, IMEI, account data, network identifiers or logs to the repository.
 
 **Tests.** Build, then run the host tests from the repository root. The daemon and monitor tests
@@ -40,7 +40,7 @@ The full list is the `host-tests` job of [ci.yml](workflows/ci.yml); CI also run
 the fuzz targets and the emulator end-to-end test. A pull request that fails them is not merged.
 
 **Language.** Code, comments and commit messages in English; user texts in English and Russian
-(the WebUI also in its other locales).
+(the WebUI and the installer have no other languages).
 
 **License.** Contributions are accepted under the project's license, GPL-3.0
 ([LICENSE](../LICENSE)).
@@ -62,7 +62,7 @@ the fuzz targets and the emulator end-to-end test. A pull request that fails the
   пишите *unknown* вместо догадки. Каждое отличие от NeoZygisk записано в [UPSTREAM.md](../UPSTREAM.md).
 - Размер установленного модуля не должен расти: `python3 module/test/size_budget/check.py <ZIP релиза>`
   валит сборку при любом росте на любой ABI ([план размера](../docs/SIZE_PLAN.md)).
-- Меняя функцию, обновите её двойников: английский и русский README, тексты WebUI во всех языках,
+- Меняя функцию, обновите её двойников: английский и русский README, тексты WebUI на обоих языках (RU, EN),
   контракт статуса (`*.status`, `status.json`) и `diagnostics.sh`.
 - Не добавляйте в репозиторий серийные номера, IMEI, данные аккаунтов, сетевые идентификаторы и логи.
 
@@ -82,6 +82,6 @@ node module/test/webui/run.js
 фаззинг и сквозной тест на эмуляторе. Pull request, который их не проходит, не вливается.
 
 **Язык.** Код, комментарии и сообщения коммитов — по-английски; тексты для пользователя — по-английски
-и по-русски (WebUI — и на остальных своих языках).
+и по-русски (других языков у WebUI и установщика нет).
 
 **Лицензия.** Правки принимаются под лицензией проекта GPL-3.0 ([LICENSE](../LICENSE)).

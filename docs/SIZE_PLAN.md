@@ -320,7 +320,7 @@ Release ZIP: 989,517 → 983,860 bytes (−5,657).
 ## Stage 7 results (measured, installed bytes, all ABIs; 2026-12-07)
 Baseline: a7ae59d (`baseline.json` as committed there, which the local build of that tree
 matched). After: the v3.4 work of this stage (Zygisk only, launch.status, `diagnostics.sh json`,
-installer languages, narrowed sepolicy) merged with the exec gate kernel module loader (K6),
+narrowed sepolicy) merged with the exec gate kernel module loader (K6),
 all paid for inside the same budget. Measured on the release build of the merge.
 
 | ABI | a7ae59d | After | Δ | 4 KiB blocks |
@@ -330,10 +330,9 @@ all paid for inside the same budget. Measured on the release build of the merge.
 | x86_64 | 625,283 | 624,838 | −445 | 168 → 168 |
 | riscv64 | 523,403 | 522,862 | −541 | 143 → 143 |
 
-Release ZIP: 984,387 → 1,016,721 bytes (+32,334). The installer's eleven extra languages
-(`i18n/<lang>.sh` and their SHA-256, about 31 KB compressed) are read from the ZIP during the
-install and never extracted, so they cost download bytes only; customize.sh and verify.sh now
-ship without whole-line comments and blank lines (−2 KB compressed, never installed either).
+Release ZIP: 984,387 → 985,341 bytes (+954): the larger diagnostics.sh and README, less
+customize.sh and verify.sh shipped without whole-line comments and blank lines (−2 KB
+compressed; they are never installed). The installer stays Russian and English.
 `.github/`, `tools/`, `loader/test/`, `docs/` and exec gate `.ko` files are not in the ZIP.
 
 What grew (arm64): diagnostics.sh 18,354 → 19,737 (+1,383: `lkm`, which loads the exec gate
@@ -363,7 +362,4 @@ What paid for it (same behaviour; the host tests run on the new files):
 - **sepolicy.rule**: one rule with a target set for `proc` and `nsfs` (K16 narrowed the
   permissions to `getattr open read`; same bytes as the two rules it replaces).
 
-`baseline.json` set to these figures with `--update` (every ABI smaller than a7ae59d). Not done
-for size: the WebUI in ASB's 13 languages (K20): eleven more string tables would add about
-20–25 KB installed even compressed, against a budget that may not grow; the installer carries
-the languages instead.
+`baseline.json` set to these figures with `--update` (every ABI smaller than a7ae59d).
