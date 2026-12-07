@@ -32,13 +32,13 @@ jobs:
       # 1. SETUP ENVIRONMENT
       # ====================================================================
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: "recursive"
           fetch-depth: 0 # Needed for versioning from git history
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: "zulu"
           java-version: "21"
@@ -48,12 +48,12 @@ jobs:
       # runner image has a Node today, but without one the build falls back to a line squeeze
       # and ships a WebUI about 14 KB larger (flagged as a warning in the run summary).
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4.0.1
+        uses: android-actions/setup-android@v4.0.4
         with:
           cmdline-tools-version: 14742923
           packages: ''
@@ -101,7 +101,7 @@ jobs:
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" tools/bti_probe/build.sh "$RUNNER_TEMP/bti_probe"
 
       - name: Upload BTI probe
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KriZygisk-bti-probe
           path: ${{ runner.temp }}/bti_probe/KriZygisk-bti-probe.zip
@@ -120,7 +120,7 @@ jobs:
           done
 
       - name: Upload test modules
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KriZygisk-test-modules
           path: ${{ runner.temp }}/test_modules/kz_test_*.zip
@@ -148,31 +148,31 @@ jobs:
           unzip "$DEBUG_ZIP" -d "debug-artifact"
 
       - name: Upload Release Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.prepare_artifacts.outputs.RELEASE_NAME }}
           path: release-artifact/
 
       - name: Upload Debug Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.prepare_artifacts.outputs.DEBUG_NAME }}
           path: debug-artifact/
 
       - name: Upload ZIP checksums
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KriZygisk-sha256
           path: module/build/outputs/release/*.sha256
 
       - name: Upload Release Symbols
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-symbols
           path: module/build/symbols/release/
 
       - name: Upload Debug Symbols
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: debug-symbols
           path: module/build/symbols/debug/
@@ -280,7 +280,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: "recursive"
           fetch-depth: 0 # common_host and elf_sym_host compare against older revisions
@@ -350,7 +350,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: "recursive"
 
@@ -365,7 +365,7 @@ jobs:
 
       - name: Upload the inputs that failed
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-findings
           path: ${{ runner.temp }}/kz_fuzz.*/crash_*/
@@ -382,24 +382,24 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: "recursive"
           fetch-depth: 0 # the version comes from the git history
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: "zulu"
           java-version: "21"
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4.0.1
+        uses: android-actions/setup-android@v4.0.4
         with:
           cmdline-tools-version: 14742923
           packages: ''
@@ -437,15 +437,15 @@ jobs:
     needs: build
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Download the release build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: KriZygisk-v*-release
           path: release-artifact
@@ -495,17 +495,17 @@ jobs:
       AVD_SETUP_SHA256: b5735be0111720912f5d92f0f73661e72f88e7558eceb0b800eeb7a354078167
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download the release build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: KriZygisk-v*-release
           path: release-artifact
           merge-multiple: true
 
       - name: Download the test modules
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: KriZygisk-test-modules
           path: test-modules
@@ -541,7 +541,7 @@ jobs:
 
       - name: Upload e2e logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-logs-api${{ matrix.api }}
           path: e2e-out/
