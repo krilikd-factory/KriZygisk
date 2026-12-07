@@ -46,6 +46,8 @@ public:
     // Public methods for state modification
     const Status& get_status() const;
     void notify_injected();
+    /// The injected Zygote exited (pidfd): it is not injected any more until a new one is.
+    void notify_zygote_exited();
     void notify_system_server_started();
     void set_daemon_info(std::string_view info);
     void set_daemon_crashed(std::string_view error);

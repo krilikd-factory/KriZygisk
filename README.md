@@ -183,7 +183,8 @@ APatch and Magisk always keep KriZygisk's own unmounting. The setting applies af
 On a KRILIKD kernel built with the opt-in **exec gate** (`CONFIG_KRILIKD_EXEC_GATE`), the monitor no longer traces init for the whole boot. The kernel holds Zygote for a moment right after `execve()` and tells the monitor, which attaches to Zygote directly; from there the hand-off to the injector is the same as before. init is not stopped on every fork, and nothing traces init anymore.
 
 - Used automatically when `/dev/krilikd_exec_gate` exists; `exec_gate=off` in config.prop keeps the old init tracing.
-- Fail-safe in the kernel: a held task continues after 3 s on its own, closing the device (monitor exit or crash) lets everything go, and more than 5 gated execs in a minute switch the gate off for the boot. The monitor then falls back to tracing init.
+- Once Zygote is injected the monitor disarms the gate and watches that Zygote (pidfd); when it exits, the gate is armed again at once, so the restarted Zygote is caught (one that slips through gets a live attach a few seconds later). While disarmed the kernel holds and counts nothing, so other programs that run `app_process` again cannot push the gate into its safe mode.
+- Fail-safe in the kernel: a held task continues after 3 s on its own, closing the device (monitor exit or crash) lets everything go, and more than 5 counted gated execs in a minute switch the gate off for the boot (since KRILIKD 2026.12.07 only Zygote starts by init and execs not released in time count). The monitor then falls back to tracing init.
 - The Action button shows `exec_gate` or `ptrace_init` in its *Zygote caught by* row. Every other kernel keeps working as before.
 
 ## 🪝 PLT hooks for ZN modules

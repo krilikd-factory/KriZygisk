@@ -41,6 +41,10 @@ void ZygoteAbiManager::notify_injected() {
     status_.zygote_injected = true;
 }
 
+void ZygoteAbiManager::notify_zygote_exited() {
+    status_.zygote_injected = false;
+}
+
 void ZygoteAbiManager::notify_system_server_started() {
     counter.count = 0;
 }

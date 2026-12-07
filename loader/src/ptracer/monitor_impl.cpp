@@ -16,6 +16,7 @@
 
 #include "daemon.hpp"
 #include "files.hpp"
+#include "gate_idle.hpp"
 #include "logging.hpp"
 #include "monitor.hpp"
 #include "utils.hpp"
@@ -85,7 +86,11 @@ void AppMonitor::reset_boot_milestones() {
 // HyperOS). Only in ptrace mode - with the exec gate init is never traced - and only when the
 // injected Zygote can be watched through a pidfd, so that its restart is still caught.
 void AppMonitor::try_auto_detach_init() {
-    if (gate_mode_ || tracing_state_ != TRACING || !is_detach_init_enabled()) return;
+    if (gate_mode_) {
+        try_idle_gate();  // the gate's counterpart: disarm it instead of releasing init
+        return;
+    }
+    if (tracing_state_ != TRACING || !is_detach_init_enabled()) return;
     if (!zygote_.get_status().zygote_injected || !system_server_started_) return;
 #if defined(__LP64__)
     if (hyos_spawner_present_ && !hyos_spawner_ready_) {
@@ -111,11 +116,79 @@ void AppMonitor::try_auto_detach_init() {
     request_stop(kDetachedAfterBootReason);
 }
 
-// The watched Zygote is gone: trace init again at once, so its restart is caught as at boot.
-// A Zygote init already forked before the seize is picked up by a live attach (rearm), now and
-// once more a few seconds later.
+// Exec gate mode, once Zygote is injected (and hyos_spawner caught on HyperOS): nothing needs
+// gating until that Zygote dies, so the gate is disarmed and a pidfd watches the Zygote. While
+// disarmed, the kernel holds nothing and counts nothing: other processes that run app_process
+// again (shell tools, other Zygisk helpers) can no longer push the gate into its safe mode,
+// which on the Ace 6 tripped a minute into every boot. Without a pidfd, or with more than one
+// Zygote of this ABI, the gate stays armed as before. monitor_mode stays "exec_gate".
+void AppMonitor::try_idle_gate() {
+    gate_idle::State s;
+    s.gate_mode = gate_mode_;
+    s.tracing = tracing_state_ == TRACING;
+    s.idle = gate_idle_;
+    s.zygote_injected = zygote_.get_status().zygote_injected;
+#if defined(__LP64__)
+    s.hyos_spawner_present = hyos_spawner_present_;
+    s.hyos_spawner_ready = hyos_spawner_ready_;
+#endif
+    auto decision = gate_idle::decide(s);
+    if (decision == gate_idle::Idle::NotApplicable) return;
+    if (decision == gate_idle::Idle::WaitHyos) {
+        LOGI("exec gate: waiting for hyos_spawner before disarming");
+        detach_timer_.Arm(kHyosSpawnerWaitSeconds);
+        return;
+    }
+    detach_timer_.Disarm();
+    auto zygotes = zygote_.running_zygotes();
+    s.zygotes = zygotes.size();
+    if (gate_idle::decide(s) != gate_idle::Idle::Disarm) {
+        LOGW("exec gate: %zu zygote processes for this ABI, keeping the gate armed", zygotes.size());
+        return;
+    }
+    if (!zygote_watch_.Watch(zygotes[0]) || !event_loop_.RegisterHandler(zygote_watch_, EPOLLIN)) {
+        zygote_watch_.Clear();
+        LOGW("exec gate: cannot watch zygote %d (no pidfd), keeping the gate armed", zygotes[0]);
+        return;
+    }
+    if (!gate_handler_.command("disarm")) {
+        zygote_watch_.Clear();
+        return;
+    }
+    gate_idle_ = true;
+    LOGI("exec gate disarmed: zygote %d injected, armed again when it exits", zygotes[0]);
+}
+
+// The watched Zygote is gone. Exec gate mode: arm the gate again at once, so the Zygote init
+// restarts is caught as at boot. Ptrace mode: trace init again at once. A Zygote that slipped
+// through before that is picked up by a live attach (rearm) a few seconds later, and in ptrace
+// mode also right away.
 void AppMonitor::on_zygote_exit(pid_t pid) {
     zygote_watch_.Clear();
+    switch (gate_idle::on_zygote_exit(gate_mode_, gate_idle_, tracing_state_ == TRACING)) {
+    case gate_idle::OnZygoteExit::PtracePath:
+        break;
+    case gate_idle::OnZygoteExit::Ignore:
+        return;
+    case gate_idle::OnZygoteExit::ClearOnly:
+        gate_idle_ = false;
+        zygote_.notify_zygote_exited();
+        update_status();
+        return;
+    case gate_idle::OnZygoteExit::Rearm:
+        gate_idle_ = false;
+        zygote_.notify_zygote_exited();
+        reset_boot_milestones();
+        if (!gate_handler_.command("arm")) {
+            LOGW("zygote %d exited and the exec gate cannot be armed again", pid);
+            on_gate_safemode();  // the kernel switched it off: trace init from here
+            return;
+        }
+        LOGW("zygote %d exited, exec gate armed again", pid);
+        detach_timer_.Arm(kRestartCheckSeconds);
+        update_status();
+        return;
+    }
     if (!is_intentionally_detached()) return;
     LOGW("zygote %d exited, tracing init again", pid);
     reset_boot_milestones();
@@ -487,7 +560,9 @@ void AppMonitor::run() {
     if (gate_mode_) {
         event_loop_.RegisterHandler(gate_handler_, EPOLLIN | EPOLLET);
         LOGI("exec gate armed, init not traced");
-    } else if (detach_timer_.Init()) {
+    }
+    // Both modes: the hyos_spawner wait and the check after a Zygote restart.
+    if (detach_timer_.Init()) {
         event_loop_.RegisterHandler(detach_timer_, EPOLLIN | EPOLLET);
     }
     if (!socket_handler_.Init()) {
@@ -503,6 +578,7 @@ void AppMonitor::request_start() {
         if (tracing_state_ != TRACING && gate_handler_.command("arm")) {
             LOGI("exec gate re-armed");
             tracing_state_ = TRACING;
+            try_idle_gate();  // a Zygote that is still injected needs no gate
         }
         update_status();
         return;
@@ -528,6 +604,9 @@ void AppMonitor::request_stop(std::string reason) {
     if (gate_mode_) {
         if (tracing_state_ == TRACING) {
             LOGI("stop requested: exec gate disarmed");
+            zygote_watch_.Clear();
+            gate_idle_ = false;
+            detach_timer_.Disarm();
             gate_handler_.command("disarm");
             tracing_state_ = STOPPED;
             monitor_stop_reason_ = std::move(reason);
@@ -583,6 +662,8 @@ RearmResult AppMonitor::request_rearm() {
             system_server_started_ = true;
             try_auto_detach_init();
         }
+    } else if (result == RearmResult::AlreadyHooked && gate_mode_) {
+        try_idle_gate();  // hot install with the exec gate: the running Zygote is already injected
     }
 
     update_status();
@@ -596,6 +677,8 @@ void AppMonitor::on_gate_safemode() {
     LOGW("exec gate safe mode; tracing init");
     gate_handler_.close_gate();
     gate_mode_ = false;
+    if (gate_idle_) zygote_watch_.Clear();
+    gate_idle_ = false;
     write_monitor_mode("ptrace_init_after_gate_safemode");
     if (tracing_state_ == TRACING) {
         if (ptrace(PTRACE_SEIZE, 1, 0, PTRACE_O_TRACEFORK) == -1) {

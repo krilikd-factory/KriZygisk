@@ -195,9 +195,10 @@ private:
         int fd_ = -1;
     };
 
-    // detach_init_after_boot (ptrace mode only): one pidfd on the injected Zygote. When that
-    // Zygote exits, init is traced again before or right after it is restarted, so a Zygote
-    // restart is still caught. Without a pidfd init is never let go.
+    // One pidfd on the injected Zygote. detach_init_after_boot (ptrace mode): when that Zygote
+    // exits, init is traced again before or right after it is restarted. Exec gate mode: the
+    // gate, disarmed after injection, is armed again. Either way a Zygote restart is still
+    // caught; without a pidfd init stays traced / the gate stays armed.
     class ZygoteWatchHandler : public EventHandler {
     public:
         explicit ZygoteWatchHandler(AppMonitor &monitor) : monitor_(monitor) {}
@@ -234,6 +235,8 @@ private:
 
     bool is_intentionally_detached() const;
     void try_auto_detach_init();
+    // Exec gate mode: disarm the gate once Zygote is injected, arm it again when Zygote dies.
+    void try_idle_gate();
     void mark_system_server_started() { system_server_started_ = true; }
     void mark_hyos_spawner_ready();
     void reset_boot_milestones();
@@ -255,6 +258,7 @@ private:
 
     // Private State
     bool gate_mode_ = false;
+    bool gate_idle_ = false;       // exec gate disarmed while the injected Zygote lives
     bool system_server_started_ = false;
     bool hyos_spawner_present_ = false;
     bool hyos_spawner_ready_ = false;
