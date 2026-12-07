@@ -45,6 +45,9 @@ GUARD_LIMIT=2
 MODULE_PROP="${KZ_MODULE_PROP:-${0%/*}/module.prop}"
 
 boot_id() { cat "$BOOT_ID_FILE" 2>/dev/null; }
+# The system awk of Android 9 fails on these programs ("illegal jump type"): the root manager's
+# busybox awk when there is one (Magisk runs module scripts with it anyway), else plain awk.
+AWK="$(ls -d /data/adb/*/busybox /data/adb/*/bin/busybox 2>/dev/null | head -1) awk"
 
 prepare() {
   mkdir -p "$DIAG" || return 1
@@ -60,7 +63,7 @@ zygote_tombstones() {
   for t in "$TOMBSTONES"/tombstone_[0-9]*; do
     case "$t" in *.pb) continue ;; esac
     [ -f "$t" ] || continue
-    [ -n "$(find "$t" -prune -newer "$STATE" 2>/dev/null)" ] || continue
+    [ "$(find "$t" -prune -newer "$STATE" 2>/dev/null)" ] || continue
     grep -qE '>>> (zygote|zygote64|system_server) <<<' "$t" 2>/dev/null && echo "$t"
   done
 }
@@ -80,7 +83,7 @@ capture() {
   fi
   # A new boot: the module status of the last one does not describe it (lkm writes it again).
   rm -f "$WD/exec_gate_lkm"
-  if [ -n "$prev_id" ]; then
+  if [ "$prev_id" ]; then
     completed=$(state_get completed)
     # Only boots that ran KriZygisk count against it; a safe-mode boot that also failed is
     # not its doing.
@@ -90,10 +93,10 @@ capture() {
       failed=$((failed + 1))
     fi
     tombs=$(zygote_tombstones)
-    if [ "$completed" != "1" ] || [ -n "$tombs" ]; then
+    if [ "$completed" != "1" ] || [ "$tombs" ]; then
       rm -rf "$PREV.new" && mkdir -p "$PREV.new"
       printf 'boot_id=%s\ncompleted=%s\ncaptured_at=%s\n' "$prev_id" "${completed:-0}" "$(date +%s)" > "$PREV.new/summary.txt"
-      [ -n "$tombs" ] && cp $tombs "$PREV.new/" 2>/dev/null
+      [ "$tombs" ] && cp $tombs "$PREV.new/" 2>/dev/null
       if [ "$completed" != "1" ]; then
         for p in "$PSTORE"/console-ramoops* "$PSTORE"/pmsg-ramoops*; do
           [ -f "$p" ] && head -c "$MAX_PSTORE_BYTES" "$p" > "$PREV.new/${p##*/}" 2>/dev/null
@@ -142,7 +145,7 @@ rivals() {
   for d in "$MODULES_DIR"/*; do
     [ "$d" -ef "${0%/*}" ] || [ -e "$d/disable" ] || [ -e "$d/remove" ] && continue
     grep -qE '^id=((re|yuki|onyx)zygisk|zygisksu)$' "$d/module.prop" 2>/dev/null \
-      || [ -n "$(ls "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/zygisk-ptrace* "$d"/lib*/libzygisk.so 2>/dev/null)" ] || continue
+      || [ "$(ls "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/zygisk-ptrace* "$d"/lib*/libzygisk.so 2>/dev/null)" ] || continue
     printf '%s ' "${d##*/}"
   done
   magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null | grep -q 'value=1' && printf magisk
@@ -154,7 +157,7 @@ guard() {
   failed=$(state_get failed)
   case "$failed" in ''|*[!0-9]*) failed=0 ;; esac
   set -- $(rivals); r="$*"
-  if [ -n "$r" ]; then
+  if [ "$r" ]; then
     guard_status rival "$failed" "$r"
     mark_safe "⛔ Not started: another Zygisk ($r)"
   else
@@ -261,10 +264,10 @@ print s
 # continuation lines indented.
 row() { printf 'R\t%s\t%s\t%s\n' "$1" "$2" "$3"; }
 wrap() {  # indent
-  while IFS= read -r l || [ -n "$l" ]; do printf 'W\t%s\t%s\n' "${1:-}" "$l"; done
+  while IFS= read -r l || [ "$l" ]; do printf 'W\t%s\t%s\n' "${1:-}" "$l"; done
 }
 render() {
-  LC_ALL=C awk -v w="$W" "$AWKLIB"'
+  LC_ALL=C $AWK -v w="$W" "$AWKLIB"'
 function rest(s,n,i){for(i=0;i<n;i++)s=substr(s,index(s,"\t")+1);return s}
 {gsub(/\r/,"")}
 /^R\t/{split($0,f,"\t");pad=f[3];while(clen(pad)<16)pad=pad" "
@@ -288,7 +291,7 @@ status() {
   fi
   # Another Zygisk enabled (guard): this boot runs without KriZygisk.
   rv=$(value "$WD/boot_guard.status" rival)
-  [ -n "$rv" ] && { ERR=1; note "$(L "Не запущен: включён и $rv. Оставьте один Zygisk." "Not started: $rv is on too. Keep one Zygisk.")"; }
+  [ "$rv" ] && { ERR=1; note "$(L "Не запущен: включён и $rv. Оставьте один Zygisk." "Not started: $rv is on too. Keep one Zygisk.")"; }
   ms=$(value "$rp" monitor_status)
   case "$ms" in
     tracing) mon_m='+'; mon_v=$(L 'работает' 'running') ;;
@@ -321,13 +324,13 @@ status() {
   # A 32-bit Zygote next to the 64-bit one runs its apps without modules: KriZygisk installs the
   # primary ABI only (the monitor reports zygote_32_status=unsupported when it sees one start;
   # with the exec gate it does not see it, so the device's ABI list decides).
-  [ -n "$(getprop ro.product.cpu.abilist32)" ] && [ -n "$(value "$rp" zygote_64_status)" ] && zrows="$zrows-|32-bit $(L приложения apps)|$(L 'без модулей' 'without modules')
+  [ "$(getprop ro.product.cpu.abilist32)" ] && [ "$(value "$rp" zygote_64_status)" ] && zrows="$zrows-|32-bit $(L приложения apps)|$(L 'без модулей' 'without modules')
 "
   mm=$(head -n1 "$WD/monitor_mode" 2>/dev/null)
-  if [ -n "$mm" ]; then cm='+'; cv="$mm"; else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
+  if [ "$mm" ]; then cm='+'; cv="$mm"; else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
   # A KRILIKD exec gate is there but was not taken (open / protocol / refused): still works, by ptrace.
   gf=$(value "$rp" monitor_gate_fallback)
-  [ -n "$gf" ] && cv="$cv, exec gate: $gf"
+  [ "$gf" ] && cv="$cv, exec gate: $gf"
   lm=$(cat "$WD/exec_gate_lkm" 2>/dev/null) && cv="$cv, LKM: $lm"
   kh="$WD/kernel_hiding.status"
   if [ -f "$kh" ]; then
@@ -338,7 +341,7 @@ status() {
       '') um='?'; UNK=1; uv=$UV ;;
       *) um='+'; uv="$owner" ;;
     esac
-    [ -n "$sv" ] && uv="$uv (SUSFS $sv)"
+    [ "$sv" ] && uv="$uv (SUSFS $sv)"
     [ "$(value "$kh" susfs)" = unknown ] && { [ "$um" = '+' ] && um='?'; UNK=1; uv="$uv, SUSFS: $UV"; }
   else um='?'; UNK=1; uv=$ND; fi
   cp="$WD/crash_protection.status"
@@ -349,7 +352,7 @@ status() {
     1) pm='+'; pv=$(L 'включена' 'on') ;;
     *) pm='x'; ERR=1; pv=$(L 'ошибка состояния' 'state error'); note "$(L 'Файл состояния защиты от сбоев повреждён.' 'The crash protection state file is malformed.')" ;;
   esac; fi
-  if [ -n "$sus" ]; then [ "$pm" = '+' ] && pm='!'; WARN=1; pv="$pv; $(L 'приостановлены до перезагрузки' 'suspended until reboot'): $sus"
+  if [ "$sus" ]; then [ "$pm" = '+' ] && pm='!'; WARN=1; pv="$pv; $(L 'приостановлены до перезагрузки' 'suspended until reboot'): $sus"
     note "$(L 'Приостановленные модули роняли Zygote в этой загрузке; после перезагрузки они попробуют снова.' 'Suspended modules crashed Zygote in this boot; they try again after a reboot.')"; fi
   # --- safe resetprop (OnePlus): the last boot pass, as its status file says ---------------------
   srf="$WD/safe-resetprop.status"; sst=$(value "$srf" state)
@@ -360,7 +363,7 @@ status() {
     n=${pair%%:*}; case "$n" in ''|0|*[!0-9]*) continue ;; esac
     scounts="${scounts:+$scounts, }${pair#*:} $n"
   done
-  [ -n "$scounts" ] || scounts=$(L 'ничего не проверено' 'nothing checked')
+  [ "$scounts" ] || scounts=$(L 'ничего не проверено' 'nothing checked')
   case "$sst" in
     applied|already_ok) srm='+'; srv="$scounts" ;;
     partial|error) srm='!'; WARN=1; srv="$scounts"
@@ -397,7 +400,7 @@ status() {
     echo "$(L 'Итог' 'Result'): $RES"
     rule
     row "$mon_m" Monitor "$mon_v"
-    printf '%s' "$zrows" | while IFS='|' read -r m l v; do [ -n "$m" ] && row "$m" "$l" "$v"; done
+    printf '%s' "$zrows" | while IFS='|' read -r m l v; do [ "$m" ] && row "$m" "$l" "$v"; done
     row "$cm" "$(L 'Перехват Zygote' 'Zygote caught by')" "$cv"
     row "$um" "$(L 'Размонтирование' 'Unmounting')" "$uv"
     row "$pm" "$(L 'Защита от сбоев' 'Crash protection')" "$pv"
@@ -406,7 +409,7 @@ status() {
     if [ -f "$msf" ]; then
       echo "$(L 'Модули' 'Modules') ${reporter:-system_server}: $mcount"
       if [ "$mcount" -gt 0 ] 2>/dev/null; then
-        printf '%s\n' "$mrows" | while IFS='|' read -r m st id; do [ -n "$m" ] && printf '%s %-10s %s\n' "$m" "$st" "$id" | wrap '             '; done
+        printf '%s\n' "$mrows" | while IFS='|' read -r m st id; do [ "$m" ] && printf '%s %-10s %s\n' "$m" "$st" "$id" | wrap '             '; done
       else echo "  $(L 'нет загруженных Zygisk-модулей' 'no Zygisk modules loaded')"; fi
     else
       echo "$(L 'Модули system_server: нет данных (ещё не сообщены)' 'Modules system_server: no data (not reported yet)')"
@@ -415,7 +418,7 @@ status() {
       n=0; for f in "$PREV"/*; do [ -f "$f" ] && [ "${f##*/}" != summary.txt ] && n=$((n + 1)); done
       echo; echo "$(L "Сохранены данные прошлой загрузки: файлов $n, завершена=$(value "$PREV/summary.txt" completed)" "Previous boot evidence kept: $n file(s), completed=$(value "$PREV/summary.txt" completed)")" | wrap '  '
     fi
-    if [ -n "$NOTES" ]; then
+    if [ "$NOTES" ]; then
       echo; echo "$(L 'Пояснение' 'Notes'):"
       printf '%s\n' "$NOTES" | grep . | wrap '  '
     fi
@@ -433,7 +436,7 @@ sigs() {
   dd=$(command -v dexdump) || dd=/apex/com.android.art/bin/dexdump
   lib=${0%/*}/lib64/libzygisk.so; [ -f "$lib" ] || lib=${0%/*}/lib/libzygisk.so
   [ -x "$dd" ] || { echo 'dexdump: none'; return 1; }
-  "$dd" "${KZ_FRAMEWORK:-/system/framework/framework.jar}" 2>/dev/null | awk -F"'" '
+  "$dd" "${KZ_FRAMEWORK:-/system/framework/framework.jar}" 2>/dev/null | $AWK -F"'" '
 /: \(in /{z=index($0,"internal/os/Zygote;)");n="";next}
 z&&/^ *name *:/&&$2~/^native(ForkAndSpecialize|SpecializeAppProcess|ForkSystemServer)$/{n=$2;next}
 n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
@@ -446,16 +449,16 @@ n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
 # as status.json; the *.status files stay the source (ASB reads them). Values are strings without
 # quotes, backslashes or control characters; `module` and `suspended` are arrays; `_mtime` older
 # than boot_time means stale. monitor_mode and exec_gate_lkm (no dot) hold one bare value.
-# No functions, no `next`: Android 9's awk fails on both; the "@" line at the end closes the last file.
+# The "@" line at the end closes the last file.
 SF='module.prop monitor_mode exec_gate_lkm *.status'  # relative to the work directory
 status_json() {
   (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done; echo @) 2>/dev/null |
-  awk -v b="$(boot_id)" -v t="$(sed -n 's/^btime //p' /proc/stat)" '
-BEGIN{gsub(/["\\[:cntrl:]]/,"",b);printf "{\"schema\":1,\"boot_id\":\"%s\",\"boot_time\":%d,\"files\":{",b,t}
+  $AWK -v b="$(boot_id)" -v t="$(sed -n 's/^btime //p' /proc/stat)" '
+BEGIN{printf "{\"schema\":1,\"boot_id\":\"%s\",\"boot_time\":%d,\"files\":{",b,t}
 {gsub(/["\\[:cntrl:]]/,"")
-if(/^@/){if(n){printf "%s\"%s\":{%s",c,n,o;for(a in L)printf ",\"%s\":[%s]",a,L[a];printf "}";c=","}split("",L);split("",S);n=substr($1,2);o="\"_mtime\":"$2+0}
+if(/^@/){if(n){printf "%s\"%s\":{%s",c,n,o;for(a in L)printf ",\"%s\":[%s]",a,L[a];printf "}";c=","}delete L;n=substr($1,2);o="\"_mtime\":"$2+0}
 else if(n!~/[.]/){if(NF)o=o",\""(n~/^m/?"mode":"state")"\":\""$0"\""}
-else if(i=index($0,"=")){k=substr($0,1,i-1);v="\""substr($0,i+1)"\"";if(k~/^(module|suspended)$/){L[k]=L[k]S[k]v;S[k]=","}else o=o",\""k"\":"v}}
+else if(i=index($0,"=")){k=substr($0,1,i-1);v="\""substr($0,i+1)"\"";if(k~/^(module|suspended)$/){L[k]=L[k](L[k]?",":"")v}else o=o",\""k"\":"v}}
 END{print "}}"}' | tee "$WD/status.json.tmp" && mv "$WD/status.json.tmp" "$WD/status.json"
 }
 
