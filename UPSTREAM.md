@@ -445,7 +445,8 @@ YukiZygisk is now a standalone module with its own LKM for KernelSU, YukiSU and 
 meet KriZygisk on the same phone. It is watched weekly with YukiSU, NyaZygisk, ReZygisk and
 NeoZygisk, and the releases of the closed Zygisk Next (`.github/workflows/upstream-watch.yml`,
 `.github/upstream-watch.json`: one issue labelled `upstream-watch` with the commits, or for Zygisk
-Next the releases, after the last reviewed ones). NeoZygisk `666140e` (#178: after a hot install,
+Next the releases, after the last reviewed ones; for the open upstreams the issue also lists the
+releases published after the day of the review, so a ReZygisk or NeoZygisk release is seen too). NeoZygisk `666140e` (#178: after a hot install,
 zygote is restarted only on a debug build) is listed there for review against KriZygisk's own
 hot install (above); the monitor's stage code has not been compared yet.
 

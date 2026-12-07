@@ -3,7 +3,8 @@
 
 For each upstream, the commits on its default branch after the last reviewed one (GitHub compare
 API, public data only); for a closed-source upstream ("track": "releases"), the releases published
-after the last reviewed tag. The result is one open issue labelled `upstream-watch`, its body
+after the last reviewed tag. Open upstreams also list the releases they published after the day of
+the last review (a release is where their own notes name what changed). The result is one open issue labelled `upstream-watch`, its body
 rewritten on every run; a comment is added only when the list changed, and the issue is closed
 once every upstream is reviewed up to its head. Nothing in the repository is changed.
 
@@ -50,6 +51,13 @@ def newer_releases(rels, reviewed):
     return list(reversed(out))
 
 
+def releases_since(rels, day):
+    """Published releases of an open upstream after the review day, oldest first: [(tag, date)]."""
+    out = [((r.get('tag_name') or '?'), (r.get('published_at') or '')[:10]) for r in rels or []
+           if not r.get('draft') and not r.get('prerelease') and (r.get('published_at') or '')[:10] > (day or '')]
+    return list(reversed(out))
+
+
 def collect(name, spec):
     """{name, repo, branch, reviewed, head, commits:[(sha, date, subject)], areas, error}"""
     out = {'name': name, 'repo': spec['repo'], 'reviewed': spec['reviewed'], 'why': spec.get('why', ''),
@@ -80,6 +88,12 @@ def collect(name, spec):
         out['areas'] = sorted(areas.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
     except (urllib.error.URLError, KeyError, ValueError) as e:
         out['error'] = str(e)[:200]
+        return out
+    try:
+        out['releases'] = releases_since(gh('GET', '/repos/%s/releases?per_page=10' % spec['repo']),
+                                         out['reviewed_on'])
+    except (urllib.error.URLError, KeyError, ValueError):
+        out['releases'] = None  # the commits above are what counts; releases are a pointer
     return out
 
 
@@ -127,6 +141,10 @@ def report(results):
             if r['areas']:
                 lines.append('')
                 lines.append('Files touched: ' + ', '.join('`%s` %d' % a for a in r['areas']))
+        if r.get('releases'):
+            lines.append('')
+            lines.append('Releases since the review: ' + ', '.join(
+                '[`%s`](https://github.com/%s/releases/tag/%s) %s' % (t, r['repo'], t, d) for t, d in r['releases']))
         lines.append('')
     return pending, '\n'.join(lines).rstrip() + '\n'
 
@@ -175,6 +193,9 @@ def self_test():
     nr = newer_releases(rels, 'v1.5.3')
     assert [t for t, _, _ in nr] == ['v1.5.4', 'v1.6.0'], nr
     assert newer_releases(rels[3:], 'v1.5.3') == []
+    assert releases_since(rels, '2026-12-05') == [('v1.6.0', '2026-12-20')]
+    assert releases_since(rels, '2026-12-20') == []
+    rs[0]['releases'] = releases_since(rels, '2026-11-29')
     rs.append({'name': 'D', 'repo': 'o/d', 'reviewed': 'v1.5.3', 'reviewed_on': '2026-12-05', 'why': '', 'track': 'releases',
                'branch': 'releases', 'head': 'v1.6.0', 'error': '', 'areas': [], 'commits': nr})
     n, body = report(rs)
@@ -185,6 +206,8 @@ def self_test():
     assert 'fix \\| pipe' in body and '[`bbbbbbb`](https://github.com/o/a/commit/' + 'b' * 40 + ')' in body
     assert 'Not read this week: `HTTP Error 404: Not Found`' in body
     assert 'Files touched: `loader` 3' in body
+    assert 'Releases since the review: [`v1.5.4`](https://github.com/o/a/releases/tag/v1.5.4) 2026-12-01, [`v1.6.0`]' in body, body
+    assert body.count('Releases since the review') == 1
     assert fingerprint(rs) == 'A:cccccccccccc:2,B:dddddddddddd:0,C::0,D:v1.6.0:2'
     cfg = json.load(open(CONFIG))
     for k, v in cfg.items():
