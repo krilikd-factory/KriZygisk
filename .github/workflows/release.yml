@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 75
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0
@@ -100,7 +100,7 @@ jobs:
 
       - name: Setup Java
         if: steps.meta.outputs.mode == 'create'
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "21"
@@ -108,7 +108,7 @@ jobs:
       # Node for the release WebUI minification (npx esbuild in module/build.gradle.kts).
       - name: Setup Node
         if: steps.meta.outputs.mode == 'create'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -134,7 +134,7 @@ jobs:
       # signed by GitHub for this workflow run, this commit and this repository.
       - name: Attest build provenance
         if: steps.meta.outputs.mode == 'create'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: ${{ steps.build.outputs.zip }}
 
