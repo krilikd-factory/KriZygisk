@@ -223,8 +223,19 @@ bool zd_parse_zygisk_only(const char *cfg, size_t n);
 /// Launch-time samples kept for launch.status (a ring; the oldest is replaced).
 #define ZD_LAUNCH_WINDOW 64
 char *zd_launch_status_text(const uint32_t *ring, uint32_t total);
-enum { LOAD_LOADED = 1, LOAD_DLOPEN_FAILED = 2, LOAD_NO_ENTRY = 3, LOAD_REJECTED = 4 };
-/// "loaded", ... or NULL for an unknown code.
+// The loader's ZKD_LOAD_* codes. 4 (no cause) is what loaders before v3.5 sent; 5-7 say why
+// the module was refused after its entry ran (zkd_module_verdict.h): an API version outside
+// 1..5, an entry that returned without registerModule, a NULL impl or specialize callback.
+enum {
+    LOAD_LOADED = 1,
+    LOAD_DLOPEN_FAILED = 2,
+    LOAD_NO_ENTRY = 3,
+    LOAD_REJECTED = 4,
+    LOAD_REJECTED_API = 5,
+    LOAD_REJECTED_UNREGISTERED = 6,
+    LOAD_REJECTED_INCOMPLETE = 7,
+};
+/// "loaded", ... or NULL for an unknown code (the entry is then left out of modules.status).
 const char *zd_load_result_str(uint8_t code);
 struct zd_load_entry {
     char *name;

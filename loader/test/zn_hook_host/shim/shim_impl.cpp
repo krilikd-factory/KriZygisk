@@ -2,8 +2,11 @@
 #include <android/log.h>
 #include <bytehook.h>
 #include <dobby.h>
+#include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <cstdint>
 #include <mutex>
 #include <vector>
@@ -23,6 +26,18 @@ extern "C" int __android_log_print(int prio, const char* tag, const char* fmt, .
     int r = __android_log_vprint(prio, tag, fmt, ap);
     va_end(ap);
     return r;
+}
+// PLOGE (logging.hpp) goes through kz_ploge, which lives in common/misc.c on the phone. Weak:
+// a harness that links misc.c keeps the real one.
+extern "C" __attribute__((weak)) void kz_ploge(const char* fmt, ...) {
+    int e = errno;
+    char msg[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    __android_log_print(ANDROID_LOG_ERROR, "zygisk-core64", "%s failed with %d: %s", msg, e, strerror(e));
+    errno = e;
 }
 // ByteHook is absent unless the harness brings a stand-in (zn_hook_host's test_main.cpp).
 #define ZN_HOST_WEAK extern "C" __attribute__((weak))

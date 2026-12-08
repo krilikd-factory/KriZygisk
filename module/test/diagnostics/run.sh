@@ -120,6 +120,16 @@ printf 'schema=1\nreporter=system_server\nmodule=%s|dlopen_failed\nmodule=s1|sus
 ok "M-long long id wraps inside its column" '[ "$(cw "$out")" -le 44 ] && grep -q "^x error      very_long_module" <<<"$out" && [ "$(tr -d "\n " <<<"$out" | grep -c "$long")" = 1 ]'
 ok "M-states error / not loaded / unknown" 'grep -q "^! not loaded s1 (suspended)$" <<<"$out" && grep -q "^! not loaded r1 (rejected)$" <<<"$out" && grep -q "^x error      n1 (no_entry)$" <<<"$out" && grep -qx "? unknown    w1" <<<"$out"'
 ok "M-states a failed module is a warning, not a KriZygisk error" 'grep -qx "Result: working, with warnings" <<<"$out" && [ "$rc" = 0 ] && grep -q "^Notes:" <<<"$out"'
+ok "M-states a bare rejected (loader before v3.5) gets the register note" 'flat "$out" | grep -q "did not register with the Zygisk API correctly"'
+# v3.5: the reject causes. A module made only for another Zygisk (NULL impl) reads rejected_incomplete.
+printf 'schema=1\nreporter=app\nmodule=modA|loaded\nmodule=ra|rejected_api\nmodule=ru|rejected_unregistered\nmodule=ri|rejected_incomplete\n' > "$T/work/modules.status"; st
+ok "M-reject causes listed as not loaded" 'grep -q "^! not loaded ra (rejected_api)$" <<<"$out" && grep -q "^! not loaded ru (rejected_unregistered)$" <<<"$out" && grep -q "^! not loaded ri (rejected_incomplete)$" <<<"$out" && grep -qx "+ loaded     modA" <<<"$out"'
+ok "M-reject causes a warning with one note, KriZygisk still working" 'grep -qx "Result: working, with warnings" <<<"$out" && [ "$rc" = 0 ] && [ "$(flat "$out" | grep -o "did not register with the Zygisk API" | wc -l)" = 1 ] && flat "$out" | grep -q "another Zygisk (e.g. ReZygisk only) or another API version. Update it or ask its author."'
+ok "M-reject at most 44 characters a line" '[ "$(cw "$out")" -le 44 ]'
+out=$(KZ_LANG=ru-RU run status) && rc=0 || rc=$?
+ok "M-reject note in Russian" 'flat "$out" | grep -q "Модуль не зарегистрировался в Zygisk API как надо" && flat "$out" | grep -q "Обновите его или спросите автора."'
+printf 'schema=1\nreporter=app\nmodule=s1|suspended\nmodule=modA|loaded\n' > "$T/work/modules.status"; st
+ok "M-suspended alone gets no register note" 'grep -q "^! not loaded s1 (suspended)$" <<<"$out" && ! flat "$out" | grep -q "did not register"'
 healthy
 # Missing evidence is unknown, never success.
 rm -f "$T/work/module.prop" "$T/work/monitor_mode"; st

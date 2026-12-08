@@ -61,8 +61,11 @@ bool ZygiskModule::RegisterModuleImpl(ApiTable *api, long *module) {
     if (api == nullptr || module == nullptr) return false;
 
     long api_version = *module;
-    // Unsupported version
-    if (api_version < 1 || api_version > ZYGISK_API_VERSION) return false;
+    // Unsupported version: reported as rejected_api if the module ends up unregistered.
+    if (api_version < 1 || api_version > ZYGISK_API_VERSION) {
+        if (api->base.impl) api->base.impl->api_refused = true;
+        return false;
+    }
 
     // Set the actual module_abi*
     api->base.impl->mod = {module};
@@ -100,19 +103,8 @@ bool ZygiskModule::RegisterModuleImpl(ApiTable *api, long *module) {
     return true;
 }
 
-bool ZygiskModule::valid() const {
-    if (mod.api_version == nullptr) return false;
-    switch (*mod.api_version) {
-    case 5:
-    case 4:
-    case 3:
-    case 2:
-    case 1:
-        return mod.v1->impl && mod.v1->preAppSpecialize && mod.v1->postAppSpecialize &&
-               mod.v1->preServerSpecialize && mod.v1->postServerSpecialize;
-    default:
-        return false;
-    }
+uint8_t ZygiskModule::verdict() const {
+    return zkd_module_verdict(mod.v1, api_refused, ZYGISK_API_VERSION);
 }
 
 /* Zygisksu changed: Use own zygiskd */
@@ -491,9 +483,9 @@ void ZygiskContext::run_modules_pre() {
 
     for (auto it = modules.begin(); it != modules.end();) {
         it->onLoad(env);
-        if (!it->valid()) {
+        if (uint8_t why = it->verdict()) {
             if (it->getId() >= 0 && static_cast<size_t>(it->getId()) < results.size())
-                results[static_cast<size_t>(it->getId())] = ZKD_LOAD_REJECTED;
+                results[static_cast<size_t>(it->getId())] = why;
             bool by_system = it->loadedBySystem();
             it->setOption(zygisk::DLCLOSE_MODULE_LIBRARY);
             bool closed = it->tryUnload();

@@ -10,6 +10,7 @@
 
 #include "test.h"
 #include "zd.h"
+#include "zkd_daemon.h"
 
 // ------------------------------------------------------------------------------ settings
 
@@ -65,11 +66,26 @@ static void launch_status_median_p90(void) {
 }
 
 static void load_result_codes(void) {
-    const char *want[] = {NULL, "loaded", "dlopen_failed", "no_entry", "rejected", NULL};
-    for (uint8_t c = 0; c <= 5; c++) {
+    // 4 is what a pre-v3.5 loader sends; 5-7 are the causes; 0, 8 and up are unknown.
+    const char *want[] = {NULL, "loaded", "dlopen_failed", "no_entry", "rejected", "rejected_api",
+                          "rejected_unregistered", "rejected_incomplete", NULL, NULL};
+    for (uint8_t c = 0; c <= 9; c++) {
         const char *s = zd_load_result_str(c);
         CHECK(want[c] ? s && strcmp(s, want[c]) == 0 : s == NULL, "code %u", c);
     }
+    CHECK(zd_load_result_str(255) == NULL);
+    // The loader and the daemon share the numbers.
+    CHECK(LOAD_REJECTED_API == ZKD_LOAD_REJECTED_API && LOAD_REJECTED_UNREGISTERED == ZKD_LOAD_REJECTED_UNREGISTERED &&
+          LOAD_REJECTED_INCOMPLETE == ZKD_LOAD_REJECTED_INCOMPLETE && LOAD_REJECTED == ZKD_LOAD_REJECTED);
+}
+
+static void modules_status_text_names_the_reject_cause(void) {
+    struct zd_load_entry r[] = {{"a", LOAD_REJECTED_API}, {"u", LOAD_REJECTED_UNREGISTERED},
+                                {"i", LOAD_REJECTED_INCOMPLETE}, {"old", LOAD_REJECTED}};
+    char *t = zd_modules_status_text("system_server", r, 4, NULL);
+    CHECK(strcmp(t, "schema=1\nreporter=system_server\nmodule=a|rejected_api\nmodule=u|rejected_unregistered\n"
+                    "module=i|rejected_incomplete\nmodule=old|rejected\n") == 0, "%s", t);
+    free(t);
 }
 
 static void modules_status_text_is_sanitized(void) {
@@ -489,6 +505,7 @@ const struct test_case tests_misc[] = {
         {"settings_tests::launch_status_median_p90", launch_status_median_p90},
         {"settings_tests::load_result_codes", load_result_codes},
         {"settings_tests::modules_status_text_is_sanitized", modules_status_text_is_sanitized},
+        {"settings_tests::modules_status_text_names_the_reject_cause", modules_status_text_names_the_reject_cause},
         {"settings_tests::module_json_matches_the_old_serde_output", module_json_matches_the_old_serde_output},
         {"pool_tests::starts_with_min_workers", starts_with_min_workers},
         {"pool_tests::grows_under_load_never_past_max_and_runs_every_job", grows_under_load_never_past_max_and_runs_every_job},

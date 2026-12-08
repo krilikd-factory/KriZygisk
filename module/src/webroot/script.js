@@ -74,8 +74,12 @@ const I18N = {
     ms_dlopen_failed: "Не загрузился",
     ms_no_entry: "Нет точки входа",
     ms_rejected: "Отклонён",
+    ms_rejected_api: "Отклонён: версия API",
+    ms_rejected_unregistered: "Отклонён: не зарегистрирован",
+    ms_rejected_incomplete: "Отклонён: неполный",
     ms_suspended: "Отключён до перезагрузки",
     suspended_banner: "{names}: уронил Zygote или system_server, отключён до перезагрузки",
+    rejected_banner: "{names}: не зарегистрировался в Zygisk API как надо. Вероятно, модуль для другого Zygisk (например, только ReZygisk) или другой версии API: обновите его или спросите автора",
     report_button: "Отчёт в «Загрузки»",
     report_saved: "Отчёт сохранён в «Загрузки»",
     report_failed: "Не удалось собрать отчёт",
@@ -224,8 +228,12 @@ const I18N = {
     ms_dlopen_failed: "Failed to load",
     ms_no_entry: "No entry point",
     ms_rejected: "Rejected",
+    ms_rejected_api: "Rejected: API version",
+    ms_rejected_unregistered: "Rejected: not registered",
+    ms_rejected_incomplete: "Rejected: incomplete",
     ms_suspended: "Off until reboot",
     suspended_banner: "{names}: crashed Zygote or system_server, off until reboot",
+    rejected_banner: "{names}: did not register with the Zygisk API correctly. Probably made for another Zygisk (e.g. ReZygisk only) or another API version: update it or ask its author",
     report_button: "Save report to Downloads",
     report_saved: "Report saved to Downloads",
     report_failed: "Could not create the report",
@@ -863,8 +871,11 @@ function mergeModules(scanned, reported) {
 }
 
 // modules.status (what each module did where the daemon last asked) and the crash guard's
-// suspensions: module id -> one fixed code. Anything else in the files is ignored.
-const MODULE_STATES = new Set(["loaded", "dlopen_failed", "no_entry", "rejected", "suspended"]);
+// suspensions: module id -> one fixed code. Anything else in the files is ignored. "rejected"
+// alone comes from loaders before v3.5; since then the cause follows (API version, entry that
+// never registered, NULL impl or callback).
+const MODULE_STATES = new Set(["loaded", "dlopen_failed", "no_entry", "rejected", "rejected_api",
+  "rejected_unregistered", "rejected_incomplete", "suspended"]);
 function parseModuleStatus(statusText, crashText) {
   const out = new Map();
   String(statusText || "").split("\n").forEach((line) => {
@@ -887,10 +898,14 @@ function moduleStateBadge(state) {
 function renderModules(modules) {
   const list = $("module-list");
   const states = (snapshot && snapshot.moduleStatus) || new Map();
-  const suspended = modules.filter((m) => states.get(m.id) === "suspended").map((m) => m.name);
+  // One warning banner, a line per kind: crash-suspended modules, then rejected ones (why and
+  // what to do; the badge on each card names the cause).
+  const names = (re) => modules.filter((m) => re.test(states.get(m.id))).map((m) => m.name).join(", ");
+  const lines = [["suspended_banner", names(/^suspended$/)], ["rejected_banner", names(/^rejected/)]]
+    .filter((l) => l[1]).map((l) => t(l[0], { names: l[1] }));
   const banner = $("v-suspended");
-  banner.hidden = suspended.length === 0;
-  banner.textContent = suspended.length ? t("suspended_banner", { names: suspended.join(", ") }) : "";
+  banner.hidden = !lines.length;
+  banner.textContent = lines.join("\n");
   $("v-modules-count").textContent = String(modules.length);
   if (!modules.length) {
     list.innerHTML = `<p class="empty">${escapeHtml(t("modules_none"))}</p>`;

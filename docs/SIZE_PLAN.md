@@ -363,3 +363,32 @@ What paid for it (same behaviour; the host tests run on the new files):
   permissions to `getattr open read`; same bytes as the two rules it replaces).
 
 `baseline.json` set to these figures with `--update` (every ABI smaller than a7ae59d).
+
+## Stage 8 results (measured, installed bytes, all ABIs; 2026-12-08)
+Baseline: the v3.4 release ZIP (`KriZygisk-v3.4-613-96a0fc9-release.zip`, which the local build
+of de1c978 matched byte for byte). After: v3.5, the reject causes (`rejected_api`,
+`rejected_unregistered`, `rejected_incomplete` in the loader, daemon, `diagnostics.sh` and the
+WebUI) paid for by one PLOGE helper. Measured on the release build.
+
+| ABI | v3.4 | After | Δ | 4 KiB blocks |
+|---|---:|---:|---:|---|
+| arm64-v8a | 577,898 | 572,100 | −5,798 | 156 → 155 |
+| armeabi-v7a | 430,286 | 425,552 | −4,734 | 120 → 118 |
+| x86_64 | 624,826 | 618,764 | −6,062 | 168 → 166 |
+| riscv64 | 522,850 | 519,052 | −3,798 | 143 → 142 |
+
+What grew: script.js +957 (three badges and one banner line in both languages, the state set),
+diagnostics.sh +448 (the note for a rejected module, RU and EN), style.css +21 (`pre-line` for a
+two-line banner), zygiskd −16…+48 (three result names; the switch is a `zd_nth` table now),
+libzygisk.so's verdict +16…+48 before the saving below.
+
+What paid for it (same log lines):
+- **PLOGE through one function** (`kz_ploge`, common/misc.c): lsplt's macro put
+  `" failed with %d: %s"` into every format string and an errno read plus `strerror` call at
+  every one of the ~130 call sites of libzygisk and the monitor. Now the message is formatted
+  once into a 1024-byte buffer (`__android_log_print`'s own size) and logged as
+  `"%s failed with %d: %s"`, same priority, tag and quiet-app gate; errno is read first and
+  restored. libzygisk.so −1,456…−2,928, libzygisk_ptrace.so −3,752…−4,608 (with the verdict).
+  `common_host` still matches the C++ reference line for line.
+
+`baseline.json` set to these figures with `--update` (every ABI smaller).

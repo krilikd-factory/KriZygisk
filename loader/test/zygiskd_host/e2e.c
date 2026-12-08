@@ -434,6 +434,29 @@ static void report_module_loads_writes_status(void) {
     stop(&w);
 }
 
+// v3.5: a module refused after its entry ran is reported with the cause, end to end through
+// the loader's client; the daemon logs it and writes it to modules.status.
+static void report_module_loads_names_the_reject_cause(void) {
+    struct world w = world();
+    start(&w);
+    char *ms = join(w.cfgdir, "modules.status");
+    const uint8_t causes[] = {ZKD_LOAD_REJECTED_API, ZKD_LOAD_REJECTED_UNREGISTERED, ZKD_LOAD_REJECTED_INCOMPLETE};
+    const char *words[] = {"rejected_api", "rejected_unregistered", "rejected_incomplete"};
+    for (size_t i = 0; i < 3; i++) {
+        const char *names[] = {"modA"};
+        const uint8_t codes[] = {causes[i]};
+        CHECK(zkd_report_module_loads("app", names, codes, 1));
+        char *want = xasprintf("schema=1\nreporter=app\nmodule=modA|%s\n", words[i]);
+        char *line = xasprintf("W zygiskd64: Module `modA` did not load in app: %s", words[i]);
+        char *t = get(ms);
+        CHECK(t && strcmp(t, want) == 0, "%s", t);
+        CHECK(has_log(&w, line), "%s", line);
+        free(t), free(want), free(line);
+    }
+    free(ms);
+    stop(&w);
+}
+
 static void untrusted_peer_is_refused(void) {
     struct world w = world();
     start(&w);
@@ -906,6 +929,7 @@ const struct test_case tests_e2e[] = {
         {"e2e::magisk_db_change_clears_cached_flags", magisk_db_change_clears_cached_flags},
         {"e2e::unread_magisk_db_is_not_cached", unread_magisk_db_is_not_cached},
         {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
+        {"e2e::report_module_loads_names_the_reject_cause", report_module_loads_names_the_reject_cause},
         {"e2e::untrusted_peer_is_refused", untrusted_peer_is_refused},
         {"e2e::zn_plan_and_report", zn_plan_and_report},
         {"e2e::zygisk_only_empties_zn_plan", zygisk_only_empties_zn_plan},

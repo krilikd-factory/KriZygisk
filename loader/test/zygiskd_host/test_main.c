@@ -38,6 +38,19 @@ int __android_log_print(int prio, const char *tag, const char *fmt, ...) {
     return 0;
 }
 
+// PLOGE of the loader's client (common/daemon.c, socket_utils.c): kz_ploge is in common/misc.c
+// on the phone, which this harness does not link. Same line, through the log stub above.
+void kz_ploge(const char *fmt, ...) {
+    int e = errno;
+    char msg[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    __android_log_print(6, "zygisk-core64", "%s failed with %d: %s", msg, e, strerror(e));
+    errno = e;
+}
+
 int __system_property_get(const char *name, char *value) {
     const char *v = strcmp(name, "ro.product.cpu.abi") == 0 ? TEST_ABI : "";
     if (strcmp(name, "ro.build.version.sdk") == 0) v = "35";

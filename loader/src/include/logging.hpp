@@ -41,4 +41,14 @@ extern int kz_log_quiet __attribute__((weak));
 #define LOGW(...) (KZ_LOG_OPEN() ? __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__) : 0)
 #define LOGE(...) (KZ_LOG_OPEN() ? __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__) : 0)
 #define LOGF(...) (KZ_LOG_OPEN() ? __android_log_print(ANDROID_LOG_FATAL, LOG_TAG, __VA_ARGS__) : 0)
+
+// PLOGE writes what lsplt's did ("<message> failed with <errno>: <strerror>", error priority,
+// LOG_TAG, same gate), but its suffix, the errno read and strerror live once in kz_ploge
+// (common/misc.c) instead of at each of the ~130 call sites in libzygisk and the monitor.
+#ifdef __cplusplus
+extern "C"
+#endif
+    void kz_ploge(const char *fmt, ...) __attribute__((format(printf, 1, 2), cold));
+#undef PLOGE
+#define PLOGE(...) kz_ploge(__VA_ARGS__)
 #endif

@@ -381,13 +381,15 @@ status() {
     mrows=$(sed -n 's/^module=\(.*\)|\(.*\)$/\1|\2/p' "$msf" | while IFS='|' read -r id st; do
       case "$st" in
         loaded) echo "+|loaded|$id" ;;
-        suspended|rejected) echo "!|not loaded|$id ($st)" ;;
+        suspended|rejected*) echo "!|not loaded|$id ($st)" ;;
         dlopen_failed|no_entry) echo "x|error|$id ($st)" ;;
         *) echo "?|unknown|$id" ;;
       esac; done)
     mcount=$(printf '%s' "$mrows" | grep -c . 2>/dev/null)
     printf '%s\n' "$mrows" | grep -q '^x|' && { WARN=1; note "$(L 'Модуль не загрузился (ошибка загрузки): проблема самого модуля, KriZygisk при этом работает.' 'A module failed to load: a problem of that module; KriZygisk itself keeps working.')"; }
-    printf '%s\n' "$mrows" | grep -q '^!|not loaded|.*(rejected)' && WARN=1
+    # rejected_api / _unregistered / _incomplete (bare "rejected" from loaders before v3.5): refused
+    # after its entry ran. Module ids have no "(", so this only matches the state.
+    printf '%s\n' "$mrows" | grep -q '(rejected' && { WARN=1; note "$(L 'Модуль не зарегистрировался в Zygisk API как надо: вероятно, он для другого Zygisk (например, только ReZygisk) или другой версии API. Обновите его или спросите автора.' 'A module did not register with the Zygisk API correctly: probably made for another Zygisk (e.g. ReZygisk only) or another API version. Update it or ask its author.')"; }
   fi
   # --- result ------------------------------------------------------------------------------------
   if [ "$ERR" = 1 ]; then RES=$(L 'ошибка' 'error')

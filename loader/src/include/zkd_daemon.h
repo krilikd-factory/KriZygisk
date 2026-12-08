@@ -37,12 +37,16 @@ enum zkd_action {
     ZKD_REPORT_LAUNCH_TIME,
 };
 
-/// Per-module result codes for zkd_report_module_loads (settings.rs `LoadResult`).
+/// Per-module result codes for zkd_report_module_loads (zd.h LOAD_*). 4 is no longer sent:
+/// a rejected module is reported with its cause, 5-7 (zkd_module_verdict.h).
 enum zkd_load_result {
     ZKD_LOAD_LOADED = 1,
     ZKD_LOAD_DLOPEN_FAILED = 2,
     ZKD_LOAD_NO_ENTRY = 3,
     ZKD_LOAD_REJECTED = 4,
+    ZKD_LOAD_REJECTED_API = 5,
+    ZKD_LOAD_REJECTED_UNREGISTERED = 6,
+    ZKD_LOAD_REJECTED_INCOMPLETE = 7,
 };
 
 enum zkd_mount_namespace { ZKD_NS_CLEAN, ZKD_NS_ROOT };

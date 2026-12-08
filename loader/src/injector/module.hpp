@@ -12,6 +12,7 @@
 #include "daemon.hpp"
 #include "lsplt.hpp"
 #include "zygisk.hpp"
+#include "zkd_module_verdict.h"
 
 struct ZygiskContext;
 struct HookContext;
@@ -156,15 +157,6 @@ struct ServerSpecializeArgs_v1 {
           effective_capabilities(effective_capabilities) {}
 };
 
-struct module_abi_v1 {
-    long api_version;
-    void *impl;
-    void (*preAppSpecialize)(void *, void *);
-    void (*postAppSpecialize)(void *, const void *);
-    void (*preServerSpecialize)(void *, void *);
-    void (*postServerSpecialize)(void *, const void *);
-};
-
 enum : uint32_t {
     PROCESS_GRANTED_ROOT = zygisk::StateFlag::PROCESS_GRANTED_ROOT,
     PROCESS_ON_DENYLIST = zygisk::StateFlag::PROCESS_ON_DENYLIST,
@@ -232,7 +224,8 @@ struct ZygiskModule {
     void preServerSpecialize(ServerSpecializeArgs_v1 *args) const;
     void postServerSpecialize(const ServerSpecializeArgs_v1 *args) const;
 
-    bool valid() const;
+    // 0 if the module registered completely, else why not (zkd_module_verdict.h).
+    uint8_t verdict() const;
     int connectCompanion() const;
     int getModuleDir() const;
     void setOption(zygisk::Option opt);
@@ -251,6 +244,8 @@ struct ZygiskModule {
 private:
     const int id;
     bool unload = false;
+    // registerModule was called with an API version this loader does not have.
+    bool api_refused = false;
 
     void *const handle;
     union {

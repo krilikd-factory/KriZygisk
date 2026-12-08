@@ -310,6 +310,8 @@ jobs:
         run: bash loader/test/quiesce_host/run.sh
       - name: Mounts Zygote keeps
         run: bash loader/test/zygote_unmount_host/run.sh
+      - name: Why a Zygisk module is rejected (API version, unregistered, incomplete)
+        run: bash loader/test/module_verdict_host/run.sh
       - name: Exec gate idle after injection, version handshake
         run: bash loader/test/gate_idle_host/run.sh
       # The real monitor, built for the host, traces a fake init (PID 1 of its own PID namespace)

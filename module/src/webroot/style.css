@@ -431,6 +431,7 @@ svg {
 .badge-bad { background: var(--bad-bg); color: var(--bad); }
 
 .banner {
+  white-space: pre-line;
   margin: 0 0 10px;
   padding: 10px 12px;
   border-radius: 12px;

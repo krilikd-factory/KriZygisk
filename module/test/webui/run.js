@@ -415,6 +415,33 @@ async function open(browser, opt) {
       ok(r.states.join(',') === 'loaded,suspended' && !r.hidden && /^ZN Module: crashed Zygote/.test(r.banner), 'suspension beats the load result and shows a banner ' + JSON.stringify(r));
       await ctx.close();
     }
+    // v3.5: the reject causes get their own badge and one banner line saying what to do.
+    const RJ = 'schema=1\nreporter=app\nmodule=lsposed|loaded\nmodule=znmod|rejected_incomplete\n';
+    for (const [lang, badge, line] of [['en', 'Rejected: incomplete', /^ZN Module: did not register with the Zygisk API correctly\. Probably made for another Zygisk \(e\.g\. ReZygisk only\) or another API version: update it or ask its author$/],
+      ['ru', 'Отклонён: неполный', /^ZN Module: не зарегистрировался в Zygisk API как надо\. .*обновите его или спросите автора$/]]) {
+      const { p, ctx } = await open(browser, { status: { ms: RJ }, storage: { 'krizygisk.lang': lang }, wait: 400 });
+      const r = await p.evaluate(() => ({ states: [...document.querySelectorAll('#module-list [data-state]')].map((b) => b.dataset.state + ':' + b.textContent),
+        banner: document.getElementById('v-suspended').textContent, hidden: document.getElementById('v-suspended').hidden }));
+      ok(r.states.join(',') === 'loaded:' + (lang === 'en' ? 'Loaded' : 'Загружен') + ',rejected_incomplete:' + badge && !r.hidden && line.test(r.banner), 'rejected_incomplete badge and banner (' + lang + ') ' + JSON.stringify(r));
+      await ctx.close();
+    }
+    {
+      const both = 'schema=1\nreporter=app\nmodule=lsposed|rejected_api\nmodule=znmod|rejected_unregistered\n';
+      const { p, ctx } = await open(browser, { status: { ms: both, cp: CP }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+      const r = await p.evaluate(() => ({ states: [...document.querySelectorAll('#module-list [data-state]')].map((b) => b.dataset.state + ':' + b.textContent),
+        lines: document.getElementById('v-suspended').textContent.split('\n') }));
+      ok(r.states.join(',') === 'rejected_api:Rejected: API version,suspended:Off until reboot' && r.lines.length === 2 && /^ZN Module: crashed/.test(r.lines[0]) && /^LSPosed: did not register/.test(r.lines[1]),
+        'suspension line first, rejected_api second ' + JSON.stringify(r));
+      await ctx.close();
+    }
+    {
+      const { p, ctx } = await open(browser, { status: { ms: 'schema=1\nreporter=app\nmodule=lsposed|rejected_unregistered\nmodule=znmod|rejected\n' }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+      const r = await p.evaluate(() => ({ states: [...document.querySelectorAll('#module-list [data-state]')].map((b) => b.dataset.state + ':' + b.textContent),
+        banner: document.getElementById('v-suspended').textContent }));
+      ok(r.states.join(',') === 'rejected_unregistered:Rejected: not registered,rejected:Rejected' && /^LSPosed, ZN Module: did not register/.test(r.banner),
+        'not registered and a bare rejected share one line ' + JSON.stringify(r));
+      await ctx.close();
+    }
     {
       const evil = 'module=lsposed|<img src=x onerror=alert(1)>\nmodule=x"><b>|loaded\nmodule=znmod|pwned\nsuspended=../../etc\n';
       const { p, ctx } = await open(browser, { status: { ms: evil, cp: evil }, wait: 400 });

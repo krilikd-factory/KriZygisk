@@ -60,14 +60,13 @@ char *zd_launch_status_text(const uint32_t *ring, uint32_t total) {
                      v[(n - 1) / 2], v[(9 * n + 9) / 10 - 1], v[n - 1]);
 }
 
+// One NUL-separated table, in code order (LOAD_LOADED = 1 first); codes past it are unknown.
 const char *zd_load_result_str(uint8_t code) {
-    switch (code) {
-        case LOAD_LOADED: return "loaded";
-        case LOAD_DLOPEN_FAILED: return "dlopen_failed";
-        case LOAD_NO_ENTRY: return "no_entry";
-        case LOAD_REJECTED: return "rejected";
-        default: return NULL;
-    }
+    return code >= LOAD_LOADED && code <= LOAD_REJECTED_INCOMPLETE
+               ? zd_nth("loaded\0dlopen_failed\0no_entry\0rejected\0rejected_api\0rejected_unregistered\0"
+                        "rejected_incomplete",
+                        code - LOAD_LOADED)
+               : NULL;
 }
 
 // ASCII alphanumerics and "._-+@", at most 128 of them. Bytes of multi-byte UTF-8 characters
