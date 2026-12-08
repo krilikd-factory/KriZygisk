@@ -8,13 +8,13 @@
 </p>
 
 <p align="center"><strong>One Zygisk for both module APIs — quiet when idle, honest about its state.</strong></p>
-<p align="center">🍃 <b>About 572 KB on the device</b> — with both module APIs, per-module crash protection and a WebUI inside.</p>
+<p align="center">🍃 <b>About 573 KB on the device</b> — with both module APIs, per-module crash protection and a WebUI inside.</p>
 <p align="center">A ptrace-based Zygisk for every root manager: KernelSU and its forks (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU…), APatch and FolkPatch, Magisk, Kitsune Mask and Magisk Alpha.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/ZYGISK_API-v5-16a34a?style=for-the-badge" alt="Zygisk API v5">
   <img src="https://img.shields.io/badge/ZYGISK_NEXT_API-v4-0f766e?style=for-the-badge" alt="Zygisk Next API v4">
-  <img src="https://img.shields.io/badge/INSTALLED-%E2%89%88572_KB_(arm64)-16a34a?style=for-the-badge" alt="About 572 KB installed on arm64">
+  <img src="https://img.shields.io/badge/INSTALLED-%E2%89%88573_KB_(arm64)-16a34a?style=for-the-badge" alt="About 573 KB installed on arm64">
   <img src="https://img.shields.io/badge/CONFIG-EVENT--DRIVEN-0ea5e9?style=for-the-badge" alt="Event-driven config">
   <img src="https://img.shields.io/badge/WEBUI-RU_%2F_EN_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="WebUI in Russian and English: AMOLED, light, Liquid Glass">
 </p>
@@ -44,7 +44,7 @@ What sets it apart:
 >
 > 🚪 **Works with the KRILIKD kernel.** With the kernel's exec gate, Zygote is caught right as it starts, without tracing init all boot. With SUSFS, unmounting is left to the kernel and not done twice.
 >
-> 🍃 **Small, with nothing cut out.** About **572 KB installed** on arm64, measured in every build ([docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); v2.8 took ≈780 KB, the first builds ≈915 KB), with both module APIs, crash protection, per-module status, the WebUI and diagnostics. The daemon is plain C, the loader carries no heavy C++ containers, the WebUI is minified. Of the other providers only MeowZygisk v4 was measured the same way (704 808 B on arm64, [below](#-how-it-compares)); no size or speed ranking against the rest is claimed until it is measured ([docs/perf](docs/perf/README.md)).
+> 🍃 **Small, with nothing cut out.** About **573 KB installed** on arm64, measured in every build ([docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); v2.8 took ≈780 KB, the first builds ≈915 KB), with both module APIs, crash protection, per-module status, the WebUI and diagnostics. The daemon is plain C, the loader carries no heavy C++ containers, the WebUI is minified. Of the other providers only MeowZygisk v4 was measured the same way (704 808 B on arm64, [below](#-how-it-compares)); no size or speed ranking against the rest is claimed until it is measured ([docs/perf](docs/perf/README.md)).
 >
 > 💤 **Quiet when idle.** The daemon does not wake up: changes come through inotify, with no polling and no timers. Extra threads leave on their own and the daemon starts no helper tools.
 >
@@ -64,7 +64,7 @@ What sets it apart:
 | 🚪 **KRILIKD exec gate** | On a KRILIKD kernel with `CONFIG_KRILIKD_EXEC_GATE`, Zygote is caught right after `execve()` and init is not traced. The kernel lets a held task go after 3 s; other kernels work as before. |
 | 🧷 **KernelSU + SUSFS** | The kernel unmounts; KriZygisk skips its duplicate Zygote unmount and namespace switch. |
 | 🚫 **Exclusion and DenyList** | Chosen user apps load no modules, with optional unmount. For the manager's DenyList: Ignore, No modules or With modules. |
-| 🪶 **Small on disk** | About 572 KB installed on arm64 (armeabi-v7a ≈426 KB, x86_64 ≈619 KB, riscv64 ≈519 KB), release ZIP under 1 MB for all four ABIs. Each step is measured and listed in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); no feature removed. |
+| 🪶 **Small on disk** | About 573 KB installed on arm64 (armeabi-v7a ≈426 KB, x86_64 ≈619 KB, riscv64 ≈519 KB), release ZIP under 1 MB for all four ABIs. Each step is measured and listed in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); no feature removed. |
 | 🔄 **Updates without a full reboot** | On KernelSU and its forks an update goes live through the manager's hot install; the WebUI offers **Apply** — a userspace restart of about 20 s instead of rebooting the kernel. Elsewhere: reboot as usual. |
 | 🍃 **Light when idle** | Config and crash reports are watched through inotify, no timers. Of 16 workers, 1 stays when idle and the rest start under load; the daemon's own threads use 256 KiB stacks, and freed heap goes back to the kernel when the daemon and the monitor go idle. The WebUI shows how much memory KriZygisk itself uses. The daemon starts no tools (`uname`, `chcon`, `chmod` replaced by system calls); on KernelSU one SUSFS version check remains. |
 | 🧾 **Transactional config** | The last-known-good list survives a broken or half-written file; a generation guard keeps stale answers out of the cache. |

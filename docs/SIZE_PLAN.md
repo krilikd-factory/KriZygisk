@@ -392,3 +392,18 @@ What paid for it (same log lines):
   `common_host` still matches the C++ reference line for line.
 
 `baseline.json` set to these figures with `--update` (every ABI smaller).
+
+### Stage 8 addendum: the 16 KB page fix (measured, 2026-12-08)
+`write_code` (quiesce.cpp) gives each patched page back its own r/w/x from `/proc/self/maps`
+(a stack buffer, no allocation) instead of resetting it to r-x: a 4 KiB-aligned ZN module on a
+16 KiB page kernel shares a page between code and .data/.bss. libzygisk.so +336…+432 on the
+Dobby ABIs (riscv64 has no Dobby and is unchanged). Still smaller than v3.4 on every ABI:
+
+| ABI | v3.4 | v3.5 | Δ | 4 KiB blocks |
+|---|---:|---:|---:|---|
+| arm64-v8a | 577,898 | 572,532 | −5,366 | 156 → 155 |
+| armeabi-v7a | 430,286 | 425,888 | −4,398 | 120 → 119 |
+| x86_64 | 624,826 | 619,196 | −5,630 | 168 → 166 |
+| riscv64 | 522,850 | 519,052 | −3,798 | 143 → 142 |
+
+`baseline.json` set to these figures with `--update`.

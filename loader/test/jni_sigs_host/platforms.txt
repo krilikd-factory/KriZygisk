@@ -31,7 +31,9 @@ grapheneos-17|0|nativeForkSystemServer|(II[II[[IJJ)I|uid,gid,gids,runtimeFlags,r
 # Read from a compiled framework.jar, not from source (K10, tools/framework_sigs/sysimg_sigs.py):
 # Google's public emulator images google_apis x86_64 android-36 (x86_64-36_r07.zip) and
 # android-37.0 (x86_64-37.0_r08.zip), size and SHA-1 of each download checked against the
-# repository XML, run 2026-12-07. A dex keeps no parameter names for native methods, so the last
+# repository XML, run 2026-12-07; android-37.1 and android-37.2 (17 QPR1/QPR2, published only as
+# google_apis_ps16k: x86_64-ps16k-37.1_r09.zip, x86_64-ps16k-37.2_r07.zip) from Framework
+# signatures run 48079031168, 2026-12-08. A dex keeps no parameter names for native methods, so the last
 # field is empty and only the signature is checked.
 emu-36-google_apis-x86_64|0|nativeForkAndSpecialize|(II[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ)I|
 emu-36-google_apis-x86_64|0|nativeSpecializeAppProcess|(II[II[[IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ)V|
@@ -39,3 +41,9 @@ emu-36-google_apis-x86_64|0|nativeForkSystemServer|(II[II[[IJJ)I|
 emu-37.0-google_apis-x86_64|0|nativeForkAndSpecialize|(II[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I|
 emu-37.0-google_apis-x86_64|0|nativeSpecializeAppProcess|(II[II[[IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ)V|
 emu-37.0-google_apis-x86_64|0|nativeForkSystemServer|(II[II[[IJJ)I|
+emu-37.1-google_apis_ps16k-x86_64|0|nativeForkAndSpecialize|(II[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I|
+emu-37.1-google_apis_ps16k-x86_64|0|nativeSpecializeAppProcess|(II[II[[IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ)V|
+emu-37.1-google_apis_ps16k-x86_64|0|nativeForkSystemServer|(II[II[[IJJ)I|
+emu-37.2-google_apis_ps16k-x86_64|0|nativeForkAndSpecialize|(III[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I|
+emu-37.2-google_apis_ps16k-x86_64|0|nativeSpecializeAppProcess|(III[II[[IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ)V|
+emu-37.2-google_apis_ps16k-x86_64|0|nativeForkSystemServer|(II[II[[IJJ)I|

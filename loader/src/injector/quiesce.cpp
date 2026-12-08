@@ -249,16 +249,52 @@ bool is_target(void *address) {
 
 #ifndef __riscv
 namespace {
-// 0 when the bytes are written, else the errno of the refused protection change.
+// 0 when the bytes are written, else the errno of the refused protection change. Each page gets
+// back the r/w/x it had: a 4 KiB-aligned ZN module on a 16 KiB page kernel shares a page between
+// its code and its .data/.bss (rwx, linker SetSegmentProtections), and resetting that page to
+// r-x left the module's data read-only (its next pltHook backup store faulted in Zygote).
+// The old r/w/x comes from /proc/self/maps, read with plain syscalls into a stack buffer (the
+// other threads may be held inside malloc); r-x if it cannot be read or the patch spans more
+// than two pages. PROT_BTI does not show in maps and is not restored, as before: a patched
+// page is no longer BTI-guarded.
 __attribute__((noinline)) int write_code(void *address, const uint8_t *buffer, uint32_t size) {
     const long raw_pg = sysconf(_SC_PAGESIZE);
     const uintptr_t pg = raw_pg > 0 ? static_cast<uintptr_t>(raw_pg) : 4096;
     const auto lo = reinterpret_cast<uintptr_t>(address);
-    auto *page = reinterpret_cast<void *>(lo & ~(pg - 1));
-    const size_t span = ((lo + size + pg - 1) & ~(pg - 1)) - (lo & ~(pg - 1));
-    if (mprotect(page, span, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return errno ? errno : EACCES;
+    const uintptr_t first = lo & ~(pg - 1);
+    const size_t span = ((lo + size + pg - 1) & ~(pg - 1)) - first;
+    int prot[2] = {PROT_READ | PROT_EXEC, PROT_READ | PROT_EXEC};  // first and last page
+    const int fd = span <= 2 * pg ? open("/proc/self/maps", O_RDONLY | O_CLOEXEC) : -1;
+    char buf[4096];  // few reads while the other threads are held
+    ssize_t got;
+    int field = 0, p = 0;
+    uintptr_t v[2] = {0, 0};
+    while (fd >= 0 && (got = read(fd, buf, sizeof buf)) > 0) {
+        for (ssize_t i = 0; i < got; i++) {
+            const char c = buf[i];
+            if (c == '\n') {
+                field = p = 0;
+                v[0] = v[1] = 0;
+            } else if (field < 2) {  // "start-end "
+                if (c == '-' || c == ' ') field++;
+                else v[field] = v[field] * 16 + static_cast<uintptr_t>(c <= '9' ? c - '0' : c - 'a' + 10);
+            } else if (field < 5) {  // "rwx": PROT_READ 1, PROT_WRITE 2, PROT_EXEC 4
+                if (c != '-') p |= 1 << (field - 2);
+                if (++field == 5) {
+                    for (int k = 0; k < 2; k++) {
+                        const uintptr_t page = first + k * (span - pg);
+                        if (v[0] <= page && page < v[1]) prot[k] = p;
+                    }
+                }
+            }
+        }
+    }
+    if (fd >= 0) close(fd);
+    if (mprotect(reinterpret_cast<void *>(first), span, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
+        return errno ? errno : EACCES;
     memcpy(address, buffer, size);
-    mprotect(page, span, PROT_READ | PROT_EXEC);
+    mprotect(reinterpret_cast<void *>(first), pg, prot[0]);
+    if (span > pg) mprotect(reinterpret_cast<void *>(first + pg), span - pg, prot[1]);
     __builtin___clear_cache(reinterpret_cast<char *>(lo), reinterpret_cast<char *>(lo + size));
     return 0;
 }

@@ -57,10 +57,10 @@ extern "C" int __wrap_mprotect(void *addr, size_t len, int prot) {
     return __real_mprotect(addr, len, prot);
 }
 
-// A write to a page patch_code left read-only would fault: report it as a failed check
-// instead of a bare crash.
+// A write to a page patch_code left read-only (a refused patch, or a writable page that lost
+// PROT_WRITE) would fault: report it as a failed check instead of a bare crash.
 static void on_fault(int) {
-    static const char msg[] = "FAIL a refused patch wrote to the page (fault)\n";
+    static const char msg[] = "FAIL a write faulted: a page patch_code changed lost PROT_WRITE, or a refused patch wrote to it\n";
     if (write(1, msg, sizeof(msg) - 1) < 0) {}
     _exit(1);
 }
@@ -121,6 +121,24 @@ static void test_patch_code() {
         check(memcmp(code + pg - 8, patch, sizeof patch) == 0, "patch: both halves written");
         check(perms_at(code) == "r-xp" && perms_at(code + pg) == "r-xp", "patch: both pages read+execute again");
         munmap(code, 2 * pg);
+    }
+    {
+        // A 4 KiB-aligned module on a 16 KiB page kernel: one page holds its code and its
+        // .data/.bss, mapped rwx by the linker. The page keeps its write permission after a
+        // patch (it was reset to r-x, and the module's next store to its data faulted).
+        uint8_t *m = code_pages(pg, 0xCC);
+        __real_mprotect(m, pg, PROT_READ | PROT_WRITE | PROT_EXEC);
+        check(perms_at(m) == "rwxp", "shared page: mapped rwx");
+        check(quiesce::patch_code(m + 32, patch, sizeof patch) == 0, "shared page: patched");
+        check(memcmp(m + 32, patch, sizeof patch) == 0, "shared page: patch bytes written");
+        check(perms_at(m) == "rwxp", "shared page: still rwx after the patch");
+        m[pg - 8] = 0x5A;  // the module's .bss: faults (on_fault) if the page lost PROT_WRITE
+        check(m[pg - 8] == 0x5A, "shared page: the module's data is still writable");
+        check(perms_at(m + pg) == "r-xp", "shared page: the r-x page next to it untouched");
+        // A patch over the boundary of the rwx page and an r-x page: each gets its own back.
+        check(quiesce::patch_code(m + pg - 8, patch, sizeof patch) == 0, "shared page: patch across rwx and r-x");
+        check(perms_at(m) == "rwxp" && perms_at(m + pg) == "r-xp", "shared page: rwx and r-x each restored");
+        munmap(m, 2 * pg);
     }
     {
         uint8_t *code = code_pages(pg, 0xCC);

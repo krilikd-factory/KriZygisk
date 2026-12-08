@@ -81,7 +81,9 @@ expect() {  # expect <label> <regex over the KZTest lines>
   if grep -Eq "$2" <<<"$LINES"; then good "$1"; else bad "$1 (no line matching: $2)"; fi
 }
 
-say "Android $(sh_ getprop ro.build.version.release | tr -d '\r') (SDK $(sh_ getprop ro.build.version.sdk | tr -d '\r')), $(sh_ getprop ro.product.cpu.abi | tr -d '\r'), page size $(sh_ getconf PAGESIZE | tr -d '\r')"
+sdk=$(sh_ getprop ro.build.version.sdk | tr -d '\r')
+pg=$(sh_ 'getconf PAGESIZE 2>/dev/null' | tr -d '\r')  # Android 9 has no getconf
+say "Android $(sh_ getprop ro.build.version.release | tr -d '\r') (SDK $sdk), $(sh_ getprop ro.product.cpu.abi | tr -d '\r'), page size ${pg:-unknown}"
 unzip -l "$KZ_ZIP" | grep -q kz_test && bad "test modules found inside the KriZygisk ZIP"
 
 say "Magisk live setup"
@@ -151,8 +153,12 @@ echo "$prop" | grep -E '_status=|monitor_' || true
 grep -qx 'zygote_64_status=injected' <<<"$prop" && good "Zygote 64 injected" || bad "zygote_64_status is not injected"
 grep -qx 'daemon_64_status=running' <<<"$prop" && good "daemon 64 running" || bad "daemon_64_status is not running"
 # Every Zygote entry point found its row in the JNI table (hook.cpp logs the ones that did not).
-if grep -q 'no matching signature for' "$OUT/logcat-boot.txt"; then
-  bad "Zygote JNI signature not in the table: $(grep -o 'no matching signature for [A-Za-z]*' "$OUT/logcat-boot.txt" | sort -u | tr '\n' ';')"
+# Android 9 has no nativeSpecializeAppProcess at all (it came with USAP in 10), and hook.cpp
+# names it there too: that one line is expected below SDK 29.
+nosig=$(grep -o 'no matching signature for [A-Za-z]*' "$OUT/logcat-boot.txt" | sed 's/.* //' | sort -u || true)
+if [ "${sdk:-0}" -lt 29 ] 2>/dev/null; then nosig=$(printf '%s\n' "$nosig" | grep -vx nativeSpecializeAppProcess || true); fi
+if [ -n "$nosig" ]; then
+  bad "Zygote JNI signature not in the table: $(printf '%s\n' "$nosig" | tr '\n' ';')"
 else
   good "every Zygote JNI entry point matched a table row"
 fi
@@ -215,7 +221,7 @@ n=$(lv samples) md=$(lv median_us) p9=$(lv p90_us)
 if [ "${n:-0}" -ge 1 ] 2>/dev/null; then
   good "launch.status: $n samples, median $md us, p90 $p9 us"
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '### Launch time, API %s\nsamples %s, median %s us, p90 %s us (budget %s / %s us)\n' \
-    "$(sh_ getprop ro.build.version.sdk | tr -d '\r')" "$n" "$md" "$p9" "$KZ_LAUNCH_MEDIAN_US" "$KZ_LAUNCH_P90_US" >> "$GITHUB_STEP_SUMMARY"
+    "$sdk" "$n" "$md" "$p9" "$KZ_LAUNCH_MEDIAN_US" "$KZ_LAUNCH_P90_US" >> "$GITHUB_STEP_SUMMARY"
   [ "$md" -le "$KZ_LAUNCH_MEDIAN_US" ] && good "launch median within $KZ_LAUNCH_MEDIAN_US us" || bad "launch median $md us is over the budget of $KZ_LAUNCH_MEDIAN_US us"
   [ "$p9" -le "$KZ_LAUNCH_P90_US" ] && good "launch p90 within $KZ_LAUNCH_P90_US us" || bad "launch p90 $p9 us is over the budget of $KZ_LAUNCH_P90_US us"
 else

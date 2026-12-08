@@ -10,7 +10,8 @@ case "$1" in
       *-c*) : > "$ST/logcat" ;;
       *"-b all"*) [ -f "$ST/avc" ] && echo 'avc: denied { write } for name="x" scontext=u:r:zygote:s0 tcontext=u:object_r:proc:s0 tclass=file permissive=0' ;;
       *KZTest*) cat "$ST/logcat" 2>/dev/null ;;
-      *) echo "full logcat" ;;
+      *) echo "full logcat"
+         [ -z "${FAKE_NOSIG:-}" ] || printf '12-07 10:00:00.000  1234  1234 E zygisk-core64: no matching signature for %s; injection will not work on this build\n' "$FAKE_NOSIG" ;;
     esac; exit 0 ;;
   shell) shift; c="$*" ;;
   *) exit 0 ;;
@@ -18,7 +19,7 @@ esac
 case "$c" in
   "getprop sys.boot_completed") echo 1 ;;
   "getprop ro.build.version.release") echo 14 ;;
-  "getprop ro.build.version.sdk") echo 34 ;;
+  "getprop ro.build.version.sdk") echo "${FAKE_SDK:-34}" ;;
   "getprop ro.product.cpu.abi") echo x86_64 ;;
   "getprop ro.dalvik.vm.native.bridge") echo 0 ;;
   "magisk -v") echo "31.1:MAGISK:R" ;;
