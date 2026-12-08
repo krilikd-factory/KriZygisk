@@ -1,5 +1,6 @@
 // settings_tests.rs, pool_tests.rs, mountinfo_tests.rs, fdpass_tests.rs, zn_targets_tests.rs.
 #include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -465,6 +466,24 @@ static void daemon_creates_only_cloexec_sockets_and_pipes(void) {
     CHECK(bad.len == 0, "fds created without CLOEXEC:\n%s", sb_str(&bad));
 }
 
+// ------------------------------------------------------------------------------ 16 KB pages
+
+// The companion's dlopen on a 16 KB page kernel: app compat is turned on only there, and only
+// when the linker has the call (before Android 16 it has not).
+static void appcompat_16kb_only_on_16kb_pages_and_only_if_the_linker_has_it(void) {
+    CHECK(dlsym(RTLD_DEFAULT, "__loader_android_set_16kb_appcompat_mode") == NULL);
+    CHECK(!zd_16kb_appcompat(16384), "no linker call: nothing to turn on");
+    void *l = dlopen(getenv("ZD_LINKER16K"), RTLD_NOW | RTLD_GLOBAL);
+    CHECK(l != NULL, "%s", dlerror());
+    const int *last = dlsym(l, "linker16k_last");
+    CHECK(last != NULL && *last == -1);
+    CHECK(!zd_16kb_appcompat(4096) && *last == -1, "4 KB pages: not called");
+    CHECK(!zd_16kb_appcompat(65536) && *last == -1, "64 KB pages: not called");
+    CHECK(!zd_16kb_appcompat(-1) && *last == -1, "sysconf failure: not called");
+    CHECK(zd_16kb_appcompat(16384) && *last == 1, "16 KB pages: turned on");
+    dlclose(l);
+}
+
 // ------------------------------------------------------------------------------ zn_targets
 
 static void supported_targets(void) {
@@ -521,6 +540,7 @@ const struct test_case tests_misc[] = {
         {"fdpass_tests::zero_byte_datagram_with_fd_does_not_leak", zero_byte_datagram_with_fd_does_not_leak},
         {"fdpass_tests::closed_stream_peer", closed_stream_peer},
         {"fdpass_tests::daemon_creates_only_cloexec_sockets_and_pipes", daemon_creates_only_cloexec_sockets_and_pipes},
+        {"companion_tests::appcompat_16kb_only_on_16kb_pages_and_only_if_the_linker_has_it", appcompat_16kb_only_on_16kb_pages_and_only_if_the_linker_has_it},
         {"zn_targets_tests::supported_targets", supported_targets},
         {"zn_targets_tests::native_and_init_targets_are_unsupported", native_and_init_targets_are_unsupported},
         {"zn_targets_tests::description_marks_unsupported_targets", description_marks_unsupported_targets},

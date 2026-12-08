@@ -45,6 +45,9 @@ static void *ns_dlopen(const char *path, int flags) {
         LOGW("Could not find __loader_android_create_namespace function.");
     }
     free(dir);
+    // A companion process loads this one module: as ART does for an app, let a module built
+    // for 4 KB pages load on a 16 KB page kernel. 4 KB kernels: unchanged.
+    zd_16kb_appcompat(sysconf(_SC_PAGESIZE));
     void *h = android_dlopen_ext(path, flags, &info);
     if (h == NULL) {
         const char *err = dlerror();

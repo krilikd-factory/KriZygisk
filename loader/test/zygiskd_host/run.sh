@@ -52,7 +52,9 @@ build() { # name extra-flags...
 for m in testmod:modA testmodb:modB testzn:zn; do
     "$CC" -shared -fPIC -O1 -DTAG=\"${m#*:}\" -Wl,--build-id=sha1 "$HERE/testmod.c" -o "$OUT/lib${m%%:*}.so"
 done
+"$CC" -shared -fPIC -O1 "$HERE/linker16k.c" -o "$OUT/liblinker16k.so"
 export ZD_TESTMOD="$OUT/libtestmod.so" ZD_TESTMODB="$OUT/libtestmodb.so" ZD_TESTZN="$OUT/libtestzn.so"
+export ZD_LINKER16K="$OUT/liblinker16k.so"
 
 build t
 export ZD_SRC="$SRC/daemon"

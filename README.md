@@ -107,6 +107,8 @@ Sources and tests for every item are in [UPSTREAM.md](UPSTREAM.md).
 | HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
 | Both APIs in one module | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
 
+Android 17: the goal is to be ahead of Zygisk Next on Android 17 support. v3.5 passes every emulator check on Android 17 (API 37.0) and on Android 17 QPR2 with 16 KB pages (API 37.2), including ZN modules built for 4 KB pages, their inline hooks and their companions; the evidence and what is still open (a full run on a phone) are in [docs/A17_EVIDENCE.md](docs/A17_EVIDENCE.md).
+
 Not yet in KriZygisk: Zygisk Next API modules for native services other than Zygote (a `zn_modules.txt` target such as `name=surfaceflinger`), which Zygisk Next and NyaZygisk v2.7 load. KriZygisk loads ZN modules in Zygote, its apps, system_server and HyperOS's spawner, and lists such a module without loading it; see [UPSTREAM.md](UPSTREAM.md).
 
 MeowZygisk, read at its release v4 (2026-11-09; source read, not run on a phone): a ReZygisk fork that keeps the module id `rezygisk`. ¹ Its `LICENSE` file is GPL-3.0, its README and NOTICE say AGPL-3.0. It also injects the 32-bit Zygote and Tango's arm32 translator; KriZygisk installs the primary ABI only and says so where it matters (WebUI and Action: "32-bit apps without modules"). Its built-in Meow Wheel rewrites about 40 system properties after boot unless that is switched off; KriZygisk writes at most four fixed debug properties, on a supported OnePlus only (see [Safe resetprop](#-safe-resetprop-for-oneplus)). Installed on arm64 (64-bit only ABI list): MeowZygisk v4 704 808 B, KriZygisk v3.2 579 562 B.
@@ -119,8 +121,9 @@ Only runs that were recorded; a device is added from a report (`diagnostics.sh e
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | OnePlus 15 | Android 17 (API 37) | not recorded | not recorded | 2026-12-04 | BTI probe only: inline hooks of ZN modules work on BTI-guarded libc pages, no port needed. A full KriZygisk run is not recorded yet |
 | Emulator x86_64 (google_apis), CI | Android 9, 11, 13, 14, 15, 16 (API 28, 30, 33, 34, 35, 36) | Magisk 31.1 (live setup, its own Zygisk off) | emulator kernel, ptrace mode | 2026-12-07 | every check of `tools/test_modules/e2e.sh` passes (Zygote injection, Zygisk API, ZN inline and PLT hooks, DenyList, exclusion list); API 28 and 36 are experimental in CI. The checks added in v3.4 (launch time, status.json, SELinux, Zygisk only) have not run yet |
+| Emulator x86_64 (google_apis, google_apis_ps16k), CI | Android 17 (API 37.0, 4 KB pages), Android 17 QPR2 (API 37.2, 16 KB pages) | Magisk 31.1 (live setup, its own Zygisk off) | emulator kernel, ptrace mode | 2026-12-08 | every check of `tools/test_modules/e2e.sh`, the v3.4 ones included; on 16 KB pages with ZN modules built for 4 KB pages; experimental in CI |
 
-Not covered yet: arm64 in CI, Android 17 in the emulator (Magisk 31.1's live setup stops at API 36), KernelSU, APatch and SUSFS outside a phone. A report from another phone is welcome in the [KriZygisk issues](https://github.com/krilikd-factory/KriZygisk/issues/new/choose).
+Not covered yet: arm64 in CI, KernelSU, APatch and SUSFS outside a phone. A report from another phone is welcome in the [KriZygisk issues](https://github.com/krilikd-factory/KriZygisk/issues/new/choose).
 
 ## 🚀 Installation
 

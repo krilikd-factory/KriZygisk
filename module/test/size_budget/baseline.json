@@ -1,7 +1,7 @@
 {
  "arm64-v8a": {
   "action.sh": 75,
-  "bin/arm64-v8a/zygiskd": 78976,
+  "bin/arm64-v8a/zygiskd": 79144,
   "boot-completed.sh": 150,
   "diagnostics.sh": 20173,
   "emulated-soft-reboot.sh": 225,
@@ -24,7 +24,7 @@
  },
  "armeabi-v7a": {
   "action.sh": 75,
-  "bin/armeabi-v7a/zygiskd": 63836,
+  "bin/armeabi-v7a/zygiskd": 63984,
   "boot-completed.sh": 150,
   "diagnostics.sh": 20173,
   "emulated-soft-reboot.sh": 225,
@@ -47,7 +47,7 @@
  },
  "riscv64": {
   "action.sh": 75,
-  "bin/riscv64/zygiskd": 70416,
+  "bin/riscv64/zygiskd": 70568,
   "boot-completed.sh": 150,
   "diagnostics.sh": 20173,
   "emulated-soft-reboot.sh": 225,
@@ -70,7 +70,7 @@
  },
  "x86_64": {
   "action.sh": 75,
-  "bin/x86_64/zygiskd": 81920,
+  "bin/x86_64/zygiskd": 82064,
   "boot-completed.sh": 150,
   "diagnostics.sh": 20173,
   "emulated-soft-reboot.sh": 225,

@@ -616,3 +616,12 @@ void release_free_memory(void) {
     if (f == NULL) return;
     if (f(-104 /* M_PURGE_ALL */, 0) == 0) f(-101 /* M_PURGE */, 0);
 }
+
+bool zd_16kb_appcompat(long page_size) {
+    if (page_size != 16384) return false;
+    typedef void (*compat_fn)(bool);
+    compat_fn f = (compat_fn) dlsym(RTLD_DEFAULT, "__loader_android_set_16kb_appcompat_mode");
+    if (f == NULL) return false;
+    f(true);
+    return true;
+}

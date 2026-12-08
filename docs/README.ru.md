@@ -107,6 +107,8 @@ KriZygisk внедряется в Zygote через `ptrace`. Он загруж�
 | HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
 | Оба API в одном модуле | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
 
+Android 17: цель — опережать Zygisk Next в поддержке Android 17. v3.5 проходит все проверки на эмуляторе Android 17 (API 37.0) и Android 17 QPR2 со страницами 16 КБ (API 37.2), включая ZN-модули под страницы 4 КБ, их inline-хуки и компаньоны; доказательства и то, что ещё открыто (полный прогон на телефоне), — в [A17_EVIDENCE.md](A17_EVIDENCE.md).
+
 Пока нет в KriZygisk: модули Zygisk Next API для нативных служб, кроме Zygote (цель в `zn_modules.txt` вроде `name=surfaceflinger`), которые загружают Zygisk Next и NyaZygisk v2.7. KriZygisk загружает ZN-модули в Zygote, его приложения, system_server и spawner HyperOS, а такой модуль показывает в списке, но не загружает; подробности в [UPSTREAM.md](../UPSTREAM.md).
 
 MeowZygisk по релизу v4 (2026-11-09; прочитан исходный код, на телефоне не запускался): форк ReZygisk с прежним id модуля `rezygisk`. ¹ Файл `LICENSE` — GPL-3.0, а README и NOTICE пишут AGPL-3.0. Он внедряет и 32-bit Zygote, и arm32-транслятор Tango; KriZygisk ставит только основной ABI и говорит об этом там, где это важно (WebUI и «Действие»: «32-bit приложения без модулей»). Встроенный Meow Wheel после загрузки переписывает около 40 системных свойств, если это не выключить; KriZygisk пишет не больше четырёх фиксированных отладочных свойств и только на поддерживаемом OnePlus. Установленный размер на arm64 (список ABI только 64-bit): MeowZygisk v4 — 704 808 Б, KriZygisk v3.2 — 579 562 Б.
@@ -119,8 +121,9 @@ MeowZygisk по релизу v4 (2026-11-09; прочитан исходный �
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | OnePlus 15 | Android 17 (API 37) | не записано | не записано | 2026-12-04 | только проба BTI: inline-хуки ZN-модулей работают на страницах libc под BTI, переносить ничего не нужно. Полный прогон KriZygisk пока не записан |
 | Эмулятор x86_64 (google_apis), CI | Android 9, 11, 13, 14, 15, 16 (API 28, 30, 33, 34, 35, 36) | Magisk 31.1 (live-установка, его Zygisk выключен) | ядро эмулятора, режим ptrace | 2026-12-07 | все проверки `tools/test_modules/e2e.sh` проходят (внедрение в Zygote, Zygisk API, inline- и PLT-хуки ZN, DenyList, список исключений); API 28 и 36 в CI экспериментальные. Проверки, добавленные в v3.4 (время запуска, status.json, SELinux, «Только Zygisk»), ещё не запускались |
+| Эмулятор x86_64 (google_apis, google_apis_ps16k), CI | Android 17 (API 37.0, страницы 4 КБ), Android 17 QPR2 (API 37.2, страницы 16 КБ) | Magisk 31.1 (live-установка, его Zygisk выключен) | ядро эмулятора, режим ptrace | 2026-12-08 | все проверки `tools/test_modules/e2e.sh`, включая добавленные в v3.4; на страницах 16 КБ — с ZN-модулями под страницы 4 КБ; в CI экспериментальные |
 
-Пока не покрыто: arm64 в CI, Android 17 в эмуляторе (live-установка Magisk 31.1 доходит до API 36), KernelSU, APatch и SUSFS вне телефона. Отчёт с другого телефона — в [issues KriZygisk](https://github.com/krilikd-factory/KriZygisk/issues/new/choose).
+Пока не покрыто: arm64 в CI, KernelSU, APatch и SUSFS вне телефона. Отчёт с другого телефона — в [issues KriZygisk](https://github.com/krilikd-factory/KriZygisk/issues/new/choose).
 
 ## 🚀 Установка
 

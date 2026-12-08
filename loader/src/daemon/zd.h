@@ -169,6 +169,10 @@ char *zd_run_capture(const char *prog, char *const *argv, uint8_t err, size_t *l
 /// Hands freed heap back to the kernel (bionic mallopt M_PURGE_ALL / M_PURGE, looked up at
 /// run time).
 void release_free_memory(void);
+/// On a 16 KB page kernel bionic refuses a library aligned for 4 KB pages unless its app
+/// compat mode is on (__loader_android_set_16kb_appcompat_mode, Android 16+), which this
+/// turns on when the symbol exists; true if it did. Any other page size: nothing, false.
+bool zd_16kb_appcompat(long page_size);
 
 // ---------------------------------------------------------------------------------------------
 // ipc.c: the daemon's side of the wire format, descriptor passing, sockets
