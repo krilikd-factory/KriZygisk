@@ -141,6 +141,31 @@ static void test_patch_code() {
         munmap(m, 2 * pg);
     }
     {
+        // What DobbyHook does on Android: it makes the target's page r-x itself before the
+        // patch, outside patch_code. The ScopedTarget around it gives a writable page its
+        // r/w/x back when it ends (on API 37.2 the module's next store faulted without this).
+        uint8_t *m = code_pages(pg, 0xCC);
+        __real_mprotect(m, pg, PROT_READ | PROT_WRITE | PROT_EXEC);
+        {
+            quiesce::ScopedTarget scope(m + 32);
+            __real_mprotect(m, pg, PROT_READ | PROT_EXEC);  // DobbyHook's SetPermission
+            check(quiesce::patch_code(m + 32, patch, sizeof patch) == 0 && !scope.refused(),
+                  "Dobby order: target patched after its page was made r-x");
+        }
+        check(memcmp(m + 32, patch, sizeof patch) == 0, "Dobby order: patch bytes written");
+        check(perms_at(m) == "rwxp", "Dobby order: the shared page is rwx again after the scope");
+        m[pg - 8] = 0x5B;  // the module's .bss
+        check(m[pg - 8] == 0x5B, "Dobby order: the module's data is still writable");
+        uint8_t *code = code_pages(pg, 0xCC);  // an ordinary r-x target stays r-x
+        {
+            quiesce::ScopedTarget scope(code + 32);
+            check(quiesce::patch_code(code + 32, patch, sizeof patch) == 0, "Dobby order: r-x target patched");
+        }
+        check(perms_at(code) == "r-xp", "Dobby order: an r-x target is not made writable");
+        munmap(code, 2 * pg);
+        munmap(m, 2 * pg);
+    }
+    {
         uint8_t *code = code_pages(pg, 0xCC);
         g_deny_exec = true;
         const int rc = quiesce::patch_code(code + 32, patch, sizeof patch);

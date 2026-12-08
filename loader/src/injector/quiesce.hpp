@@ -44,7 +44,7 @@ private:
 };
 
 // Patch target for the current thread: DobbyCodePatch calls on [target, target + 64) are
-// quiesced. Set around DobbyHook/DobbyDestroy only; other DobbyCodePatch calls (fresh
+// quiesced, and the target's page keeps its write permission (see prot_). Set around DobbyHook/DobbyDestroy only; other DobbyCodePatch calls (fresh
 // trampoline memory nobody executes yet) stay plain.
 class ScopedTarget {
 public:
@@ -54,6 +54,13 @@ public:
     // its patch returns and reports success all the same, so the caller asks here.
 #ifndef __riscv
     bool refused() const;
+
+private:
+    // DobbyHook makes the target's page r-x before it patches anything (Android). A page that
+    // was writable (a 4 KiB-aligned ZN module's code and data on one 16 KiB page) gets its
+    // r/w/x back when the scope ends.
+    uintptr_t page_ = 0;
+    int prot_ = 0;
 #else
     // rv64hook writes its patches itself and reports their failure through its own result.
     bool refused() const { return false; }

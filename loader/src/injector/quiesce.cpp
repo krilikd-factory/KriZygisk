@@ -228,42 +228,21 @@ Freeze::~Freeze() {
     if (locked_) pthread_mutex_unlock(&g_lock);
 }
 
-ScopedTarget::ScopedTarget(void *target) {
-    t_target = target;
-#ifndef __riscv
-    t_refused = false;
-#endif
-}
-ScopedTarget::~ScopedTarget() { t_target = nullptr; }
-#ifndef __riscv
-bool ScopedTarget::refused() const { return t_refused; }
-#endif
-
-bool is_target(void *address) {
-    if (t_target == nullptr || address == nullptr) return false;
-    auto a = reinterpret_cast<uintptr_t>(address);
-    // Thumb targets carry bit 0; the patch starts at the even address.
-    auto t = reinterpret_cast<uintptr_t>(t_target) & ~static_cast<uintptr_t>(1);
-    return a >= t && a < t + 64;
-}
-
 #ifndef __riscv
 namespace {
-// 0 when the bytes are written, else the errno of the refused protection change. Each page gets
-// back the r/w/x it had: a 4 KiB-aligned ZN module on a 16 KiB page kernel shares a page between
-// its code and its .data/.bss (rwx, linker SetSegmentProtections), and resetting that page to
-// r-x left the module's data read-only (its next pltHook backup store faulted in Zygote).
-// The old r/w/x comes from /proc/self/maps, read with plain syscalls into a stack buffer (the
-// other threads may be held inside malloc); r-x if it cannot be read or the patch spans more
-// than two pages. PROT_BTI does not show in maps and is not restored, as before: a patched
-// page is no longer BTI-guarded.
-__attribute__((noinline)) int write_code(void *address, const uint8_t *buffer, uint32_t size) {
+uintptr_t page_size() {
     const long raw_pg = sysconf(_SC_PAGESIZE);
-    const uintptr_t pg = raw_pg > 0 ? static_cast<uintptr_t>(raw_pg) : 4096;
-    const auto lo = reinterpret_cast<uintptr_t>(address);
-    const uintptr_t first = lo & ~(pg - 1);
-    const size_t span = ((lo + size + pg - 1) & ~(pg - 1)) - first;
-    int prot[2] = {PROT_READ | PROT_EXEC, PROT_READ | PROT_EXEC};  // first and last page
+    return raw_pg > 0 ? static_cast<uintptr_t>(raw_pg) : 4096;
+}
+
+// The r/w/x of the first and the last page of [first, first + span) as they are now, from
+// /proc/self/maps read with plain syscalls into a stack buffer (the other threads may be held
+// inside malloc). r-x when maps cannot be read or the range spans more than two pages.
+// PROT_BTI does not show in maps and is never given back: a patched page is no longer
+// BTI-guarded, as before (Dobby's trampolines have no landing pads).
+__attribute__((noinline)) void page_prots(uintptr_t first, size_t span, int prot[2]) {
+    const uintptr_t pg = page_size();
+    prot[0] = prot[1] = PROT_READ | PROT_EXEC;
     const int fd = span <= 2 * pg ? open("/proc/self/maps", O_RDONLY | O_CLOEXEC) : -1;
     char buf[4096];  // few reads while the other threads are held
     ssize_t got;
@@ -290,6 +269,53 @@ __attribute__((noinline)) int write_code(void *address, const uint8_t *buffer, u
         }
     }
     if (fd >= 0) close(fd);
+}
+
+}  // namespace
+#endif
+
+ScopedTarget::ScopedTarget(void *target) {
+    t_target = target;
+#ifndef __riscv
+    t_refused = false;
+    // Before DobbyHook makes the page r-x (Thumb targets carry bit 0).
+    const uintptr_t pg = page_size();
+    page_ = (reinterpret_cast<uintptr_t>(target) & ~static_cast<uintptr_t>(1)) & ~(pg - 1);
+    int prot[2];
+    page_prots(page_, pg, prot);
+    prot_ = prot[0];
+#endif
+}
+ScopedTarget::~ScopedTarget() {
+    t_target = nullptr;
+#ifndef __riscv
+    if (prot_ & PROT_WRITE) mprotect(reinterpret_cast<void *>(page_), page_size(), prot_);
+#endif
+}
+#ifndef __riscv
+bool ScopedTarget::refused() const { return t_refused; }
+#endif
+
+bool is_target(void *address) {
+    if (t_target == nullptr || address == nullptr) return false;
+    auto a = reinterpret_cast<uintptr_t>(address);
+    // Thumb targets carry bit 0; the patch starts at the even address.
+    auto t = reinterpret_cast<uintptr_t>(t_target) & ~static_cast<uintptr_t>(1);
+    return a >= t && a < t + 64;
+}
+
+#ifndef __riscv
+namespace {
+// 0 when the bytes are written, else the errno of the refused protection change. Each page gets
+// back the r/w/x it had (page_prots): resetting it to r-x left a 4 KiB-aligned ZN module's
+// .data/.bss read-only on a 16 KiB page kernel, where they share a page with its code.
+__attribute__((noinline)) int write_code(void *address, const uint8_t *buffer, uint32_t size) {
+    const uintptr_t pg = page_size();
+    const auto lo = reinterpret_cast<uintptr_t>(address);
+    const uintptr_t first = lo & ~(pg - 1);
+    const size_t span = ((lo + size + pg - 1) & ~(pg - 1)) - first;
+    int prot[2];
+    page_prots(first, span, prot);
     if (mprotect(reinterpret_cast<void *>(first), span, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
         return errno ? errno : EACCES;
     memcpy(address, buffer, size);
