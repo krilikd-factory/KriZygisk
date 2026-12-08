@@ -1,5 +1,19 @@
 # KriZygisk
 
+## v3.5
+
+- 🧩 Rejected modules say why: `rejected_api` (Zygisk API version outside 1–5), `rejected_unregistered` (the entry returned without registerModule), `rejected_incomplete` (NULL impl or specialize callback, as in a module made only for another Zygisk such as ReZygisk). WebUI badge per cause and a banner line, an Action/diagnostics note: probably made for another Zygisk or API version, update it or ask its author. The check is not relaxed; a plain `rejected` from older loaders stays, unknown codes are left out.
+- 🧪 Host test `module_verdict_host` (C++ and C, ASan/UBSan); zygiskd tests map each code and report it end to end; diagnostics and WebUI cases in RU/EN.
+- 📦 Installed size against v3.4: arm64 −5,798 B (572,100), armeabi-v7a −4,734, x86_64 −6,062, riscv64 −3,798; PLOGE goes through one function (`kz_ploge`) instead of repeating its suffix, errno read and strerror at ~130 call sites, same log lines.
+
+---
+
+- 🧩 Отклонённый модуль объясняет почему: `rejected_api` (версия Zygisk API вне 1–5), `rejected_unregistered` (точка входа вернулась без registerModule), `rejected_incomplete` (пустой impl или колбэк, как у модуля только для другого Zygisk, например ReZygisk). В WebUI метка с причиной и строка-баннер, в Action/диагностике заметка: вероятно, модуль для другого Zygisk или версии API — обновите его или спросите автора. Проверка не ослаблена; простое `rejected` от старых загрузчиков остаётся, неизвестные коды пропускаются.
+- 🧪 Host-тест `module_verdict_host` (C++ и C, ASan/UBSan); тесты zygiskd проверяют каждый код и его отчёт целиком; случаи в diagnostics и WebUI на RU/EN.
+- 📦 Установленный размер против v3.4: arm64 −5 798 Б (572 100), armeabi-v7a −4 734, x86_64 −6 062, riscv64 −3 798; PLOGE идёт через одну функцию (`kz_ploge`), а не повторяет суффикс, чтение errno и strerror в ~130 местах; строки лога те же.
+
+---
+
 ## v3.4
 
 - 🚪 KRILIKD exec gate: disarmed once the Zygote is injected (the monitor watches that Zygote by pidfd) and armed again when it exits, before init restarts it, so later execs are no longer held and counted. The monitor checks the gate's protocol version first; a gate it does not understand is left alone, init is traced instead and `monitor_gate_fallback` (`protocol`, `open`, `refused`) says why.

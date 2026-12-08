@@ -3,22 +3,13 @@
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # The workflow adds the version after "KriZygisk" itself: do not write it in @title.
 # end of the longest section if the post is too long (title, footer and links are always kept).
-## 🚪 Exec gate KRILIKD
-## 🛡 Надёжнее
+@title 🧬 KriZygisk — «Отклонён» теперь с причиной
+## 🧩 Отклонённые модули
+- WebUI и Action называют причину: версия API, модуль не зарегистрирован или регистрация неполная
+- Модуль только для другого Zygisk (например, только для ReZygisk) виден сразу: обновите его или спросите автора
+- Проверка не ослаблена: такие модули по-прежнему не вызываются
 ## 🧪 Проверено
+- Host-тесты на каждую причину, WebUI и диагностика на русском и английском
 ## 🍃 Меньше
-@title 🧬 KriZygisk — gate отходит в сторону, «Только Zygisk», status.json
-## 🚪 Exec gate и внедрение
-- Gate выключается после внедрения Zygote; при чужом протоколе честный переход на ptrace
-- Gate как модуль ядра для стоковых GKI: только вручную, по умолчанию выключен, на телефонах не проверялся
-- Rearm больше не запускает второй инжектор; неполный набор хуков откатывается
-## 🎚 Новое
-- Переключатель «Только Zygisk»: без модулей Zygisk Next, по умолчанию выключен
-- launch.status: медиана и p90 времени KriZygisk на запуск приложения
-- diagnostics.sh json: весь статус одним status.json
-## 🧪 Проверено
-- E2e на эмуляторах, фаззинг, повторяемая сборка байт в байт
-- Сигнатуры Zygote сверяются с AOSP, GrapheneOS и LineageOS
-## 🍃 Меньше
-- Установленный размер меньше v3.3 на всех ABI, все три PLT-движка на месте
-@footer ⚠️ Только один Zygisk. С v2.7–v3.3 обновляется поверх, настройки сохраняются.
+- Установленный размер меньше v3.4 на 3,8–6 КБ на всех ABI, все три PLT-движка на месте
+@footer ⚠️ Только один Zygisk. С v2.7–v3.4 обновляется поверх, настройки сохраняются.
