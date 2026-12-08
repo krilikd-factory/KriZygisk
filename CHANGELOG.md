@@ -7,6 +7,17 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v3.5
+
+**A rejected module now says why and what to do, Android 17 QPR2 with 16 KB pages runs ZN modules built for 4 KB pages (a bootloop is fixed, companions load), and 3.6–5.2 KB less is installed on every ABI.**
+
+- 🧩 Rejected modules say why
+- 📱 16 KB page devices: ZN modules built for 4 KB pages work
+- 🍃 Smaller
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v3.5.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v3.5)
+
 ## 🧬 KriZygisk v3.4
 
 **The exec gate steps aside after injection, a rearm that never injects twice, and an emulator test of every build.**
