@@ -22,7 +22,7 @@ printf '# Boot up\n' > "$W/setup.sh"  # the line e2e.sh adds KriZygisk's SELinux
 cd "$W"
 run() { PATH="$W/bin:$PATH" FAKE_ST="$W/st" bash "$HERE/../e2e.sh" kz.zip mods m.apk setup.sh "$1" > "$1.log" 2>&1; }
 run good || { cat good.log; echo "FAIL e2e.sh fails on a working device"; exit 1; }
-[ "$(grep -c '^ok ' good/result.txt)" = 24 ] || { cat good/result.txt; echo "FAIL expected 24 checks"; exit 1; }
+[ "$(grep -c '^ok ' good/result.txt)" = 25 ] || { cat good/result.txt; echo "FAIL expected 25 checks"; exit 1; }
 # A slow launch (median over the budget) and a Zygote denial on proc each fail the run.
 rm -f st/*
 if FAKE_MEDIAN=400000 run slow; then echo "FAIL a launch median over the budget went unnoticed"; exit 1; fi

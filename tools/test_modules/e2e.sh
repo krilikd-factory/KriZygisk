@@ -81,7 +81,7 @@ expect() {  # expect <label> <regex over the KZTest lines>
   if grep -Eq "$2" <<<"$LINES"; then good "$1"; else bad "$1 (no line matching: $2)"; fi
 }
 
-say "Android $(sh_ getprop ro.build.version.release | tr -d '\r') (SDK $(sh_ getprop ro.build.version.sdk | tr -d '\r')), $(sh_ getprop ro.product.cpu.abi | tr -d '\r')"
+say "Android $(sh_ getprop ro.build.version.release | tr -d '\r') (SDK $(sh_ getprop ro.build.version.sdk | tr -d '\r')), $(sh_ getprop ro.product.cpu.abi | tr -d '\r'), page size $(sh_ getconf PAGESIZE | tr -d '\r')"
 unzip -l "$KZ_ZIP" | grep -q kz_test && bad "test modules found inside the KriZygisk ZIP"
 
 say "Magisk live setup"
@@ -150,6 +150,12 @@ case "$nb" in *zygisk*) bad "Magisk's Zygisk is Zygote's native bridge ($nb): Kr
 echo "$prop" | grep -E '_status=|monitor_' || true
 grep -qx 'zygote_64_status=injected' <<<"$prop" && good "Zygote 64 injected" || bad "zygote_64_status is not injected"
 grep -qx 'daemon_64_status=running' <<<"$prop" && good "daemon 64 running" || bad "daemon_64_status is not running"
+# Every Zygote entry point found its row in the JNI table (hook.cpp logs the ones that did not).
+if grep -q 'no matching signature for' "$OUT/logcat-boot.txt"; then
+  bad "Zygote JNI signature not in the table: $(grep -o 'no matching signature for [A-Za-z]*' "$OUT/logcat-boot.txt" | sort -u | tr '\n' ';')"
+else
+  good "every Zygote JNI entry point matched a table row"
+fi
 # One injection per Zygote, and it returned: a second injector or a signal from one breaks the
 # remote call of the first, and the ZN modules (loaded at its end) never log.
 if grep -q 'did not return cleanly' "$OUT/logcat-boot.txt"; then

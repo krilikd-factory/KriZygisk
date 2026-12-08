@@ -11,10 +11,10 @@ on:
   workflow_dispatch:
     inputs:
       apis:
-        description: 'android-<api> packages, space separated (see sysimg_sigs.py --list)'
-        default: '36 37.0'
+        description: 'android-<api>[:tag] packages, space separated (see sysimg_sigs.py --list)'
+        default: '36 37.0 37.1:google_apis_ps16k 37.2:google_apis_ps16k'
       tag:
-        description: 'image tag'
+        description: 'image tag for entries without one'
         default: 'google_apis'
 
 permissions:
@@ -47,19 +47,23 @@ jobs:
         run: bash tools/framework_sigs/selftest/run.sh
       - name: Read the images
         env:
-          APIS: ${{ inputs.apis || '36 37.0' }}
+          APIS: ${{ inputs.apis || '36 37.0 37.1:google_apis_ps16k 37.2:google_apis_ps16k' }}
           TAG: ${{ inputs.tag || 'google_apis' }}
         run: |
+          # 17 QPR1/QPR2 (37.1, 37.2) are published only as 16 KB page images: api:tag picks them.
           python3 -I tools/framework_sigs/sysimg_sigs.py --list --tag "$TAG"
+          python3 -I tools/framework_sigs/sysimg_sigs.py --list --tag "${TAG}_ps16k" || true
           {
-            echo "### Zygote natives from emulator framework.jar ($TAG, x86_64)"
+            echo "### Zygote natives from emulator framework.jar (x86_64)"
             echo
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           new=0
-          for api in $APIS; do
+          for ent in $APIS; do
+            api=${ent%%:*}; tag=$TAG; case $ent in *:*) tag=${ent#*:} ;; esac
+            echo "# android-$api ($tag)" >> "$GITHUB_STEP_SUMMARY"
             rc=0
-            TMPDIR="$RUNNER_TEMP" python3 -I tools/framework_sigs/sysimg_sigs.py "$api" --tag "$TAG" \
+            TMPDIR="$RUNNER_TEMP" python3 -I tools/framework_sigs/sysimg_sigs.py "$api" --tag "$tag" \
               --known loader/test/jni_sigs_host/platforms.txt > "sigs-$api.txt" 2> "sigs-$api.log" || rc=$?
             cat "sigs-$api.log" "sigs-$api.txt"
             cat "sigs-$api.txt" >> "$GITHUB_STEP_SUMMARY"

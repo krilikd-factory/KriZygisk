@@ -40,15 +40,21 @@ BASE = 'https://dl.google.com/android/repository/sys-img/%s/'
 METHODS = ('nativeForkAndSpecialize', 'nativeSpecializeAppProcess', 'nativeForkSystemServer')
 
 
+def repo_dir(tag):
+    """16 KB page images (google_apis_ps16k, ...) are listed in, and served from, their base
+    tag's directory: sys-img/google_apis_ps16k/ does not exist."""
+    return tag[:-len('_ps16k')] if tag.endswith('_ps16k') else tag
+
+
 def packages(tag, abi):
-    xml = urllib.request.urlopen(REPO % tag, timeout=60).read().decode()
+    xml = urllib.request.urlopen(REPO % repo_dir(tag), timeout=60).read().decode()
     out = []
     for m in re.finditer(r'<remotePackage path="system-images;android-([^;"]+);%s;%s">(.*?)</remotePackage>'
                          % (re.escape(tag), re.escape(abi)), xml, re.S):
         a = re.search(r'<archive>.*?<size>(\d+)</size>.*?<checksum type="sha1">([0-9a-f]{40})</checksum>'
                       r'.*?<url>([^<]+)</url>', m.group(2), re.S)
         if a and '/' not in a.group(3):
-            out.append((m.group(1), int(a.group(1)), a.group(2), BASE % tag + a.group(3)))
+            out.append((m.group(1), int(a.group(1)), a.group(2), BASE % repo_dir(tag) + a.group(3)))
     return out
 
 

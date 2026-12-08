@@ -469,12 +469,12 @@ jobs:
   # (tools/test_modules/e2e.sh lists every check). Required: Android 11 (30), 13 (33), 14 (34),
   # 15 (35): the Zygote JNI rows r (11-13) and u (14-16) and both exec paths of init. Experimental
   # (failures shown, not blocking): Android 9 (28, legacy system-as-root, row q_alt family not
-  # covered; old images are the least stable on runners) and 16 (36, newest image). Not covered:
-  # Android 10 (29) and 12 (31/32) to keep the matrix small, 17+ (no Magisk live-setup support
-  # in 31.1), arm64 (no arm64 emulation on x86_64 runners), 16 QPR2 (row c: no image yet), real
-  # kernels (KRILIKD exec gate, SUSFS, KernelSU, APatch: phone only).
+  # covered; old images are the least stable on runners), 16 (36), 17 (37.0, row c) and 17 QPR2
+  # (37.2, 16 KB pages; Magisk 31.1's avd_setup.sh documents API 24-36 only). Not covered:
+  # Android 10 (29) and 12 (31/32) to keep the matrix small, arm64 (no arm64 emulation on x86_64
+  # runners), real kernels (KRILIKD exec gate, SUSFS, KernelSU, APatch: phone only).
   emulator-e2e:
-    name: Emulator e2e (API ${{ matrix.api }})
+    name: Emulator e2e (API ${{ matrix.api }}${{ matrix.target && format(', {0}', matrix.target) || '' }})
     runs-on: ubuntu-latest
     needs: build
     timeout-minutes: 45
@@ -488,6 +488,14 @@ jobs:
           - api: 28
             experimental: true
           - api: 36
+            experimental: true
+          # Android 17 (API 37, Zygote row "c") and 17 QPR2 (37.2, the newest 17 image Google
+          # publishes; x86_64 only as a 16 KB page size image, so it also loads KriZygisk on a
+          # 16 KB page kernel). Experimental like 36: Magisk's avd_setup.sh says API 24-36.
+          - api: '37.0'
+            experimental: true
+          - api: '37.2'
+            target: google_apis_ps16k
             experimental: true
     env:
       MAGISK_VERSION: v31.1
@@ -533,7 +541,7 @@ jobs:
           KZ_E2E_BREAK: ${{ inputs.e2e_break && '1' || '0' }}
         with:
           api-level: ${{ matrix.api }}
-          target: google_apis
+          target: ${{ matrix.target || 'google_apis' }}
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
