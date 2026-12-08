@@ -215,7 +215,10 @@ def stream_image(url, sha1, size, sink):
                 tail = inflate.unconsumed_tail
                 if want:
                     sink.feed(out)
-            pending[:0] = inflate.unused_data + tail
+            # At the end of the stream the rest of the input is unused_data alone: Python 3.14 also
+            # leaves it in unconsumed_tail, and adding both fed it back twice (the next member
+            # then started inside this one's bytes: "invalid block type").
+            pending[:0] = inflate.unused_data
             if flags & 8:  # data descriptor, with or without its signature
                 d = read(16)
                 if d[:4] != b'PK\x07\x08':
