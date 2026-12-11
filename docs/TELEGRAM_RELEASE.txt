@@ -3,16 +3,15 @@
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # The workflow adds the version after "KriZygisk" itself: do not write it in @title.
 # end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk — Android 17 с 16 КБ и «Отклонён» с причиной
-## 🧩 Отклонённые модули
-- WebUI и Action называют причину: версия API, модуль не зарегистрирован или регистрация неполная
-- Модуль только для другого Zygisk (например, только для ReZygisk) виден сразу: обновите его или спросите автора
-- Проверка не ослаблена: такие модули по-прежнему не вызываются
-## 📱 Android 17, страницы 16 КБ
-- ZN-модули под страницы 4 КБ работают на Android 17 QPR2 со страницами 16 КБ: бутлуп исправлен, компаньоны загружаются
-## 🧪 Проверено
-- Host-тесты на каждую причину, WebUI и диагностика на русском и английском
-- Эмулятор Android 17 и 17 QPR2 (16 КБ) с Magisk: все проверки, включая компаньоны
+@title 🧬 KriZygisk — GrapheneOS 17 QPR2 и riscv64 на 80 КБ меньше
+## 📱 GrapheneOS 17 QPR2
+- Приложения на ней запускаются с KriZygisk и модулями: в таблицу Zygote добавлены её новые сигнатуры
+## 🔎 Обновление NyaZygisk
+- Взято: Zygote определяется по точному имени процесса, а не по началу «zygote»
+- Не взято: новый init-мост NyaZygisk — в KriZygisk его нет, ту же задачу решают шлюз KRILIKD и слежение за Zygote
 ## 🍃 Меньше
-- Установленный размер меньше v3.4 на 3,6–5,2 КБ на всех ABI, все три PLT-движка на месте
-@footer ⚠️ Только один Zygisk. С v2.7–v3.4 обновляется поверх, настройки сохраняются.
+- riscv64 −81,5 КБ (убраны 64 КБ нулей в библиотеке хуков), arm64 −560 Б, armeabi-v7a −936 Б, x86_64 −48 Б
+- Все три PLT-движка и Magisk на месте
+## 🧪 Проверено
+- Host-тесты таблицы JNI, монитора, демона и хуков; диагностика и WebUI
+@footer ⚠️ Только один Zygisk. С v2.7–v3.5 обновляется поверх, настройки сохраняются.

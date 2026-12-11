@@ -14,9 +14,9 @@
   },
   "NyaZygisk": {
     "repo": "HSSkyBoy/NyaZygisk",
-    "reviewed": "75d111d",
-    "reviewed_on": "2026-12-07",
-    "why": "Direct parent of KriZygisk. v2.7 reviewed (UPSTREAM.md); ZN native service injection (b0e1477) is the open gap."
+    "reviewed": "38cb3b7",
+    "reviewed_on": "2026-12-11",
+    "why": "Direct parent of KriZygisk. v2.7 and the init bridge rewrite reviewed (UPSTREAM.md); ZN native service injection (b0e1477) is the open gap."
   },
   "ReZygisk": {
     "repo": "PerformanC/ReZygisk",

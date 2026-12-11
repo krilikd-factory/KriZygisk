@@ -448,6 +448,27 @@ is ported into our C/C++ code and says where it came from.
 Size: the hook rollback costs libzygisk.so +16 B (arm64), the busybox shell a few bytes of the
 monitor; both are paid in the same binaries by shorter log and usage texts (SIZE_PLAN.md).
 
+## NyaZygisk init bridge rewrite (`af20397`..`38cb3b7`, 2026-12-09)
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `af20397` credits, unused `ElfImage` helpers removed | - | Our `ElfImage` never had the executable-region and symbol-size helpers it removes. The credit concerns the init bridge, which KriZygisk does not ship. |
+| `ccc99dc` init bridge rewrite: APS2 relocations, ABS64/ABS32 slots, `pidfd` Zygote exit tracking, `exec*` family coverage, `MissedZygoteWatch` ptrace fallback | - | All of it is inside the resident init library (`libsys_bridge.so`) and the Rust monitor's bridge backend, which KriZygisk leaves out (see `0712cae` above). The ideas are already ours in other form: init is not traced with the KRILIKD exec gate or after `detach_init_after_boot`, the injected Zygote is watched by `pidfd` and init is traced again (or the gate armed again) the moment it exits, and the timed restart check covers a missed start. Without a `pidfd` KriZygisk keeps init traced instead of polling with `kill(pid, 0)`. |
+| `38cb3b7` exact Zygote `argv[0]` names; recovery and fallback scope | Exact names: a running process counts as a Zygote by its `argv[0]` only for `zygote`, `zygote64`, `zygote32` and `zygote_secondary` (`ptracer/zygote_name.hpp`, used by `is_zygote_cmdline`); before, any name starting with `zygote` did, for example `zygote_next`. Every caller also requires the `app_process` executable, so this narrows a match that was already unlikely to go wrong. Host test: `gate_idle_host` (names, and the monitor uses them). | The recovery and fallback scope changes concern the init bridge only. |
+
+Also in this release, not from NyaZygisk: GrapheneOS 17 QPR2 moved Zygote's JNI declarations
+again (`extraLongArgs` first, as in GrapheneOS 17, plus AOSP 17 QPR2's `cgroupUid`). The table has
+the variant `grapheneos_17_qpr2` for `nativeForkAndSpecialize` and `nativeSpecializeAppProcess`,
+checked by `jni_sigs_host` against `Zygote.java` of the `17-qpr2` branch (platform watch issue #3).
+
+Paid for in size, so that no ABI grows: the Zygote JNI table keeps its signatures packed (`*` for
+`Ljava/lang/String;`, `injector/jni_sig_pack.hpp`), unpacked on the stack only while the table is
+hooked or restored; `jni_sigs_host` checks that each unpacks to its declared signature. On riscv64,
+rv64hook's trampoline template is built from the same source aligned to 16 bytes instead of 64 KiB
+(`external/CMakeLists.txt`; the submodule is unchanged): rv64hook copies the template before use,
+and the alignment had put about 64 KiB of zeros and a 64 KiB segment gap into libzygisk. The
+template's code and data are byte for byte the same in the linked library.
+
 ## Updates without a full reboot (KernelSU family, 2026-12)
 
 An in-place update on a KernelSU-family manager with ksud hot install (KernelSU Next and forks)

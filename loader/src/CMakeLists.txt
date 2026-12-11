@@ -58,10 +58,11 @@ target_link_libraries(libzygisk_ptrace.so log common)
 add_subdirectory(daemon)
 
 # Release: no compiler/linker banner (.comment, not loaded, 204 bytes per file), as zygiskd's
-# strip already does. The build id and every allocated section stay as linked.
+# strip already does; on riscv64 also no .riscv.attributes (the ISA string for linkers, not
+# loaded: about 250 bytes per file). The build id and every allocated section stay as linked.
 if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" AND CMAKE_OBJCOPY)
     foreach(kz_t zygisk libzygisk_ptrace.so)
         add_custom_command(TARGET ${kz_t} POST_BUILD
-            COMMAND "${CMAKE_OBJCOPY}" --remove-section=.comment "$<TARGET_FILE:${kz_t}>")
+            COMMAND "${CMAKE_OBJCOPY}" --remove-section=.comment --remove-section=.riscv.attributes "$<TARGET_FILE:${kz_t}>")
     endforeach()
 endif()

@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include "jni_sig_pack.hpp"
 #include "jni_sigs.hpp"
 #include "jni_variants.hpp"
 
@@ -46,6 +47,33 @@ int main(int argc, char **argv) {
                        oneui ? "oneui" : "aosp", zygote_sigs[i].name, zygote_sigs[i].variant, enabled);
                 bad++;
             }
+        }
+    }
+    // jni_hooks.hpp keeps the signatures packed; hook.cpp unpacks them into a stack buffer of
+    // zygote_sigs_unpacked bytes. Each must unpack to its jni_sigs.hpp signature, in table order,
+    // and the buffer must hold them all exactly.
+    {
+        std::ifstream hooks(argc > 2 ? argv[2] : "jni_hooks.hpp");
+        std::string l;
+        size_t i = 0, total = 0, declared = 0;
+        while (std::getline(hooks, l)) {
+            auto q = l.find('"');
+            if (auto d = l.find("zygote_sigs_unpacked = "); d != std::string::npos)
+                declared = strtoul(l.c_str() + d + 23, nullptr, 10);
+            if (q == std::string::npos || l[q + 1] != '(') continue;
+            std::string packed = l.substr(q + 1, l.rfind('"') - q - 1);
+            char out[512];
+            size_t len = jni_sig_unpack(packed.c_str(), out) - out;
+            total += len;
+            if (i >= n || strcmp(out, zygote_sigs[i].signature) != 0) {
+                printf("FAIL packed signature %zu: %s unpacks to %s\n", i, packed.c_str(), out);
+                bad++;
+            }
+            i++;
+        }
+        if (i != n || total != declared) {
+            printf("FAIL jni_hooks.hpp: %zu packed signatures, %zu bytes unpacked, buffer %zu\n", i, total, declared);
+            bad++;
         }
     }
     std::ifstream in(argc > 1 ? argv[1] : "platforms.txt");

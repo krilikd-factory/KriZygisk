@@ -1,5 +1,19 @@
 # KriZygisk
 
+## v3.6
+
+- 📱 GrapheneOS 17 QPR2: Zygote table variant `grapheneos_17_qpr2` for `nativeForkAndSpecialize` and `nativeSpecializeAppProcess` (`[J` extra args first, then uid and `cgroupUid`); v3.5 had no matching entry, so apps there started without KriZygisk. Rows from `Zygote.java` of the `17-qpr2` branch in `platforms.txt` (issue #3).
+- 🔎 From NyaZygisk `38cb3b7`: a running process is a Zygote only by its exact `argv[0]` (`zygote`, `zygote64`, `zygote32`, `zygote_secondary`), not by the `zygote` prefix (`ptracer/zygote_name.hpp`); host test in `gate_idle_host`. NyaZygisk's init-bridge rewrite (`af20397`, `ccc99dc`) left out: KriZygisk ships no init bridge (UPSTREAM.md).
+- 📦 Installed size against v3.5: arm64 −560 B (572,476), armeabi-v7a −936, x86_64 −48, riscv64 −81,552 (437,652). riscv64: rv64hook's trampoline template built aligned to 16 instead of 64 KiB (it is copied before use; same bytes), no `.riscv.attributes`. All ABIs: Zygote JNI signatures packed (`*` = `Ljava/lang/String;`) and unpacked on the stack while hooking; `jni_sigs_host` checks every one.
+
+---
+
+- 📱 GrapheneOS 17 QPR2: вариант таблицы Zygote `grapheneos_17_qpr2` для `nativeForkAndSpecialize` и `nativeSpecializeAppProcess` (сначала `[J`, затем uid и `cgroupUid`); в v3.5 подходящей строки не было, и приложения там запускались без KriZygisk. Строки из `Zygote.java` ветки `17-qpr2` в `platforms.txt` (issue #3).
+- 🔎 Из NyaZygisk `38cb3b7`: работающий процесс считается Zygote только по точному `argv[0]` (`zygote`, `zygote64`, `zygote32`, `zygote_secondary`), а не по префиксу `zygote` (`ptracer/zygote_name.hpp`); host-тест в `gate_idle_host`. Переписанный init-мост NyaZygisk (`af20397`, `ccc99dc`) не взят: в KriZygisk init-моста нет (UPSTREAM.md).
+- 📦 Установленный размер против v3.5: arm64 −560 Б (572 476), armeabi-v7a −936, x86_64 −48, riscv64 −81 552 (437 652). riscv64: шаблон трамплина rv64hook собирается с выравниванием 16 вместо 64 КиБ (перед использованием он копируется; байты те же), без `.riscv.attributes`. Все ABI: JNI-сигнатуры Zygote упакованы (`*` = `Ljava/lang/String;`) и распаковываются на стеке на время установки хуков; `jni_sigs_host` проверяет каждую.
+
+---
+
 ## v3.5
 
 - 🧩 Rejected modules say why: `rejected_api` (Zygisk API version outside 1–5), `rejected_unregistered` (the entry returned without registerModule), `rejected_incomplete` (NULL impl or specialize callback, as in a module made only for another Zygisk such as ReZygisk). WebUI badge per cause and a banner line, an Action/diagnostics note: probably made for another Zygisk or API version, update it or ask its author. The check is not relaxed; a plain `rejected` from older loaders stays, unknown codes are left out.

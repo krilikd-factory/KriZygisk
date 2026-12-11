@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Host test for when the monitor disarms the KRILIKD exec gate and arms it again
 # (loader/src/ptracer/gate_idle.hpp) and for the gate version handshake
-# (loader/src/ptracer/gate_proto.hpp); plain and under ASan + UBSan.
+# (loader/src/ptracer/gate_proto.hpp), and running Zygote names (zygote_name.hpp); plain and under ASan + UBSan.
 #
 #   run.sh
 set -euo pipefail
@@ -25,4 +25,5 @@ grep -q 'gate_handler_.command("arm")' "$MON"
 grep -q 'write(fd_, gate_proto::kHello, sizeof(gate_proto::kHello) - 1)' "$MON"
 grep -q 'gate_proto::accepts(n, errno)' "$MON"
 grep -q 'nmonitor_gate_fallback="' "$MON"
+grep -q 'if (is_zygote_name(name)) return true;' "$SRC/ptracer/utils.cpp"
 echo "monitor wiring: ok"

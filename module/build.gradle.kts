@@ -73,7 +73,7 @@ androidComponents.onVariants { variant ->
                 fun run(vararg args: String) =
                     providers.exec { workingDir = out; commandLine(*args) }.result.get().assertNormalExitValue()
                 run(objcopy, "--only-keep-debug", "zygiskd", symbol.absolutePath)
-                run(strip, "--strip-all", "-R", ".comment", "zygiskd")
+                run(strip, "--strip-all", "-R", ".comment", "-R", ".riscv.attributes", "zygiskd")
                 run(objcopy, "--add-gnu-debuglink=${symbol.absolutePath}", "zygiskd")
             }
         }

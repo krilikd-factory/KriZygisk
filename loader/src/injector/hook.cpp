@@ -17,6 +17,7 @@
 #include "android_util.hpp"
 #include "daemon.hpp"
 #include "elf_util.h"
+#include "jni_sig_pack.hpp"
 #include "jni_sigs.hpp"
 #include "jni_variants.hpp"
 #include "logging.hpp"
@@ -518,6 +519,21 @@ void HookContext::hook_jni_methods(JNIEnv *env, const char *clz, JNIMethods meth
     hook_jni_methods_impl(env, clz, methods);
 }
 
+// Hooks or restores the Zygote table with its signatures unpacked on the stack (jni_sig_pack.hpp);
+// the table itself keeps them packed.
+static void hook_zygote_table(JNIEnv *env, decltype(HookContext::zygote_methods) &methods) {
+    char buf[HookContext::zygote_sigs_unpacked];
+    const char *packed[std::tuple_size_v<std::remove_reference_t<decltype(methods)>>];
+    char *p = buf;
+    for (size_t i = 0; i < methods.size(); i++) {
+        packed[i] = methods[i].signature;
+        methods[i].signature = p;
+        p = jni_sig_unpack(packed[i], p);
+    }
+    hook_jni_methods_impl(env, kZygote, methods);
+    for (size_t i = 0; i < methods.size(); i++) methods[i].signature = packed[i];
+}
+
 void HookContext::hook_zygote_jni() {
     auto get_created_java_vms = reinterpret_cast<jint (*)(JavaVM **, jsize, jsize *)>(
         dlsym(RTLD_DEFAULT, "JNI_GetCreatedJavaVMs"));
@@ -561,7 +577,7 @@ void HookContext::hook_zygote_jni() {
             if (!enabled[i]) zygote_methods[i].fnPtr = nullptr;
         }
     }
-    hook_jni_methods(env, kZygote, zygote_methods);
+    hook_zygote_table(env, zygote_methods);
 
     // Each Zygote entrypoint has several version variants in the table and only one
     // resolves per device. If none of a method's variants resolves (e.g. a new OS
@@ -582,7 +598,7 @@ void HookContext::hook_zygote_jni() {
 }
 
 void HookContext::restore_zygote_hook(JNIEnv *env) {
-    hook_jni_methods(env, kZygote, zygote_methods);
+    hook_zygote_table(env, zygote_methods);
 }
 
 // -----------------------------------------------------------------

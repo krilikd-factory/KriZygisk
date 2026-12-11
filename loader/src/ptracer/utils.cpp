@@ -1,4 +1,5 @@
 #include "utils.hpp"
+#include "zygote_name.hpp"
 
 #include <dirent.h>
 #include <dlfcn.h>
@@ -875,7 +876,7 @@ bool is_zygote_cmdline(pid_t pid) {
     if (auto slash = name.rfind('/'); slash != std::string_view::npos) {
         name.remove_prefix(slash + 1);
     }
-    if (name.starts_with("zygote")) return true;
+    if (is_zygote_name(name)) return true;
 
     for (const auto &arg : argv) {
         if (arg == "--zygote") return true;

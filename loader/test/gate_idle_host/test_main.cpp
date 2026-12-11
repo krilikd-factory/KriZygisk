@@ -6,6 +6,7 @@
 
 #include "gate_idle.hpp"
 #include "gate_proto.hpp"
+#include "zygote_name.hpp"
 
 using gate_idle::Idle;
 using gate_idle::OnZygoteExit;
@@ -120,6 +121,18 @@ int main() {
         failures += got != c.use;
     }
     static_assert(sizeof(gate_proto::kHello) - 1 == 9, "the hello is 'version 1'");
+
+    // Running Zygote names (zygote_name.hpp, NyaZygisk 38cb3b7): exact names only.
+    struct Name { const char *n; bool zygote; } names[] = {
+        {"zygote64", true}, {"zygote", true}, {"zygote32", true}, {"zygote_secondary", true},
+        {"zygote_next", false}, {"zygote64_helper", false}, {"zygoted", false},
+        {"webview_zygote", false}, {"usap64", false}, {"app_process64", false}, {"", false},
+    };
+    for (const auto &c : names) {
+        bool got = is_zygote_name(c.n);
+        std::printf("%s zygote name %-45s -> %s\n", got == c.zygote ? "ok  " : "FAIL", c.n, got ? "zygote" : "other");
+        failures += got != c.zygote;
+    }
 
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
