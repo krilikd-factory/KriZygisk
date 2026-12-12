@@ -83,6 +83,16 @@ if ! grep -q 'daemon: \[conn\]0292100000|' "$OUT/extra.txt" || ! grep -A2 '^== c
     sed -n '/^== cache_ns/,/^== zn_plan/p' "$OUT/extra.txt"
     fail=1
 fi
+# ReadModulesUid: action 17 + uid 10123; a disallowed entry stays listed with no fd; cost after the code.
+mods() { sed -n "/^== $1\$/,/^== /p" "$OUT/extra.txt" | grep -q "$2"; }
+if ! mods modules_two 'daemon: \[conn\]118b270000|' || ! mods modules_two 'result: 2: \[alpha\]=file(A)+cloexec \[beta\]=file(B)' \
+    || ! mods modules_scoped 'result: 3: \[a\]=file(A)+cloexec \[off\]=-1 \[c\]=file(C)' || ! mods modules_too_many 'result: 0:' \
+    || ! mods modules_second_fd_missing 'result: 1: \[a\]=file(A)+cloexec' \
+    || ! mods report_module_loads2 'daemon: \[conn\]120300000000000000617070010000000000000004000000000000006d6f644101d2040000|'; then
+    echo "FAIL: ReadModulesUid / ReportModuleLoads2"
+    sed -n '/^== modules_/,/^== cache_ns/p' "$OUT/extra.txt"
+    fail=1
+fi
 if ! diff -u "$OUT/old.txt" "$OUT/new.txt" > "$OUT/diff.txt"; then
     echo "FAIL: C transcript differs from the C++ reference ($BASE):"
     cat "$OUT/diff.txt"
@@ -103,5 +113,5 @@ if grep 'leaked fds:' "$OUT/new.txt" | grep -vq 'leaked fds: 0$'; then
     grep -B4 'leaked fds: [^0]' "$OUT/new.txt"
     fail=1
 fi
-[ "$fail" -eq 0 ] && echo "common_host: $scenarios scenarios, C == C++ ($BASE), ASan/UBSan clean; 5 new-request checks"
+[ "$fail" -eq 0 ] && echo "common_host: $scenarios scenarios, C == C++ ($BASE), ASan/UBSan clean; 7 new-request checks"
 exit "$fail"

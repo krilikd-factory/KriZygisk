@@ -1,5 +1,7 @@
 #pragma once
 
+#include <sys/mman.h>
+
 #include <string>
 
 #include "elf_parser.hpp"
@@ -67,7 +69,11 @@ public:
     }
 
     ~ProtectedDataGuard() {
-        if (dtor != nullptr) (this->*dtor)();
+        if (dtor != nullptr) {
+            (this->*dtor)();
+        } else if (ref_count != nullptr && protect_data != nullptr && --*ref_count == 0) {
+            (this->*protect_data)(PROT_READ);  // what the inlined destructor does
+        }
     }
 
     static bool setup(const ElfParser::ElfImage &linker) {
@@ -84,8 +90,19 @@ public:
 
         ctor = resolve("__dl__ZN18ProtectedDataGuardC2Ev", "__dl__ZN18ProtectedDataGuardC1Ev");
         dtor = resolve("__dl__ZN18ProtectedDataGuardD2Ev", "__dl__ZN18ProtectedDataGuardD1Ev");
+        if (dtor == nullptr) {
+            // Android 17 QPR3 / 18: the linker inlines the destructor everywhere and exports no
+            // D1/D2. It is "if (--ref_count_ == 0) protect_data(PROT_READ)" (a member call,
+            // PROT_READ in the second argument register), both still exported.
+            ref_count = reinterpret_cast<size_t *>(
+                linker.findSymbolAddress("__dl__ZN18ProtectedDataGuard10ref_count_E"));
+            auto addr = linker.findSymbolAddress("__dl__ZN18ProtectedDataGuard12protect_dataEi");
+            protect_data =
+                addr ? ProtFunc{.data = {.p = reinterpret_cast<void *>(addr), .adj = 0}}.f : nullptr;
+        }
 
-        return ctor != nullptr && dtor != nullptr;
+        return ctor != nullptr &&
+               (dtor != nullptr || (ref_count != nullptr && protect_data != nullptr));
     }
 
     ProtectedDataGuard(const ProtectedDataGuard &) = delete;
@@ -95,11 +112,24 @@ public:
 private:
     using FuncType = void (ProtectedDataGuard::*)();
 
+    using ProtType = void (ProtectedDataGuard::*)(int);
+
     inline static FuncType ctor = nullptr;
     inline static FuncType dtor = nullptr;
+    inline static size_t *ref_count = nullptr;
+    inline static ProtType protect_data = nullptr;
 
     union MemFunc {
         FuncType f;
+
+        struct {
+            void *p;
+            std::ptrdiff_t adj;
+        } data;
+    };
+
+    union ProtFunc {
+        ProtType f;
 
         struct {
             void *p;

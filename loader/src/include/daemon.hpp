@@ -81,9 +81,9 @@ inline int Connect(uint8_t retry) { return zkd_connect(retry); }
 
 inline bool PingHeartbeat() { return zkd_ping_heartbeat(); }
 
-inline std::vector<Module> ReadModules() {
+inline std::vector<Module> ReadModules(uid_t uid) {
     zkd_module* raw = nullptr;
-    size_t n = zkd_read_modules(&raw);
+    size_t n = zkd_read_modules(uid, &raw);
     // Sized up front and filled in place: one allocation as with reserve(), and no libc++
     // split-buffer relocation code instantiated for these move-only types.
     std::vector<Module> modules(n);
@@ -150,9 +150,9 @@ inline int GetSharedMemoryFd() { return zkd_get_shared_memory_fd(); }
 inline void UnmapSharedMemory() { zkd_unmap_shared_memory(); }
 
 inline bool ReportModuleLoads(const char* reporter, const std::vector<const char*>& names,
-                              const std::vector<uint8_t>& codes) {
-    return zkd_report_module_loads(reporter, names.data(), codes.data(),
-                                   names.size() < codes.size() ? names.size() : codes.size());
+                              const std::vector<uint8_t>& codes, const std::vector<uint32_t>& costs) {
+    size_t n = names.size() < codes.size() ? names.size() : codes.size();
+    return zkd_report_module_loads(reporter, names.data(), codes.data(), costs.size() >= n ? costs.data() : nullptr, n);
 }
 
 /// Asks the daemon to rebuild its module snapshot from disk, and waits for the result.

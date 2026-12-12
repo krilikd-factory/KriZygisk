@@ -17,6 +17,10 @@
 #                                  framework.jar) and whether KriZygisk's table has each
 #   diagnostics.sh json            every status file as one JSON document (also kept as
 #                                  <work dir>/status.json)
+#   diagnostics.sh scope F ID add|del|set T  merge per-app tokens into scope.prop/scope.auto
+#   diagnostics.sh allow ID        lift an integrity block or a held trial run of module ID
+#   diagnostics.sh selftest [lang] verdict=ok|warn|fail and reason= from the status checks
+#   diagnostics.sh ev TEXT         append a line to events.log
 #
 # Everything stays under /data/adb/krizygisk/diag (root only, 0700). Nothing runs in the
 # background and nothing is sent anywhere. Previous-boot evidence keeps only tombstones of
@@ -165,6 +169,7 @@ guard() {
       if grep -qx 'boot_guard=0' "$WD/config.prop" 2>/dev/null || [ "$failed" -lt "$GUARD_LIMIT" ]; then
         guard_status armed "$failed"
         lkm
+        modscan
         return 1
       fi
       printf 'failed_boots=%s\nsince=%s\n' "$failed" "$(date +%s)" > "$SAFE"
@@ -381,6 +386,7 @@ status() {
     mrows=$(sed -n 's/^module=\(.*\)|\(.*\)$/\1|\2/p' "$msf" | while IFS='|' read -r id st; do
       case "$st" in
         loaded) echo "+|loaded|$id" ;;
+        skipped) echo "-|skipped|$id" ;;
         suspended|rejected*) echo "!|not loaded|$id ($st)" ;;
         dlopen_failed|no_entry) echo "x|error|$id ($st)" ;;
         *) echo "?|unknown|$id" ;;
@@ -511,6 +517,60 @@ export_report() {
   echo "$out"
 }
 
+# ---- Per-app scope, trial runs, integrity (read by the daemon at each app launch) ----------
+# scope FILE ID add|del|set TOKENS: one line "ID=t1,t2" per module, merged, replaced atomically.
+scope() {
+  case "$1" in scope.prop|scope.auto) ;; *) return 2 ;; esac
+  case "$2" in ''|*[!A-Za-z0-9._-]*) return 2 ;; esac
+  case "$4" in *[!0-9,+-]*) return 2 ;; esac
+  f=$WD/$1 l=$4
+  [ "$3" = set ] || { l=$(awk -F= -v k="$2" '$1==k{print substr($0,length(k)+2)}' "$f" 2>/dev/null | tr , '\n' | grep -vx -e "$4" -e '' | tr '\n' ,); [ "$3" = add ] && l=$l$4; l=${l%,}; }
+  { awk -F= -v k="$2" '$1!=k' "$f" 2>/dev/null; [ -z "$l" ] || echo "$2=$l"; } > "$f.tmp" && mv "$f.tmp" "$f"
+}
+# events.log: "<unix seconds> <text>", over 32 KB it keeps the last 16 KB.
+ev() {
+  e=$WD/events.log; echo "$(date +%s) $*" >> "$e"
+  [ "$(wc -c < "$e")" -le 32768 ] || { tail -c 16384 "$e" | sed 1d > "$e.tmp" && mv "$e.tmp" "$e"; }
+}
+# post-fs-data, before the daemon. A module trial-run last boot (canary) is promoted unless
+# crash protection suspended it (then it stays system_server-free until "allow"). A new Zygisk
+# module is trial-run without system_server when canary=1. The device ABI's .so is hashed: the
+# same versionCode with another hash blocks the module (+0) until "allow".
+modscan() {
+  [ -d "$WD" ] || return
+  a=$(getprop ro.product.cpu.abi) K=$WD/known_modules H=$WD/module_hashes C=$WD/canary
+  for i in $(cat "$C" 2>/dev/null); do
+    if grep -qx "suspended=$i" "$WD/crash_protection.status" 2>/dev/null; then ev canary_hold "$i"
+    else scope scope.auto "$i" del -1000; ev canary_pass "$i"; fi
+  done
+  rm -f "$C"; [ -f "$K" ] && n=1 || n=; c=$(grep -cx canary=1 "$WD/config.prop" 2>/dev/null)
+  for d in "$MODULES_DIR"/*; do
+    s=$d/zygisk/$a.so; [ -f "$s" ] || continue
+    i=${d##*/} v=$(value "$d/module.prop" versionCode) h=$(sha256sum "$s" | cut -c1-64)
+    set -- $(awk -v k="$i" '$1==k' "$H" 2>/dev/null)
+    if [ "$1" ] && [ "$2" = "${v:-0}" ] && [ "$3" != "$h" ]; then
+      grep -q "^$i=.*+0" "$WD/scope.auto" 2>/dev/null || { scope scope.auto "$i" add +0; ev integrity_block "$i"; }
+      echo "$i $2 $3"
+    else
+      [ "$1" ] && [ "$2" != "${v:-0}" ] && scope scope.auto "$i" del +0
+      echo "$i ${v:-0} $h"
+    fi
+    grep -qx "$i" "$K" 2>/dev/null || { [ "$n$c" = 11 ] && scope scope.auto "$i" add -1000 && echo "$i" >> "$C" && ev canary_start "$i"; }
+    echo "$i" >&3
+  done > "$H.tmp" 3> "$K.tmp"
+  mv "$H.tmp" "$H"; mv "$K.tmp" "$K"
+}
+allow() {
+  scope scope.auto "$1" del +0 && scope scope.auto "$1" del -1000 || return 1
+  awk -v k="$1" '$1!=k' "$WD/module_hashes" > "$WD/h.tmp" 2>/dev/null; mv "$WD/h.tmp" "$WD/module_hashes"
+  ev allow "$1"
+}
+selftest() {
+  KZ_LANG=$1; status >/dev/null
+  [ "$ERR" = 1 ] && v=fail || { [ "$WARN$UNK" = 00 ] && v=ok || v=warn; }
+  echo "verdict=$v"; echo "reason=$(printf '%s\n' "$NOTES" | sed -n '2s/^- //p')"
+}
+
 case "$1" in
   capture) capture ;;
   boot-completed) boot_completed ;;
@@ -521,5 +581,8 @@ case "$1" in
   guard) guard ;;
   safe-now) safe_now ;;
   guard-clear) guard_clear ;;
+  scope|ev) c=$1; shift; $c "$@" ;;
+  allow) allow "$2" ;;
+  selftest) selftest "$2" ;;
   *) echo "usage: diagnostics.sh capture|boot-completed|guard|safe-now|guard-clear|status|export" >&2; exit 2 ;;
 esac

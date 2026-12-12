@@ -59,6 +59,8 @@ enum action {
     REGISTER_ZN_COMPANION_BROKER,
     REPORT_MODULE_LOADS,
     REPORT_LAUNCH_TIME,
+    READ_MODULES_UID,
+    REPORT_MODULE_LOADS2,
     ACTION_COUNT,
 };
 
@@ -90,6 +92,7 @@ struct module {
     int lib_fd;
     pthread_mutex_t lock;
     int companion; // socket to a live companion, or -1
+    bool off;      // disabled when the snapshot was taken: kept for a later enable, not listed
 };
 
 // The live module snapshot, replaced wholesale by a refresh. Each request takes a reference,
@@ -222,7 +225,6 @@ static const char *peer_dbg(int64_t peer, char buf[32]) {
 // Mirrors one key event into the kernel log when dmesg_log=1 (warning level, kept by the
 // console ramoops). Never per app launch.
 static void kmsg_note(const char *msg) {
-    if (g_kmsg < 0) return;
     struct sb b = {0};
     sb_adds(&b, "<4>krizygisk: ");
     size_t chars = 0;
@@ -240,7 +242,8 @@ static void kmsg_note(const char *msg) {
         p += l;
     }
     sb_addc(&b, '\n');
-    (void) !write(g_kmsg, b.p, b.len);
+    if (g_kmsg >= 0) (void) !write(g_kmsg, b.p, b.len);
+    zd_event_append(ZD_CONFIG_DIR, b.p + 14, (uint64_t) time(NULL)); // past "<4>krizygisk: "
     sb_free(&b);
 }
 
@@ -572,7 +575,7 @@ static struct snapshot *load_modules(void) {
         char *dir = path_join(ZD_MODULES_DIR, e->d_name);
         char *so_path = path_join(dir, so), *dis = path_join(dir, "disable"), *rem = path_join(dir, "remove");
         char *name = entry_name(e->d_name);
-        bool skip = !path_exists(so_path) || path_exists(dis) || path_exists(rem);
+        bool skip = !path_exists(so_path) || path_exists(rem), off = path_exists(dis);
         if (!skip && is_suspended(name)) {
             LOGW("Skipping module `%s`: suspended for this boot by the crash guard", name);
             skip = true;
@@ -592,7 +595,7 @@ static struct snapshot *load_modules(void) {
                 name = NULL;
                 s->m[n].lib_fd = fd;
                 s->m[n].companion = -1;
-                pthread_mutex_init(&s->m[n].lock, NULL);
+                s->m[n].off = off;
                 n++;
             }
         }
@@ -600,6 +603,14 @@ static struct snapshot *load_modules(void) {
     }
     closedir(d);
     free(so);
+    // Disabled modules go last, so the old ReadModules can list the enabled prefix with the same indices.
+    for (size_t i = 0, on = 0; i < n; i++)
+        if (!s->m[i].off) {
+            struct module t = s->m[i];
+            memmove(&s->m[on + 1], &s->m[on], (i - on) * sizeof(t));
+            s->m[on++] = t;
+        }
+    for (size_t i = 0; i < n; i++) pthread_mutex_init(&s->m[i].lock, NULL);
     s->n = n;
     return s;
 }
@@ -635,8 +646,9 @@ static bool send_startup_info(const struct snapshot *s) {
         code = DAEMON_SET_INFO;
         struct sb list = {0};
         size_t count = 0;
-        for (size_t i = 0; i < s->n; i++, count++) {
-            if (count) sb_addc(&list, ',');
+        for (size_t i = 0; i < s->n; i++) {
+            if (s->m[i].off) continue;
+            if (count++) sb_addc(&list, ',');
             zd_module_json(&list, s->m[i].name, "zygisk", "zygote", false);
         }
         // Zygisk Next modules (zn_modules.txt).
@@ -1243,17 +1255,47 @@ static bool handle_update_mount_namespace(int fd) {
     return true;
 }
 
-static bool handle_read_modules(int fd) {
+// The live decision: the module is not disabled/removed now and both scope files allow it.
+// sc[] holds scope.prop and scope.auto, read once per request (NULL: missing, allows).
+static bool module_allowed(const char *id, uint32_t uid, char *const sc[2], const size_t scn[2]) {
+    char *d = path_join(ZD_MODULES_DIR, id), *x = path_join(d, "disable"), *r = path_join(d, "remove");
+    bool ok = !path_exists(x) && !path_exists(r);
+    free(d), free(x), free(r);
+    for (int i = 0; ok && i < 2; i++)
+        if (sc[i]) ok = zd_scope_allows(sc[i], scn[i], id, uid % 100000);
+    return ok;
+}
+
+static bool handle_read_modules(int fd, bool by_uid) {
+    static atomic_uint served;
+    uint32_t uid = 0;
+    if (by_uid) RD(zd_read_u32(fd, &uid), "read uid");
     // Every injected process comes through here, which keeps a companion that died between
     // refreshes from staying a zombie for long.
     reap_companions();
-    // One snapshot for the whole reply: the count always matches the entries.
+    // Keeps the per-module load cost current without a report on every launch.
+    if (by_uid && atomic_fetch_add(&served, 1) % 64 == 63) request_module_report();
+    // One snapshot for the whole reply: the count always matches the entries. With a uid every
+    // entry is still sent (its index names it in companion requests), the fd only if allowed.
+    char *sc[2] = {NULL, NULL};
+    size_t scn[2] = {0, 0};
+    for (int i = 0; by_uid && i < 2; i++) {
+        char *p = path_join(ZD_CONFIG_DIR, i ? "scope.auto" : "scope.prop");
+        sc[i] = read_file(p, &scn[i], 65536, NULL);
+        free(p);
+    }
     struct snapshot *s = snap_get();
-    bool ok = zd_write_usize(fd, s->n);
-    for (size_t i = 0; ok && i < s->n; i++)
-        ok = zd_write_string(fd, s->m[i].name, strlen(s->m[i].name)) && zd_send_fd(fd, s->m[i].lib_fd);
+    size_t n = s->n;
+    while (!by_uid && n && s->m[n - 1].off) n--;
+    bool ok = zd_write_usize(fd, n);
+    for (size_t i = 0; ok && i < n; i++) {
+        bool allow = !by_uid || module_allowed(s->m[i].name, uid, sc, scn);
+        ok = zd_write_string(fd, s->m[i].name, strlen(s->m[i].name)) && (!by_uid || zd_write_u8(fd, allow)) &&
+             (!allow || zd_send_fd(fd, s->m[i].lib_fd));
+    }
     int e = errno;
     snap_put(s);
+    free(sc[0]), free(sc[1]);
     if (!ok) return fail("write: %s", strerror(e));
     return true;
 }
@@ -1483,7 +1525,7 @@ static bool handle_report_zn_module(int fd) {
     return true;
 }
 
-static bool handle_report_module_loads(int fd) {
+static bool handle_report_module_loads(int fd, bool cost) {
     size_t rl;
     char *reporter = zd_read_string(fd, &rl);
     if (reporter == NULL) return fail("read string: %s", io_str());
@@ -1504,7 +1546,8 @@ static bool handle_report_module_loads(int fd) {
         size_t nl;
         char *name = zd_read_string(fd, &nl);
         uint8_t code;
-        if (name == NULL || !zd_read_u8(fd, &code)) {
+        uint32_t us = 0;
+        if (name == NULL || !zd_read_u8(fd, &code) || (cost && !zd_read_u32(fd, &us))) {
             fail("read: %s", io_str());
             free(name);
             ok = false;
@@ -1515,7 +1558,7 @@ static bool handle_report_module_loads(int fd) {
             served = strlen(s->m[k].name) == nl && memcmp(s->m[k].name, name, nl) == 0;
         const char *what = zd_load_result_str(code);
         if (what && served) {
-            if (code != LOAD_LOADED) {
+            if (code != LOAD_LOADED && code != LOAD_SKIPPED) {
                 LOGW("Module `%s` did not load in %s: %s", name, reporter, what);
                 char *note = xasprintf("module %s did not load in %s: %s", name, reporter, what);
                 kmsg_note(note);
@@ -1523,7 +1566,7 @@ static bool handle_report_module_loads(int fd) {
             }
             results = realloc(results, (nr + 1) * sizeof(*results));
             if (results == NULL) abort();
-            results[nr++] = (struct zd_load_entry){name, code};
+            results[nr++] = (struct zd_load_entry){name, code, code == LOAD_SKIPPED ? 0 : us};
             name = NULL;
         }
         free(name);
@@ -1536,6 +1579,15 @@ static bool handle_report_module_loads(int fd) {
         return false;
     }
     pthread_mutex_lock(&g_results_lock);
+    // A process outside a module's scope says nothing new about it: keep the last real verdict and cost.
+    for (size_t i = 0; i < nr; i++)
+        for (size_t k = 0; k < g_nresults; k++) {
+            if (strcmp(results[i].name, g_results[k].name) != 0) continue;
+            if (results[i].code == LOAD_SKIPPED) results[i] = (struct zd_load_entry){results[i].name, g_results[k].code, g_results[k].us};
+            else if (results[i].us) results[i].us = zd_ema(g_results[k].us, results[i].us);
+            else results[i].us = g_results[k].us;
+            break;
+        }
     for (size_t i = 0; i < g_nresults; i++) free(g_results[i].name);
     free(g_results);
     free(g_reporter);
@@ -1576,6 +1628,8 @@ static const uint8_t gate[ACTION_COUNT] = {
         [REGISTER_ZN_COMPANION_BROKER] = G_ROOT | G_U8,
         [REPORT_MODULE_LOADS] = G_TRUSTED | G_U8,
         [REPORT_LAUNCH_TIME] = G_ROOT,
+        [READ_MODULES_UID] = G_TRUSTED | G_USIZE,
+        [REPORT_MODULE_LOADS2] = G_TRUSTED | G_U8,
 };
 // Action names for the log, in action order (zd_nth).
 static const char names[] =
@@ -1583,7 +1637,7 @@ static const char names[] =
         "ReadModules\0RequestCompanionSocket\0GetModuleDir\0ZygoteRestart\0"
         "SystemServerStarted\0GetSharedMemoryFd\0RequestZnCompanionSocket\0GetZnPlan\0"
         "ReportZnModule\0RefreshModules\0RegisterZnCompanionBroker\0ReportModuleLoads\0"
-        "ReportLaunchTime";
+        "ReportLaunchTime\0ReadModulesUid\0ReportModuleLoads2";
 
 static bool handle(int fd) {
     uint8_t action;
@@ -1650,7 +1704,8 @@ static bool handle(int fd) {
         }
         case GET_PROCESS_FLAGS: return handle_get_process_flags(fd);
         case UPDATE_MOUNT_NAMESPACE: return handle_update_mount_namespace(fd);
-        case READ_MODULES: return handle_read_modules(fd);
+        case READ_MODULES: return handle_read_modules(fd, false);
+        case READ_MODULES_UID: return handle_read_modules(fd, true);
         case REQUEST_COMPANION_SOCKET: return handle_request_companion_socket(fd);
         case REQUEST_ZN_COMPANION_SOCKET: return handle_request_zn_companion_socket(fd);
         case GET_MODULE_DIR: return handle_get_module_dir(fd);
@@ -1664,7 +1719,8 @@ static bool handle(int fd) {
             return true;
         case GET_ZN_PLAN: return handle_get_zn_plan(fd);
         case REPORT_ZN_MODULE: return handle_report_zn_module(fd);
-        case REPORT_MODULE_LOADS: return handle_report_module_loads(fd);
+        case REPORT_MODULE_LOADS: return handle_report_module_loads(fd, false);
+        case REPORT_MODULE_LOADS2: return handle_report_module_loads(fd, true);
         case REGISTER_ZN_COMPANION_BROKER: return handle_register_zn_companion_broker(fd);
         case REPORT_LAUNCH_TIME: {
             // K13: µs one sampled app start spent in KriZygisk before specializing (sent by

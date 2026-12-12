@@ -51,3 +51,13 @@ emu-37.1-google_apis_ps16k-x86_64|0|nativeForkSystemServer|(II[II[[IJJ)I|
 emu-37.2-google_apis_ps16k-x86_64|0|nativeForkAndSpecialize|(III[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I|
 emu-37.2-google_apis_ps16k-x86_64|0|nativeSpecializeAppProcess|(III[II[[IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ)V|
 emu-37.2-google_apis_ps16k-x86_64|0|nativeForkSystemServer|(II[II[[IJJ)I|
+# Pixel 8 (shiba) beta OTAs, read with tools/framework_sigs/sysimg_sigs.py --ota on 2026-12-12:
+# system partition rebuilt from payload.bin and checked against the SHA-256 in its manifest,
+# framework.jar read with dexdump. Android 17 QPR3 Beta (DP11.261109.008.A1) and Android 18
+# Beta 1 (DP21.261120.006). No parameter names in a dex.
+pixel-ota-shiba-dp11.261109.008.a1|0|nativeForkAndSpecialize|(III[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I|
+pixel-ota-shiba-dp11.261109.008.a1|0|nativeSpecializeAppProcess|(III[II[[IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ)V|
+pixel-ota-shiba-dp11.261109.008.a1|0|nativeForkSystemServer|(II[II[[IJJ)I|
+pixel-ota-shiba-dp21.261120.006|0|nativeForkAndSpecialize|(III[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I|
+pixel-ota-shiba-dp21.261120.006|0|nativeSpecializeAppProcess|(III[II[[IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ)V|
+pixel-ota-shiba-dp21.261120.006|0|nativeForkSystemServer|(II[II[[IJJ)I|

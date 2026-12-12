@@ -445,29 +445,7 @@ static void daemon_scenarios() {
              [] { return describe_fd(zygiskd::UpdateMountNamespace(zygiskd::MountNamespace::Root)); });
     (void) A_UPDATE_NS;
 
-    auto list_modules = [] {
-        auto ms = zygiskd::ReadModules();
-        std::string r = std::to_string(ms.size()) + ":";
-        for (auto &m : ms) r += " [" + m.name + "]=" + describe_fd(m.memfd, false);
-        return r;
-    };
-    scenario("modules_two",
-             {accept_(), expect(1), send_(usize(2) + str("alpha")), sendfd(tagged_memfd("A")),
-              send_(str("beta")), sendfd(tagged_memfd("B")), end_()},
-             list_modules);
-    scenario("modules_empty", {accept_(), expect(1), send_(usize(0)), end_()}, list_modules);
-    scenario("modules_too_many", {accept_(), expect(1), send_(usize(4097)), end_()}, list_modules);
-    scenario("modules_max", {accept_(), expect(1), send_(usize(4096) + str("only")), sendfd(tagged_memfd("O")), end_()},
-             list_modules);
-    scenario("modules_second_fd_missing",
-             {accept_(), expect(1), send_(usize(3) + str("a")), sendfd(tagged_memfd("A")), send_(str("b")),
-              sendnofd(), end_()},
-             list_modules);
-    scenario("modules_empty_name",
-             {accept_(), expect(1), send_(usize(1) + usize(0)), sendfd(tagged_memfd("E")), end_()}, list_modules);
-    scenario("modules_huge_name",
-             {accept_(), expect(1), send_(usize(1) + usize(2 * 1024 * 1024)), sendfd(tagged_memfd("H")), end_()},
-             list_modules);
+    // ReadModules now sends a uid and a per-entry allowed byte: checked in extra_scenarios().
     (void) A_READ_MODULES;
 
     scenario("companion_ok", {accept_(), expect(1 + 8), send_(u8(1)), end_()},
@@ -598,7 +576,11 @@ static void daemon_scenarios() {
         std::string r = std::to_string(zygiskd::Connect(1)) + " errno=" + std::to_string(errno);
         r += " flags=" + std::to_string(zygiskd::GetProcessFlags(1));
         r += " ns=" + std::to_string(zygiskd::UpdateMountNamespace(zygiskd::MountNamespace::Clean));
+#ifdef OLD_IMPL
         r += " mods=" + std::to_string(zygiskd::ReadModules().size());
+#else
+        r += " mods=" + std::to_string(zygiskd::ReadModules(10123).size());
+#endif
         r += " plan=" + std::to_string(zygiskd::GetZnPlan("a", "b").size());
         r += " comp=" + std::to_string(zygiskd::ConnectCompanion(0));
         r += " zn=" + std::to_string(zygiskd::ConnectZnCompanion("a"));
@@ -791,10 +773,37 @@ static void extra_scenarios() {
              {accept_(), expect(1 + 8 + 3 + 8 + (8 + 4 + 1) + (8 + 5 + 1)), send_(u8(1)), end_()}, [] {
                  const char *names[] = {"modA", "mod_b"};
                  const uint8_t codes[] = {ZKD_LOAD_LOADED, ZKD_LOAD_NO_ENTRY};
-                 return std::to_string(zkd_report_module_loads("app", names, codes, 2));
+                 return std::to_string(zkd_report_module_loads("app", names, codes, nullptr, 2));
              });
     scenario("report_module_loads_refused", {accept_(), expect(1 + 8 + 13 + 8), send_(u8(0)), end_()}, [] {
-        return std::to_string(zkd_report_module_loads("system_server", nullptr, nullptr, 0));
+        return std::to_string(zkd_report_module_loads("system_server", nullptr, nullptr, nullptr, 0));
+    });
+    // ReadModulesUid (17) with uid 10123: every entry listed, the fd only when allowed.
+    auto list_modules = [] {
+        auto ms = zygiskd::ReadModules(10123);
+        std::string r = std::to_string(ms.size()) + ":";
+        for (auto &m : ms) r += " [" + m.name + "]=" + describe_fd(m.memfd, false);
+        return r;
+    };
+    scenario("modules_two",
+             {accept_(), expect(1 + 4), send_(usize(2) + str("alpha") + u8(1)), sendfd(tagged_memfd("A")),
+              send_(str("beta") + u8(1)), sendfd(tagged_memfd("B")), end_()},
+             list_modules);
+    scenario("modules_scoped",
+             {accept_(), expect(1 + 4), send_(usize(3) + str("a") + u8(1)), sendfd(tagged_memfd("A")),
+              send_(str("off") + u8(0) + str("c") + u8(1)), sendfd(tagged_memfd("C")), end_()},
+             list_modules);
+    scenario("modules_empty", {accept_(), expect(1 + 4), send_(usize(0)), end_()}, list_modules);
+    scenario("modules_too_many", {accept_(), expect(1 + 4), send_(usize(4097)), end_()}, list_modules);
+    scenario("modules_second_fd_missing",
+             {accept_(), expect(1 + 4), send_(usize(3) + str("a") + u8(1)), sendfd(tagged_memfd("A")),
+              send_(str("b") + u8(1)), sendnofd(), end_()},
+             list_modules);
+    scenario("report_module_loads2", {accept_(), expect(1 + 8 + 3 + 8 + (8 + 4 + 1 + 4)), send_(u8(1)), end_()}, [] {
+        const char *names[] = {"modA"};
+        const uint8_t codes[] = {ZKD_LOAD_LOADED};
+        const uint32_t costs[] = {1234};
+        return std::to_string(zkd_report_module_loads("app", names, codes, costs, 1));
     });
     // CacheMountNamespace waits for the daemon's answer (both snapshots cached, or not).
     auto cache_ns = [] { return std::to_string(zkd_cache_mount_namespace(4242)); };

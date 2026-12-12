@@ -228,14 +228,15 @@ void zkd_free_modules(struct zkd_module *mods, size_t count, bool close_fds) {
     free(mods);
 }
 
-size_t zkd_read_modules(struct zkd_module **out) {
+size_t zkd_read_modules(uint32_t uid, struct zkd_module **out) {
     *out = NULL;
     int fd = zkd_connect(1);
     if (fd == -1) {
         PLOGE("ReadModules");
         return 0;
     }
-    zkd_write_u8(fd, ZKD_READ_MODULES);
+    zkd_write_u8(fd, ZKD_READ_MODULES_UID);
+    zkd_write_u32(fd, uid);
     size_t len = zkd_read_usize(fd);
     size_t count = 0;
     struct zkd_module *mods = NULL;
@@ -243,8 +244,9 @@ size_t zkd_read_modules(struct zkd_module **out) {
         mods = calloc(len, sizeof(*mods));
         for (size_t i = 0; mods != NULL && i < len; i++) {
             char *name = zkd_read_string(fd, NULL);
-            int module_fd = zkd_recv_fd(fd);
-            if (module_fd < 0) {
+            bool allowed = zkd_read_u8(fd) != 0;
+            int module_fd = allowed ? zkd_recv_fd(fd) : -1;
+            if (allowed && module_fd < 0) {
                 LOGE("ReadModules: failed to receive fd for module '%s'", name ? name : "");
                 free(name);
                 break;
@@ -252,7 +254,7 @@ size_t zkd_read_modules(struct zkd_module **out) {
             // An empty name arrives as NULL; keep a real string so callers need no checks.
             if (name == NULL) name = strdup("");
             if (name == NULL) {
-                close(module_fd);
+                if (module_fd >= 0) close(module_fd);
                 break;
             }
             mods[count].name = name;
@@ -498,17 +500,17 @@ int zkd_get_shared_memory_fd(void) {
 }
 
 bool zkd_report_module_loads(const char *reporter, const char *const *names,
-                             const uint8_t *codes, size_t count) {
+                             const uint8_t *codes, const uint32_t *costs, size_t count) {
     int fd = zkd_connect(1);
     if (fd == -1) {
         PLOGE("ReportModuleLoads");
         return false;
     }
-    bool ok = zkd_write_u8(fd, ZKD_REPORT_MODULE_LOADS) &&
+    bool ok = zkd_write_u8(fd, costs ? ZKD_REPORT_MODULE_LOADS2 : ZKD_REPORT_MODULE_LOADS) &&
               zkd_write_string(fd, reporter, strlen(reporter)) && zkd_write_usize(fd, count);
     for (size_t i = 0; ok && i < count; i++) {
         const char *n = names[i] ? names[i] : "";
-        ok = zkd_write_string(fd, n, strlen(n)) && zkd_write_u8(fd, codes[i]);
+        ok = zkd_write_string(fd, n, strlen(n)) && zkd_write_u8(fd, codes[i]) && (!costs || zkd_write_u32(fd, costs[i]));
     }
     if (!ok) {
         PLOGE("ReportModuleLoads: write request");

@@ -274,8 +274,12 @@ static void read_modules_memfd_sealed(void) {
     struct world w = world();
     start(&w);
     struct zkd_module *m;
-    size_t n = zkd_read_modules(&m);
-    CHECK(n == 1 && strcmp(m[0].name, "modA") == 0, "n=%zu", n);
+    size_t n = zkd_read_modules(10123, &m);
+    // modB is disabled: listed (its index stays valid) but not served.
+    CHECK(n == 2, "n=%zu", n);
+    size_t a = strcmp(m[0].name, "modA") == 0 ? 0 : 1;
+    CHECK(strcmp(m[a].name, "modA") == 0 && strcmp(m[1 - a].name, "modB") == 0 && m[1 - a].memfd < 0);
+    if (a) { struct zkd_module t = m[0]; m[0] = m[1]; m[1] = t; } // the checks below look at modA
     char p[64], l[128];
     snprintf(p, sizeof(p), "/proc/self/fd/%d", m[0].memfd);
     ssize_t r = readlink(p, l, sizeof(l) - 1);
@@ -422,7 +426,7 @@ static void report_module_loads_writes_status(void) {
     start(&w);
     const char *names[] = {"modA", "ghost", "modA"};
     const uint8_t codes[] = {2, 1, 9};
-    CHECK(zkd_report_module_loads("app", names, codes, 3));
+    CHECK(zkd_report_module_loads("app", names, codes, NULL, 3));
     char *ms = join(w.cfgdir, "modules.status");
     char *t = get(ms);
     CHECK(t && strcmp(t, "schema=1\nreporter=app\nmodule=modA|dlopen_failed\n") == 0, "%s", t);
@@ -445,7 +449,7 @@ static void report_module_loads_names_the_reject_cause(void) {
     for (size_t i = 0; i < 3; i++) {
         const char *names[] = {"modA"};
         const uint8_t codes[] = {causes[i]};
-        CHECK(zkd_report_module_loads("app", names, codes, 1));
+        CHECK(zkd_report_module_loads("app", names, codes, NULL, 1));
         char *want = xasprintf("schema=1\nreporter=app\nmodule=modA|%s\n", words[i]);
         char *line = xasprintf("W zygiskd64: Module `modA` did not load in app: %s", words[i]);
         char *t = get(ms);
@@ -457,6 +461,77 @@ static void report_module_loads_names_the_reject_cause(void) {
     stop(&w);
 }
 
+// Which modules a uid gets: disable/remove now, scope.prop and scope.auto (both must pass).
+static int served(uint32_t uid, const char *name) {
+    struct zkd_module *m;
+    size_t n = zkd_read_modules(uid, &m);
+    int r = -1; // -1 not listed, 0 listed without fd, 1 served
+    for (size_t i = 0; i < n; i++)
+        if (strcmp(m[i].name, name) == 0) r = m[i].memfd >= 0;
+    zkd_free_modules(m, n, true);
+    return r;
+}
+
+static void module_scope_and_hot_enable(void) {
+    struct world w = world();
+    start(&w);
+    CHECK(served(10123, "modA") == 1 && served(10123, "modB") == 0);
+    int fd = raw_connect(&w); // the old ReadModules lists the enabled prefix, as before
+    zkd_write_u8(fd, ZKD_READ_MODULES);
+    CHECK(zkd_read_usize(fd) == 1);
+    char *nm = zkd_read_string(fd, NULL);
+    int mfd = zkd_recv_fd(fd);
+    CHECK(nm && strcmp(nm, "modA") == 0 && mfd >= 0, "%s", nm ? nm : "");
+    free(nm), close(mfd), close(fd);
+    char *dis = xasprintf("%s/modB/disable", w.modules), *rem = xasprintf("%s/modA/remove", w.modules);
+    CHECK(unlink(dis) == 0);
+    CHECK(served(10123, "modB") == 1, "an enabled module is not served without a reboot");
+    char *sp = join(w.cfgdir, "scope.prop"), *sa = join(w.cfgdir, "scope.auto");
+    put(sp, "modA=+10999\nmodB=+10123\n");
+    CHECK(served(10123, "modA") == 0 && served(1010999, "modA") == 1 && served(10123, "modB") == 1);
+    // ColorOS/OxygenOS dual apps run as user 999: the same app id, so the same scope.
+    CHECK(served(99910999, "modA") == 1 && served(99910123, "modA") == 0, "dual app (user 999) scope");
+    put(sa, "modB=-10123\n");
+    CHECK(served(10123, "modB") == 0 && served(10124, "modB") == 0, "scope.auto alone decided");
+    put(rem, "");
+    CHECK(served(1010999, "modA") == 0, "a module marked for removal is served");
+    free(dis), free(rem), free(sp), free(sa);
+    stop(&w);
+}
+
+// A skipped entry keeps the last real verdict; costs are averaged; failures land in events.log.
+static void module_cost_and_events(void) {
+    struct world w = world();
+    start(&w);
+    const char *names[] = {"modA", "modB"};
+    uint8_t codes[] = {ZKD_LOAD_LOADED, ZKD_LOAD_NO_ENTRY};
+    uint32_t costs[] = {100, 0};
+    CHECK(zkd_report_module_loads("app", names, codes, costs, 2));
+    char *ms = join(w.cfgdir, "modules.status"), *ev = join(w.cfgdir, "events.log");
+    char *t = get(ms);
+    CHECK(t && strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=modB|no_entry\ncost.modA=100\n") == 0, "%s", t);
+    free(t);
+    codes[0] = ZKD_LOAD_SKIPPED, costs[0] = 999;
+    CHECK(zkd_report_module_loads("app", names, codes, costs, 1));
+    t = get(ms);
+    CHECK(t && strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\ncost.modA=100\n") == 0, "%s", t);
+    free(t);
+    codes[0] = ZKD_LOAD_LOADED, costs[0] = 200;
+    CHECK(zkd_report_module_loads("app", names, codes, costs, 1));
+    t = get(ms);
+    CHECK(t && strstr(t, "cost.modA=125\n"), "%s", t);
+    free(t);
+    t = get(ev);
+    CHECK(t && strstr(t, " module modB did not load in app: no_entry\n") && !strstr(t, "skipped"), "%s", t ? t : "(none)");
+    free(t);
+    // Every 64th module read asks for a report again.
+    CHECK(!(zkd_get_process_flags(10050) & F_WANT_REPORT));
+    for (int i = 0; i < 64; i++) served(10123, "modA");
+    CHECK(zkd_get_process_flags(10050) & F_WANT_REPORT, "64 reads did not re-arm the report");
+    free(ms), free(ev);
+    stop(&w);
+}
+
 static void untrusted_peer_is_refused(void) {
     struct world w = world();
     start(&w);
@@ -465,7 +540,7 @@ static void untrusted_peer_is_refused(void) {
     if (c == 0) {
         CHECK(setgid(10123) == 0 && setuid(10123) == 0);
         struct zkd_module *m;
-        CHECK(zkd_read_modules(&m) == 0);
+        CHECK(zkd_read_modules(10123, &m) == 0);
         int fd = raw_connect(&w);
         zkd_write_u8(fd, ZKD_GET_PROCESS_FLAGS);
         zkd_write_u32(fd, 10077);
@@ -475,7 +550,7 @@ static void untrusted_peer_is_refused(void) {
         CHECK(!zkd_refresh_modules());
         const char *names[] = {"modA"};
         const uint8_t codes[] = {1};
-        CHECK(!zkd_report_module_loads("app", names, codes, 1));
+        CHECK(!zkd_report_module_loads("app", names, codes, NULL, 1));
         struct zkd_zn_plan_entry *plan;
         CHECK(zkd_get_zn_plan("zygote64", 8, "/system/bin/app_process64", 25, 1, &plan) == 0);
         CHECK(zkd_update_mount_namespace(ZKD_NS_ROOT) < 0);
@@ -484,7 +559,7 @@ static void untrusted_peer_is_refused(void) {
     int st;
     waitpid(c, &st, 0);
     CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "child failed");
-    CHECK(has_log(&w, "W zygiskd64: ReadModules: rejecting request from untrusted peer Some(10123)"));
+    CHECK(has_log(&w, "W zygiskd64: ReadModulesUid: rejecting request from untrusted peer Some(10123)"));
     CHECK(has_log(&w, "W zygiskd64: GetProcessFlags: rejecting request from non-root peer Some(10123)"));
     stop(&w);
 }
@@ -615,7 +690,7 @@ static void companion_roundtrip(void) {
     CHECK(count_procs(w.daemon, "zygiskd64-modA") == 1, "companion arg0");
     CHECK(has_log(&w, "I zygiskd64-modA: Companion process started with fd="));
     CHECK(zkd_connect_companion(7) < 0, "index out of range");
-    CHECK(has_log(&w, "W zygiskd64: Module index 7 is out of range (1)"));
+    CHECK(has_log(&w, "W zygiskd64: Module index 7 is out of range (2)"));
     free(a), free(b);
     stop(&w);
 }
@@ -655,18 +730,18 @@ static void refresh_and_zygote_restart(void) {
     start(&w);
     const char *names[] = {"modA"};
     const uint8_t codes[] = {1};
-    CHECK(zkd_report_module_loads("app", names, codes, 1));
+    CHECK(zkd_report_module_loads("app", names, codes, NULL, 1));
     add_module(&w, "modC", w.lib);
     CHECK(zkd_refresh_modules());
     struct zkd_module *m;
-    size_t n = zkd_read_modules(&m);
-    CHECK(n == 2, "%zu", n);
+    size_t n = zkd_read_modules(10123, &m);
+    CHECK(n == 3, "%zu", n); // modA, modB (disabled, no fd), modC
     bool c = false;
     for (size_t i = 0; i < n; i++) c |= strcmp(m[i].name, "modC") == 0;
     CHECK(c);
     zkd_free_modules(m, n, true);
     CHECK(zkd_get_process_flags(10060) & F_WANT_REPORT, "a refresh asks for a report again");
-    CHECK(has_log(&w, "I zygiskd64: Module snapshot refreshed: 2 module(s) ["));
+    CHECK(has_log(&w, "I zygiskd64: Module snapshot refreshed: 3 module(s) ["));
     char buf[8192];
     ssize_t r;
     bool second = false;
@@ -701,7 +776,9 @@ static void crash_guard_suspends_module(void) {
     wait_file_has(cg, "suspended=modA\n", 1000);
     wait_file_has(cg, "event=modA|zygote64|11|tombstone_03\n", 1000);
     struct zkd_module *m;
-    CHECK(zkd_read_modules(&m) == 0, "a suspended module is still served");
+    n = zkd_read_modules(10123, &m);
+    CHECK(n == 1 && strcmp(m[0].name, "modB") == 0, "a suspended module is still served");
+    zkd_free_modules(m, n, true);
     CHECK(has_log(&w, "W zygiskd64: Crash guard: `modA` crashed Zygote or system_server; suspended until reboot"));
     free(t), free(tomb), free(tmp), free(ms), free(cg);
     stop(&w);
@@ -757,8 +834,8 @@ static void bad_requests_fail_closed(void) {
           (unsigned long long) ((mono_ns() - t0) / 1000000));
     close(fd);
     struct zkd_module *m;
-    size_t n = zkd_read_modules(&m);
-    CHECK(n == 1, "the daemon did not survive");
+    size_t n = zkd_read_modules(10123, &m);
+    CHECK(n == 2, "the daemon did not survive");
     zkd_free_modules(m, n, true);
     CHECK(has_log(&w, "W zygiskd64: Error handling connection: Invalid daemon action code: 200"));
     stop(&w);
@@ -801,8 +878,8 @@ static void command_line_and_single_instance(void) {
     CHECK(run_wait(&w, "--workdir", w.work, out, sizeof(out)) == 0);
     CHECK(has_log(&w, "E zygiskd64: Zygiskd daemon failed: Another zygiskd instance already holds"));
     struct zkd_module *m;
-    size_t n = zkd_read_modules(&m);
-    CHECK(n == 1, "the first daemon was disturbed");
+    size_t n = zkd_read_modules(10123, &m);
+    CHECK(n == 2, "the first daemon was disturbed");
     zkd_free_modules(m, n, true);
     stop(&w);
 }
@@ -930,6 +1007,8 @@ const struct test_case tests_e2e[] = {
         {"e2e::unread_magisk_db_is_not_cached", unread_magisk_db_is_not_cached},
         {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
         {"e2e::report_module_loads_names_the_reject_cause", report_module_loads_names_the_reject_cause},
+        {"e2e::module_scope_and_hot_enable", module_scope_and_hot_enable},
+        {"e2e::module_cost_and_events", module_cost_and_events},
         {"e2e::untrusted_peer_is_refused", untrusted_peer_is_refused},
         {"e2e::zn_plan_and_report", zn_plan_and_report},
         {"e2e::zygisk_only_empties_zn_plan", zygisk_only_empties_zn_plan},

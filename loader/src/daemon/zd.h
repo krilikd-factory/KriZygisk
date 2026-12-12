@@ -238,13 +238,24 @@ enum {
     LOAD_REJECTED_API = 5,
     LOAD_REJECTED_UNREGISTERED = 6,
     LOAD_REJECTED_INCOMPLETE = 7,
+    LOAD_SKIPPED = 8, // not served to that process (disabled, or outside the module's scope)
 };
 /// "loaded", ... or NULL for an unknown code (the entry is then left out of modules.status).
 const char *zd_load_result_str(uint8_t code);
 struct zd_load_entry {
     char *name;
     uint8_t code;
+    uint32_t us; // averaged load cost in µs, 0 = not measured
 };
+/// Running average of a module's load cost: the first sample as is, then (old*3 + new)/4.
+static inline uint32_t zd_ema(uint32_t old, uint32_t sample) {
+    return old ? (uint32_t) (((uint64_t) old * 3 + sample) / 4) : sample;
+}
+/// scope.prop / scope.auto text: may module `id` load in app id `app`? Lines `<id>=<tokens>`,
+/// tokens `+N` (only the listed app ids may load it) and `-N` (never in app id N).
+bool zd_scope_allows(const char *text, size_t n, const char *id, uint32_t app);
+/// Appends "<now> <line>" to dir/events.log, trimmed to its last ~16 KB past 32 KB.
+void zd_event_append(const char *dir, const char *line, uint64_t now);
 char *zd_modules_status_text(const char *process, const struct zd_load_entry *r, size_t nr,
                              const struct strv *suspended);
 void zd_json_str(struct sb *b, const char *s);

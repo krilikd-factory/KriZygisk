@@ -697,10 +697,12 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
   color: var(--on-accent);
 }
 
-/* Device page: "Save report" and "Copy information" share one row and wrap their labels; a
-   word too long for half the row puts them one under the other. */
+/* Device page: report, copy and self-test share one row and wrap their labels; a word too
+   long for its third puts them one under the other. */
 #view-device .button {
   flex-basis: 0;
+  padding: 6px 8px;
+  font-size: 13px;
 }
 
 .button:disabled {
@@ -1409,3 +1411,36 @@ html[data-theme="dark"] #app-filter { background: #06080A; box-shadow: inset 0 0
 html[data-theme="dark"] #app-filter button[aria-pressed="true"] { background: linear-gradient(135deg, rgba(62, 230, 176, 0.10), rgba(15, 191, 140, 0.05)), #020304; }
 html[data-theme="glass"] #app-filter { background: rgba(0, 0, 0, 0.32); }
 html[data-theme="glass"] #app-filter button[aria-pressed="true"] { background: rgba(62, 230, 176, 0.10); }
+
+/* Per-app scope editor and crash culprit search: one bottom sheet (a modal dialog). */
+.sheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: min(100%, 560px);
+  max-height: 85vh;
+  margin: 0 auto;
+  overflow: auto;
+  border-radius: var(--radius) var(--radius) 0 0;
+  color: var(--text);
+}
+
+.sheet::backdrop { background: rgba(0, 0, 0, 0.5); }
+.sheet h3 { margin: 0 0 12px; font-size: 16px; }
+.sheet .segmented { flex-direction: column; }
+.sheet-list { max-height: 45vh; overflow: auto; }
+
+.pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick { display: block; width: 100%; padding: 12px 0; }
+.module { min-height: 44px; cursor: pointer; }
+.module:focus-visible { outline: 2px solid var(--accent); }
+/* Apps page: the trial-run row and the culprit search fit above the list on one screen. */
+#view-apps .slim { min-height: 44px; }

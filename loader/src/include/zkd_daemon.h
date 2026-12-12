@@ -35,6 +35,8 @@ enum zkd_action {
     ZKD_REGISTER_ZN_COMPANION_BROKER,
     ZKD_REPORT_MODULE_LOADS,
     ZKD_REPORT_LAUNCH_TIME,
+    ZKD_READ_MODULES_UID,
+    ZKD_REPORT_MODULE_LOADS2,
 };
 
 /// Per-module result codes for zkd_report_module_loads (zd.h LOAD_*). 4 is no longer sent:
@@ -47,11 +49,12 @@ enum zkd_load_result {
     ZKD_LOAD_REJECTED_API = 5,
     ZKD_LOAD_REJECTED_UNREGISTERED = 6,
     ZKD_LOAD_REJECTED_INCOMPLETE = 7,
+    ZKD_LOAD_SKIPPED = 8,
 };
 
 enum zkd_mount_namespace { ZKD_NS_CLEAN, ZKD_NS_ROOT };
 
-/// A Zygisk module: its name and a memfd with the library. `name` is malloc'd.
+/// A Zygisk module: its name and a memfd with the library, -1 if not served to this uid. `name` is malloc'd.
 struct zkd_module {
     char *name;
     int memfd;
@@ -87,8 +90,9 @@ bool zkd_cache_mount_namespace(pid_t pid);
 int zkd_update_mount_namespace(enum zkd_mount_namespace type);
 
 /// Reads the module list into a malloc'd array (`*out`, NULL when empty). Returns the count.
-/// Stops at the first module whose descriptor does not arrive. Free with zkd_free_modules.
-size_t zkd_read_modules(struct zkd_module **out);
+/// Every module is listed (its index names it for companions); one disabled or out of scope
+/// for `uid` has memfd -1. Stops at the first descriptor that does not arrive. Free with zkd_free_modules.
+size_t zkd_read_modules(uint32_t uid, struct zkd_module **out);
 void zkd_free_modules(struct zkd_module *mods, size_t count, bool close_fds);
 
 int zkd_connect_companion(size_t index);
@@ -117,8 +121,9 @@ void zkd_unmap_shared_memory(void);
 
 /// Reports what each module did in this process (`reporter` is "app" or "system_server").
 /// Sent only when the daemon asked for it (PROCESS_WANT_MODULE_REPORT); waits for the ack.
+/// `costs` (µs per module, may be NULL) selects ReportModuleLoads2.
 bool zkd_report_module_loads(const char *reporter, const char *const *names,
-                             const uint8_t *codes, size_t count);
+                             const uint8_t *codes, const uint32_t *costs, size_t count);
 
 /// Asks the daemon to rebuild its module snapshot from disk, and waits for the result.
 /// Synchronous on purpose: the rearm path must not inject against a stale snapshot.

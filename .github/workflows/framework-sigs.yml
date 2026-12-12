@@ -2,17 +2,27 @@ name: Framework signatures
 
 # K10: Zygote's three native JNI signatures read from the compiled framework.jar of Google's
 # public emulator system images (dl.google.com, size and SHA-1 checked against the repository
-# XML), next to loader/test/jni_sigs_host/platforms.txt. Source-level checks are the weekly
-# Platform watch; this one reads the binary. It only reports: a row goes into platforms.txt by
-# hand, from a run that printed it. Read-only, no secrets, no issue.
+# XML) and of the newest Pixel beta OTAs Google lists (system partition only, checked against
+# the SHA-256 in the payload manifest), next to loader/test/jni_sigs_host/platforms.txt; plus
+# what libzygisk needs natively from each image (PLT imports of libandroid_runtime/libart,
+# linker and libc symbols in the runtime/ART APEX). Source-level checks are the weekly Platform
+# watch; this one reads the binaries. A row goes into platforms.txt by hand, from a run that
+# printed it. A signature the table lacks or a missing core/hide symbol fails the job, so the
+# owner is told. Read-only, no secrets, no issue.
 on:
   schedule:
-    - cron: '17 3 9 * *'
+    - cron: '17 3 * * 4'
   workflow_dispatch:
     inputs:
       apis:
         description: 'android-<api>[:tag] packages, space separated (see sysimg_sigs.py --list)'
-        default: '36 37.0 37.1:google_apis_ps16k 37.2:google_apis_ps16k'
+        default: '36 37.0 37.1:google_apis_ps16k CANARY:google_apis_ps16k'
+      ota_device:
+        description: 'Pixel codename whose newest beta OTAs are read (empty: none)'
+        default: 'shiba'
+      ota_count:
+        description: 'how many of the newest listed releases (sysimg_sigs.py --ota-latest)'
+        default: '2'
       tag:
         description: 'image tag for entries without one'
         default: 'google_apis'
@@ -41,14 +51,16 @@ jobs:
           sdkmanager "build-tools;37.0.0"
       - name: Tools
         run: |
-          command -v debugfs || { sudo apt-get update && sudo apt-get install -y e2fsprogs; }
+          command -v debugfs && command -v fsck.erofs || { sudo apt-get update && sudo apt-get install -y e2fsprogs erofs-utils; }
           ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1
       - name: Self-test (dex path, no download)
         run: bash tools/framework_sigs/selftest/run.sh
       - name: Read the images
         env:
-          APIS: ${{ inputs.apis || '36 37.0 37.1:google_apis_ps16k 37.2:google_apis_ps16k' }}
+          APIS: ${{ inputs.apis || '36 37.0 37.1:google_apis_ps16k CANARY:google_apis_ps16k' }}
           TAG: ${{ inputs.tag || 'google_apis' }}
+          OTA_DEVICE: ${{ github.event_name == 'schedule' && 'shiba' || inputs.ota_device }}
+          OTA_COUNT: ${{ inputs.ota_count || '2' }}
         run: |
           # 17 QPR1/QPR2 (37.1, 37.2) are published only as 16 KB page images: api:tag picks them.
           python3 -I tools/framework_sigs/sysimg_sigs.py --list --tag "$TAG"
@@ -67,15 +79,37 @@ jobs:
               --known loader/test/jni_sigs_host/platforms.txt > "sigs-$api.txt" 2> "sigs-$api.log" || rc=$?
             cat "sigs-$api.log" "sigs-$api.txt"
             cat "sigs-$api.txt" >> "$GITHUB_STEP_SUMMARY"
+            grep '^# native' "sigs-$api.log" >> "$GITHUB_STEP_SUMMARY" || true
             case $rc in
               0) echo "# android-$api: every signature is in platforms.txt" >> "$GITHUB_STEP_SUMMARY" ;;
               3) new=1; grep '^# NEW' "sigs-$api.log" >> "$GITHUB_STEP_SUMMARY" ;;
+              4) new=1 ;;
               *) echo "# android-$api: not read (exit $rc): $(tail -n 1 "sigs-$api.log")" >> "$GITHUB_STEP_SUMMARY" ;;
             esac
           done
+          # Pixel beta OTAs: the newest releases Google lists for one device.
+          if [ -n "$OTA_DEVICE" ]; then
+            python3 -I tools/framework_sigs/sysimg_sigs.py --ota-latest "$OTA_DEVICE" | tail -n "$OTA_COUNT" > ota.txt || true
+            while read -r rel url; do
+              [ -n "$url" ] || continue
+              echo "# Pixel $OTA_DEVICE beta OTA, Android $rel" >> "$GITHUB_STEP_SUMMARY"
+              rc=0
+              TMPDIR="$RUNNER_TEMP" python3 -I tools/framework_sigs/sysimg_sigs.py --ota "$url" \
+                --known loader/test/jni_sigs_host/platforms.txt > "sigs-ota-$rel.txt" 2> "sigs-ota-$rel.log" || rc=$?
+              cat "sigs-ota-$rel.log" "sigs-ota-$rel.txt"
+              cat "sigs-ota-$rel.txt" >> "$GITHUB_STEP_SUMMARY"
+              grep -E '^# (native|NEW|system partition)' "sigs-ota-$rel.log" >> "$GITHUB_STEP_SUMMARY" || true
+              case $rc in
+                0) ;;
+                3|4) new=1 ;;
+                *) echo "# Android $rel: not read (exit $rc): $(tail -n 1 "sigs-ota-$rel.log")" >> "$GITHUB_STEP_SUMMARY" ;;
+              esac
+            done < ota.txt
+          fi
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           if [ "$new" = 1 ]; then
-            echo "::warning::a signature from an emulator image is not in platforms.txt (see the summary)"
+            echo "::error::a Zygote signature is not in platforms.txt or a native need of libzygisk is missing (see the summary)"
+            exit 1
           fi
       - uses: actions/upload-artifact@v4
         if: always()

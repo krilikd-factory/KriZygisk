@@ -455,13 +455,24 @@ void ZygiskContext::fork_post() {
 }
 
 /* Zygisksu changed: Load module fds */
-void ZygiskContext::run_modules_pre() {
-    auto ms = zygiskd::ReadModules();
+void ZygiskContext::run_modules_pre(uid_t uid) {
+    auto ms = zygiskd::ReadModules(uid);
     auto size = ms.size();
-    // What each module did here; sent to the daemon only when it asked (see below).
+    // What each module did here and what it cost (µs); sent only when the daemon asked (see below).
     std::vector<uint8_t> results(size, ZKD_LOAD_LOADED);
+    std::vector<uint32_t> costs(size, 0);
+    auto now_us = [] {
+        timespec t;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        return static_cast<uint32_t>(t.tv_sec * 1000000 + t.tv_nsec / 1000);
+    };
     for (size_t i = 0; i < size; i++) {
         auto &m = ms[i];
+        if (m.memfd < 0) {
+            results[i] = ZKD_LOAD_SKIPPED;
+            continue;
+        }
+        uint32_t t0 = now_us();
         bool via_system = false;
         void *handle = modloader::Dlopen(m.memfd, kZygiskModuleMemfdName, &via_system);
         if (!handle) {
@@ -479,9 +490,12 @@ void ZygiskContext::run_modules_pre() {
             continue;
         }
         modules.emplace_back(i, handle, entry);
+        costs[i] = now_us() - t0;
     }
 
     for (auto it = modules.begin(); it != modules.end();) {
+        uint32_t t0 = now_us();
+        size_t id = static_cast<size_t>(it->getId());
         it->onLoad(env);
         if (uint8_t why = it->verdict()) {
             if (it->getId() >= 0 && static_cast<size_t>(it->getId()) < results.size())
@@ -501,6 +515,7 @@ void ZygiskContext::run_modules_pre() {
         } else if (flags & SERVER_FORK_AND_SPECIALIZE) {
             it->preServerSpecialize(args.server);
         }
+        if (id < size) costs[id] += now_us() - t0;
         ++it;
     }
 
@@ -513,7 +528,8 @@ void ZygiskContext::run_modules_pre() {
         if (want & PROCESS_WANT_MODULE_REPORT) {
             std::vector<const char *> names(size);
             for (size_t i = 0; i < size; i++) names[i] = ms[i].name.c_str();
-            zygiskd::ReportModuleLoads(server ? "system_server" : "app", names, results);
+            // post*Specialize is not in the cost: it runs under the app uid, which the daemon refuses.
+            zygiskd::ReportModuleLoads(server ? "system_server" : "app", names, results, costs);
         }
     }
 }
@@ -631,7 +647,7 @@ void ZygiskContext::app_specialize_pre() {
 
     flags |= APP_SPECIALIZE;
     if (!skip_zygiskd && !excluded) {
-        run_modules_pre();
+        run_modules_pre(uid);
         // One app start in four reports (pids are sequential enough to sample evenly), so
         // three in four make no extra connection. Still Zygote's root child here; after
         // specializing the app could not reach the daemon.
@@ -657,7 +673,7 @@ void ZygiskContext::app_specialize_post() {
 }
 
 void ZygiskContext::server_specialize_pre() {
-    run_modules_pre();
+    run_modules_pre(1000);
     zygiskd::SystemServerStarted();
 }
 

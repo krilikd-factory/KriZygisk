@@ -1,17 +1,14 @@
 # KriZygisk post for the Zygisk topic of the KRILIKD FACTORY group (t.me/KRILIKD) (sent only on the owner's command).
-# Format: "@title ...", "## <emoji> Section", "- bullet", "@footer ...". Lines starting with # are skipped.
-# Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
-# The workflow adds the version after "KriZygisk" itself: do not write it in @title.
-# end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk — GrapheneOS 17 QPR2 и riscv64 на 80 КБ меньше
-## 📱 GrapheneOS 17 QPR2
-- Приложения на ней запускаются с KriZygisk и модулями: в таблицу Zygote добавлены её новые сигнатуры
-## 🔎 Обновление NyaZygisk
-- Взято: Zygote определяется по точному имени процесса, а не по началу «zygote»
-- Не взято: новый init-мост NyaZygisk — в KriZygisk его нет, ту же задачу решают шлюз KRILIKD и слежение за Zygote
-## 🍃 Меньше
-- riscv64 −81,5 КБ (убраны 64 КБ нулей в библиотеке хуков), arm64 −560 Б, armeabi-v7a −936 Б, x86_64 −48 Б
-- Все три PLT-движка и Magisk на месте
-## 🧪 Проверено
-- Host-тесты таблицы JNI, монитора, демона и хуков; диагностика и WebUI
-@footer ⚠️ Только один Zygisk. С v2.7–v3.5 обновляется поверх, настройки сохраняются.
+# Format: "@title 🧬 KriZygisk — Android 18 Beta 1 и модули по приложениям
+## 🤖 Android 17 QPR3 и 18
+- Проверено по настоящим образам Pixel: 17 QPR3 Beta и Android 18 Beta 1
+- Исправлено: в них компоновщик спрятал деструктор, KriZygisk теперь обходится без него
+## 🧩 Модули
+- Выбор приложений для каждого модуля, включение без перезагрузки
+- Пробный запуск, защита от подмены файла модуля, поиск модуля-виновника
+- Цена загрузки каждого модуля и журнал событий (его читает ASB)
+## 📱 ColorOS / OxygenOS 17
+- Работает через ptrace там, где init-мост другого Zygisk не внедряется; клоны приложений учтены
+## 🍃 Размер
+- +13,7 КБ на ABI за новые функции; все три PLT-движка и Magisk на месте
+@footer ⚠️ Только один Zygisk. С v2.7–v3.6 обновляется поверх, настройки сохраняются.

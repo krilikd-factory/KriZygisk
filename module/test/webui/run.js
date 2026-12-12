@@ -21,8 +21,8 @@ const MEM = 'zygisk-ptrace64 1180\nzygiskd64 1720\nzygiskd64-lsposed 650\nnot-ou
 const APPS = 'package:com.example.app\npackage:org.very.long.package.name.that.keeps.going.and.going.forever.app\npackage:com.shared.one\n---UIDS---\ncom.example.app 10123\norg.very.long.package.name.that.keeps.going.and.going.forever.app 10124\ncom.shared.one 10200\ncom.shared.two 10200\nandroid 1000\n';
 
 function statusOut(o) {
-  o = Object.assign({ prop: PROP, root: 'root=KernelSU\nversion_text=ksud 1.0.0\n', rom: 'ro.build.version.oplusrom.display=ColorOS 16.0\n', config: 'exclude_apps=com.example.app\n', modules: MODULES, watch: WATCH_OK, asb: '', kh: '', cp: '', ms: '', bg: '', mm: '', mem: MEM }, o || {});
-  return ['PROP', 'ROOT', 'ROM', 'ASB', 'CONFIG', 'MODULES', 'WATCH', 'KH', 'CP', 'MS', 'BG', 'MM', 'MEM'].map((k) => `---${k}---\n${o[k.toLowerCase()] ? b64(o[k.toLowerCase()]) : ''}`).join('\n') + '\n';
+  o = Object.assign({ prop: PROP, root: 'root=KernelSU\nversion_text=ksud 1.0.0\n', rom: 'ro.build.version.oplusrom.display=ColorOS 16.0\n', config: 'exclude_apps=com.example.app\n', modules: MODULES, watch: WATCH_OK, asb: '', kh: '', cp: '', ms: '', bg: '', mm: '', sc: '', mem: MEM }, o || {});
+  return ['PROP', 'ROOT', 'ROM', 'ASB', 'CONFIG', 'MODULES', 'WATCH', 'KH', 'CP', 'MS', 'BG', 'SC', 'MM', 'MEM'].map((k) => `---${k}---\n${o[k.toLowerCase()] ? b64(o[k.toLowerCase()]) : ''}`).join('\n') + '\n';
 }
 
 async function open(browser, opt) {
@@ -45,6 +45,7 @@ async function open(browser, opt) {
       if (/pm list packages/.test(cmd)) return { code: 0, stdout: o.apps !== undefined ? o.apps : window.__APPS };
       if (/---PROP---/.test(cmd)) return { code: 0, stdout: window.__STATUS };
       if (/diagnostics\.sh export/.test(cmd)) return o.report || { code: 0, stdout: '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz\n' };
+      if (/diagnostics\.sh selftest/.test(cmd)) return o.selftest || { code: 0, stdout: 'verdict=ok\nreason=\n' };
       if (/diagnostics\.sh status/.test(cmd)) return o.statusText || { code: 0, stdout: 'KriZygisk v2.7\nResult: working\n' };
       return { code: 0, stdout: '' };
     };
@@ -690,6 +691,75 @@ async function open(browser, opt) {
     await p.click('label.app-row:has(input[data-pkg="org.very.long.package.name.that.keeps.going.and.going.forever.app"]) .switch'); await p.waitForTimeout(200);
     const after = await shown();
     ok(before.length === 0 && after.join() === 'org.very.long.package.name.that.keeps.going.and.going.forever.app', `restart badge only on changed apps: ${before} / ${after}`);
+    await ctx.close();
+  }
+
+  // ---- KriZygisk ideas 1-7: per-app scope, hot toggle, cost, culprit search, trial run,
+  // integrity, self-test. The module rows read scope.prop/scope.auto and modules.status; every
+  // write goes through diagnostics.sh (atomic, merged).
+  {
+    const D = 'sh /data/adb/modules/zygisksu/diagnostics.sh ';
+    const off = MODULES.replace('author=someone\n', 'author=someone\n\nkzabi=\nkzoff=1\n');
+    const sc = 'scope.prop:lsposed=+10123\nscope.auto:znmod=+0,-1000\nscope.auto:bad id=+1\nscope.prop:x=+1;rm\n';
+    const ms = 'schema=1\nreporter=system_server\nmodule=lsposed|loaded\nmodule=znmod|skipped\ncost.lsposed=1234\ncost.znmod=x\n';
+    const { p, ctx, errs } = await open(browser, { status: { modules: off, sc, ms }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+    const cmds = () => p.evaluate(() => window.__cmds.filter((c) => c.includes('diagnostics.sh')).map((c) => c.replace(/sh \/data\/adb\/modules\/zygisksu\/diagnostics\.sh /g, '')));
+    let r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module')].map((m) => [...m.querySelectorAll('.badge')].map((b) => b.textContent).join('|')));
+    ok(r[0] === 'Zygisk|Companion|Loaded|Per app|+1.2 ms', 'scope badge and cost on the first module: ' + r[0]);
+    ok(r[1] === 'ZN|Skipped by app scope|surfaceflinger|Off (applies at next app launch)|Trial run|Module file changed without an update', 'disabled, trial, integrity and skipped on the second: ' + r[1]);
+    r = await p.evaluate(() => window.__cmds.find((c) => /---PROP---/.test(c)));
+    ok(!r.includes('[ -f "$d/disable" ] && continue') && r.includes('[ -f "$d/disable" ] && echo kzoff=1') && r.includes('grep -H . scope.prop scope.auto'), 'disabled modules are listed, scope files read');
+    // Scope sheet: current mode and apps from scope.prop; switch to "all except", add an app, save.
+    await p.click('#module-list .module[data-mod="lsposed"]');
+    r = await p.evaluate(() => ({ open: document.getElementById('sheet').open, mode: document.querySelector('#sc-mode [aria-pressed="true"]').textContent,
+      on: [...document.querySelectorAll('#sheet input:checked')].map((i) => i.value).join(), apps: document.querySelectorAll('#sheet input').length }));
+    ok(r.open && r.mode === 'Only selected' && r.on === '10123' && r.apps === 3, 'scope sheet opens with the saved choice: ' + JSON.stringify(r));
+    await p.click('#sc-mode button[data-m="-"]');
+    await p.click('#sheet label:has(input[value="10200"]) .switch');
+    await p.click('#sheet [data-act="save"]'); await p.waitForTimeout(150);
+    ok((await cmds()).includes('scope scope.prop lsposed set -10123,-10200') && !(await p.evaluate(() => document.getElementById('sheet').open)), 'all except selected saved as -ids');
+    await p.click('#module-list .module[data-mod="lsposed"]'); await p.click('#sc-mode button[data-m=""]');
+    ok(await p.evaluate(() => document.querySelector('#sheet .sheet-list').hidden), 'all apps hides the list');
+    await p.click('#sheet [data-act="save"]'); await p.waitForTimeout(150);
+    ok((await cmds()).includes('scope scope.prop lsposed set '), 'all apps clears the line');
+    await p.keyboard.press('Tab');
+    await p.focus('#module-list .module[data-mod="znmod"]'); await p.keyboard.press('Enter');
+    r = await p.evaluate(() => ({ hint: document.querySelector('#sheet .hint').textContent, allow: !!document.querySelector('#sheet [data-act="allow"]') }));
+    ok(r.hint === 'Module file changed without an update' && r.allow, 'a blocked module opens by keyboard with Allow: ' + JSON.stringify(r));
+    await p.click('#sheet [data-act="allow"]'); await p.waitForTimeout(150);
+    ok((await cmds()).includes('allow znmod'), 'Allow runs diagnostics.sh allow');
+    ok(!(await cmds()).some((c) => /bad id|rm/.test(c)), 'malformed scope lines are ignored');
+    // Self-test on the Device tab.
+    await p.click('.tabbar button[data-tab="device"]'); await p.click('#btn-selftest'); await p.waitForTimeout(150);
+    ok((await cmds()).includes('selftest en') && await p.evaluate(() => document.getElementById('v-report').textContent) === 'All good', 'self-test shows the verdict');
+    // Trial run switch on the Apps page writes canary=1.
+    await p.click('.tabbar button[data-tab="apps"]'); await p.click('label[for="canary"] .switch'); await p.waitForTimeout(150);
+    ok(await p.evaluate(() => window.__cmds.some((c) => c.includes("printf 'canary=1\\n'"))), 'trial run switch writes canary=1');
+    ok(!errs.length, 'no page errors: ' + errs);
+    await ctx.close();
+  }
+  // Crash culprit search: halves of the active modules get -appId in scope.auto; the answers narrow
+  // it to one; every entry it wrote is removed at the end, and the culprit can be excluded.
+  for (const [answers, want, last] of [[['fine'], 'Culprit: LSPosed', 'exclude'], [['crash', 'fine'], 'Culprit: ZN Module', 'close'], [['crash', 'crash'], 'The app crashes without modules too: not a module.', 'close'], [[], '', 'cancel']]) {
+    const { p, ctx, errs } = await open(browser, { storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+    await p.click('.tabbar button[data-tab="apps"]'); await p.click('#btn-bisect');
+    await p.click('#sheet [data-app="10123"]');
+    for (const a of answers) await p.click(`#sheet [data-act="${a}"]`);
+    const head = await p.evaluate(() => document.querySelector('#sheet h3').textContent);
+    if (want) ok(head === want, 'culprit search result: ' + head);
+    await p.click(`#sheet [data-act="${last === 'cancel' ? 'close' : last}"]`); await p.waitForTimeout(150);
+    const c = await p.evaluate(() => window.__cmds.filter((x) => x.includes('scope scope.')).join('\n'));
+    const adds = (c.match(/scope\.auto \S+ add -10123/g) || []).length, dels = (c.match(/scope\.auto \S+ del -10123/g) || []).length;
+    ok(adds === dels && adds > 0 && !(await p.evaluate(() => document.getElementById('sheet').open)), `culprit search ${answers} leaves no scope.auto entry: +${adds} -${dels}`);
+    if (last === 'exclude') ok(c.includes('scope scope.prop lsposed add -10123'), 'exclude moves the entry to scope.prop');
+    ok(await p.evaluate(() => window.__cmds.some((x) => /ev bisect 10123/.test(x))) && !errs.length, 'culprit search steps are logged ' + errs);
+    await ctx.close();
+  }
+  // A search left open when the page closed: its entries go at the next start, -1000 stays.
+  {
+    const { p, ctx } = await open(browser, { status: { sc: 'scope.auto:lsposed=-10123,-1000\n' }, wait: 400 });
+    const c = await p.evaluate(() => window.__cmds.filter((x) => x.includes('scope scope.auto')).join('\n'));
+    ok(c.includes('scope scope.auto lsposed del -10123') && !c.includes('del -1000') && c.includes('ev bisect_cleanup'), 'stale culprit search entries removed: ' + c);
     await ctx.close();
   }
 

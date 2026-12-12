@@ -408,5 +408,63 @@ ok "J2 monitor_mode as mode, files carry their time" '[ "$(jq_ files/monitor_mod
 ok "J2 exec_gate_lkm as state, a '=' in it kept" '[ "$(jq_ files/exec_gate_lkm/state)" = "failed android14-6.1: insmod: a=b" ]'
 ok "J3 export carries status.json" 'p=$(run export) && tar -xzOf "$p" --wildcards "*/status.json" | python3 -c "import json,sys; json.load(sys.stdin)"'
 
+# Per-app scope (scope.prop / scope.auto): merged lines, atomic replace, ids compared exactly.
+W="$T/work"; sc() { run scope "$@"; }
+rm -f "$W/scope.prop" "$W/scope.auto"
+sc scope.prop a.b set +10123,+1000; sc scope.prop axb set -5
+ok "SC1 set writes one line per module" '[ "$(cat "$W/scope.prop")" = "$(printf "a.b=+10123,+1000\naxb=-5")" ]'
+sc scope.prop a.b add +1000; sc scope.prop a.b add -7
+ok "SC2 add keeps other modules and drops duplicates" 'grep -qx "a.b=+10123,+1000,-7" "$W/scope.prop" && grep -qx "axb=-5" "$W/scope.prop"'
+sc scope.prop a.b del +10123
+ok "SC3 del removes one token, a dot is not a wildcard" 'grep -qx "a.b=+1000,-7" "$W/scope.prop" && grep -qx "axb=-5" "$W/scope.prop"'
+sc scope.prop axb del -5
+ok "SC4 the last token removes the line" '! grep -q "^axb=" "$W/scope.prop" && [ ! -e "$W/scope.prop.tmp" ]'
+ok "SC5 bad file, id or token refused" '! sc other a set +1 && ! sc scope.prop "a;b" set +1 && ! sc scope.prop a set "+1;x" && ! sc scope.prop "" set +1 && [ ! -e "$W/other" ]'
+sc scope.prop a.b set ''
+ok "SC6 set with nothing clears the module" '! grep -q "^a.b=" "$W/scope.prop"'
+# events.log: one line per event, over 32 KB only the last 16 KB stay (whole lines).
+rm -f "$W/events.log"; run ev hello world
+ok "EV1 event line" 'grep -qE "^[0-9]+ hello world$" "$W/events.log"'
+i=0; while [ $i -lt 700 ]; do printf '1700000000 %050d\n' $i; i=$((i+1)); done >> "$W/events.log"; run ev last
+ok "EV2 trimmed to 16 KB, whole lines, newest kept" '[ "$(wc -c < "$W/events.log")" -le 16384 ] && tail -n 1 "$W/events.log" | grep -qE "^[0-9]+ last$" && ! grep -qvE "^[0-9]+ " "$W/events.log"'
+
+# modscan (guard, a boot that runs KriZygisk): trial runs (canary) and integrity.
+echo arm64-v8a > "$T/props/ro.product.cpu.abi"
+zm() { mkdir -p "$T/mods/$1/zygisk"; printf 'id=%s\nversionCode=%s\n' "$1" "$2" > "$T/mods/$1/module.prop"; printf '%s' "$3" > "$T/mods/$1/zygisk/arm64-v8a.so"; }
+mb=0; mboot() { mb=$((mb+1)); echo "m$mb" > "$T/boot_id"; run capture; run guard && echo "guard: unexpected safe boot" >&2; true; }
+evn() { grep -c " $1$" "$W/events.log"; }
+rm -f "$W/scope.auto" "$W/known_modules" "$W/module_hashes" "$W/events.log" "$T/kz/safe_mode"
+printf 'boot_guard=0\ncanary=1\n' > "$W/config.prop"; printf 'schema=1\nenabled=1\n' > "$W/crash_protection.status"
+zm mz 1 one; mboot
+ok "MS1 first run: known, hashed, no trial" 'grep -qx mz "$W/known_modules" && grep -q "^mz 1 [0-9a-f]\{64\}$" "$W/module_hashes" && [ ! -e "$W/scope.auto" ] && [ ! -e "$W/canary" ]'
+zm nw 3 new; mboot
+ok "MS2 a new module runs without system_server once" 'grep -qx "nw=-1000" "$W/scope.auto" && grep -qx nw "$W/canary" && [ "$(evn "canary_start nw")" = 1 ] && grep -qx nw "$W/known_modules"'
+mboot
+ok "MS3 next boot promotes it" '! grep -q "^nw=" "$W/scope.auto" && [ ! -e "$W/canary" ] && [ "$(evn "canary_pass nw")" = 1 ] && [ "$(evn "canary_start nw")" = 1 ]'
+zm n2 1 x; mboot; printf 'schema=1\nenabled=1\nsuspended=n2\n' > "$W/crash_protection.status"; mboot
+ok "MS4 suspended by crash protection: held" 'grep -qx "n2=-1000" "$W/scope.auto" && [ "$(evn "canary_hold n2")" = 1 ] && [ ! -e "$W/canary" ]'
+run allow n2
+ok "MS5 allow lifts the hold" '! grep -q "^n2=" "$W/scope.auto" && [ "$(evn "allow n2")" = 1 ]'
+printf 'schema=1\nenabled=1\n' > "$W/crash_protection.status"
+sed -i 's/canary=1/canary=0/' "$W/config.prop"; zm n3 1 y; mboot
+ok "MS6 canary off: a new module is only recorded" '! grep -q "^n3=" "$W/scope.auto" && grep -qx n3 "$W/known_modules"'
+printf 'two' > "$T/mods/mz/zygisk/arm64-v8a.so"; mboot; mboot
+ok "MS7 same versionCode, other .so: blocked once" 'grep -qx "mz=+0" "$W/scope.auto" && [ "$(evn "integrity_block mz")" = 1 ]'
+run allow mz; mboot
+ok "MS8 allow: unblocked, new hash recorded, no new block" '! grep -q "^mz=" "$W/scope.auto" && [ "$(grep "^mz " "$W/module_hashes" | cut -d" " -f3)" = "$(printf two | sha256sum | cut -c1-64)" ] && [ "$(evn "integrity_block mz")" = 1 ]'
+zm mz 2 three; mboot
+ok "MS9 a new versionCode updates silently" '! grep -q "^mz=" "$W/scope.auto" && grep -q "^mz 2 " "$W/module_hashes" && [ "$(evn "integrity_block mz")" = 1 ]'
+rm -rf "$T/mods/mz" "$T/mods/nw" "$T/mods/n2" "$T/mods/n3"; rm -f "$T/props/ro.product.cpu.abi" "$W/config.prop"
+
+healthy; printf 'schema=1\nreporter=system_server\nmodule=modA|loaded\nmodule=modS|skipped\ncost.modA=1234\n' > "$T/work/modules.status"; st
+ok "SK1 a module kept out of system_server by scope reads as skipped, still working" 'grep -qx -- "- skipped    modS" <<<"$out" && grep -qx "Modules system_server: 2" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ]'
+
+# selftest: the status checks as one verdict and one reason.
+healthy
+ok "ST1 healthy: ok" '[ "$(run selftest en)" = "$(printf "verdict=ok\nreason=")" ]'
+echo failed_boots=2 > "$T/kz/safe_mode"
+ok "ST2 safe mode: fail with the reason" 'o=$(run selftest en); grep -qx verdict=fail <<<"$o" && grep -q "^reason=Safe mode" <<<"$o"'
+rm -f "$T/kz/safe_mode"
+
 echo "diagnostics: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

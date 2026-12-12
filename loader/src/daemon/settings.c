@@ -1,7 +1,9 @@
 // settings.rs (config.prop switches, modules.status, modules_list JSON), zn_targets.rs and
-// mountinfo.rs: pure text functions.
+// mountinfo.rs: pure text functions; module scope rules and events.log (a small file helper).
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "zd.h"
 
@@ -62,9 +64,9 @@ char *zd_launch_status_text(const uint32_t *ring, uint32_t total) {
 
 // One NUL-separated table, in code order (LOAD_LOADED = 1 first); codes past it are unknown.
 const char *zd_load_result_str(uint8_t code) {
-    return code >= LOAD_LOADED && code <= LOAD_REJECTED_INCOMPLETE
+    return code >= LOAD_LOADED && code <= LOAD_SKIPPED
                ? zd_nth("loaded\0dlopen_failed\0no_entry\0rejected\0rejected_api\0rejected_unregistered\0"
-                        "rejected_incomplete",
+                        "rejected_incomplete\0skipped",
                         code - LOAD_LOADED)
                : NULL;
 }
@@ -103,7 +105,54 @@ char *zd_modules_status_text(const char *process, const struct zd_load_entry *r,
         sb_adds(&b, i < nr ? zd_load_result_str(r[i].code) : "suspended");
         sb_addc(&b, '\n');
     }
+    for (size_t i = 0; i < nr; i++) {
+        if (!r[i].us) continue;
+        sb_adds(&b, "cost.");
+        clean_name(&b, r[i].name);
+        sb_addf(&b, "=%u\n", r[i].us);
+    }
     return sb_take(&b);
+}
+
+bool zd_scope_allows(const char *t, size_t n, const char *id, uint32_t app) {
+    size_t il = strlen(id);
+    for (const char *p = t, *e = t + n, *nl; p < e; p = nl + 1) {
+        nl = memchr(p, '\n', (size_t) (e - p));
+        if (nl == NULL) nl = e;
+        if ((size_t) (nl - p) <= il || memcmp(p, id, il) != 0 || p[il] != '=') continue;
+        bool plus = false, hit = false;
+        for (const char *q = p + il + 1, *c; q < nl; q = c + 1) {
+            c = memchr(q, ',', (size_t) (nl - q));
+            if (c == NULL) c = nl;
+            uint64_t v = 0;
+            bool ok = c - q > 1 && c - q <= 10 && (*q == '+' || *q == '-');
+            for (const char *d = q + 1; ok && d < c; d++) ok = *d >= '0' && *d <= '9', v = v * 10 + (uint64_t) (*d - '0');
+            if (!ok) continue; // a malformed token says nothing
+            if (*q == '-' && v == app) return false;
+            if (*q == '+') plus = true, hit |= v == app;
+        }
+        if (plus && !hit) return false;
+    }
+    return true;
+}
+
+void zd_event_append(const char *dir, const char *line, uint64_t now) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    char *p = path_join(dir, "events.log"), *rec = xasprintf("%llu %s", (unsigned long long) now, line);
+    pthread_mutex_lock(&lock);
+    int fd = open(p, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        (void) !write(fd, rec, strlen(rec));
+        off_t size = lseek(fd, 0, SEEK_END);
+        close(fd);
+        size_t n = 0;
+        char *t = size > 32768 ? read_file(p, &n, 0, NULL) : NULL;
+        const char *k = t && n > 16384 ? memchr(t + n - 16384, '\n', 16384) : NULL;
+        if (k) write_replace(dir, "events.log", k + 1, (size_t) (t + n - k - 1));
+        free(t);
+    }
+    pthread_mutex_unlock(&lock);
+    free(rec), free(p);
 }
 
 void zd_json_str(struct sb *b, const char *s) {

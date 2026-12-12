@@ -1,5 +1,21 @@
 # KriZygisk
 
+## v3.7
+
+- 🤖 Android 17 QPR3 Beta `DP11.261109.008.A1` and Android 18 Beta 1 `DP21.261120.006` read from Pixel OTA payloads (`sysimg_sigs.py --ota`, system partition only, SHA-256 checked); Zygote sigs equal aosp-17-qpr2, rows in `platforms.txt`. Their linker64 has no `ProtectedDataGuard` destructor (inlined): `solist.hpp` falls back to `ref_count_` + `protect_data(PROT_READ)`; host test `linker_guard_host`. CI `framework-sigs`: weekly, newest OTA builds and the CANARY ps16k emulator image, native symbol checks.
+- 🧩 Per-app module scope (`scope.prop` / `scope.auto`, app id = uid % 100000, READ_MODULES_UID), hot enable without reboot, load cost per module (REPORT_MODULE_LOADS2, EMA in modules.status), `events.log` (32 KB cap), trial run, integrity (SHA-256 per ABI), culprit search, `diagnostics.sh selftest`; WebUI sheets RU/EN.
+- 📱 ColorOS/OxygenOS 17: dual apps (user 999) follow the app's scope (e2e test); the scope files are read once per request instead of once per module.
+- 📦 Installed size against v3.6: arm64 +13,696 B, armeabi-v7a +13,016, x86_64 +13,968, riscv64 +13,024 (baseline refreshed with KZ_SIZE_ALLOW_GROWTH).
+
+---
+
+- 🤖 Android 17 QPR3 Beta `DP11.261109.008.A1` и Android 18 Beta 1 `DP21.261120.006` прочитаны из OTA-пакетов Pixel (`sysimg_sigs.py --ota`, только системный раздел, сверка SHA-256); сигнатуры Zygote равны aosp-17-qpr2, строки в `platforms.txt`. В их linker64 нет деструктора `ProtectedDataGuard` (встроен): `solist.hpp` делает `ref_count_` + `protect_data(PROT_READ)`; host-тест `linker_guard_host`. CI `framework-sigs`: раз в неделю, новейшие OTA-сборки и CANARY-образ эмулятора ps16k, проверка нативных символов.
+- 🧩 Модули по приложениям (`scope.prop` / `scope.auto`, app id = uid % 100000, READ_MODULES_UID), включение без перезагрузки, цена загрузки модуля (REPORT_MODULE_LOADS2, EMA в modules.status), `events.log` (до 32 КБ), пробный запуск, целостность (SHA-256 по ABI), поиск виновника, `diagnostics.sh selftest`; листы WebUI RU/EN.
+- 📱 ColorOS/OxygenOS 17: клоны приложений (пользователь 999) следуют выбору приложения (e2e-тест); файлы выбора читаются один раз на запрос, а не для каждого модуля.
+- 📦 Установленный размер против v3.6: arm64 +13 696 Б, armeabi-v7a +13 016, x86_64 +13 968, riscv64 +13 024 (базовая линия обновлена через KZ_SIZE_ALLOW_GROWTH).
+
+---
+
 ## v3.6
 
 - 📱 GrapheneOS 17 QPR2: Zygote table variant `grapheneos_17_qpr2` for `nativeForkAndSpecialize` and `nativeSpecializeAppProcess` (`[J` extra args first, then uid and `cgroupUid`); v3.5 had no matching entry, so apps there started without KriZygisk. Rows from `Zygote.java` of the `17-qpr2` branch in `platforms.txt` (issue #3).

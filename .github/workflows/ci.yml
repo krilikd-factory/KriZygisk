@@ -306,6 +306,8 @@ jobs:
         run: bash loader/test/elf_pages_host/run.sh
       - name: Zygote JNI tables
         run: bash loader/test/jni_sigs_host/run.sh
+      - name: Linker data guard on 17 QPR2 and 17 QPR3 / 18 linkers (destructor inlined away)
+        run: bash loader/test/linker_guard_host/run.sh
       - name: Thread quiesce
         run: bash loader/test/quiesce_host/run.sh
       - name: Mounts Zygote keeps
@@ -314,6 +316,8 @@ jobs:
         run: bash loader/test/module_verdict_host/run.sh
       - name: Image ZIP streaming of the framework-signature reader (data descriptors, Python 3.14)
         run: python3 -I tools/framework_sigs/selftest/stream_test.py
+      - name: Pixel OTA payload reader and native checks of the framework-signature reader
+        run: python3 -I tools/framework_sigs/selftest/ota_test.py
       - name: Exec gate idle after injection, version handshake
         run: bash loader/test/gate_idle_host/run.sh
       # The real monitor, built for the host, traces a fake init (PID 1 of its own PID namespace)

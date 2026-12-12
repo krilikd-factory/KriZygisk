@@ -67,9 +67,9 @@ static void launch_status_median_p90(void) {
 }
 
 static void load_result_codes(void) {
-    // 4 is what a pre-v3.5 loader sends; 5-7 are the causes; 0, 8 and up are unknown.
+    // 4 is what a pre-v3.5 loader sends; 5-7 are the causes; 8 is skipped; 0, 9 and up are unknown.
     const char *want[] = {NULL, "loaded", "dlopen_failed", "no_entry", "rejected", "rejected_api",
-                          "rejected_unregistered", "rejected_incomplete", NULL, NULL};
+                          "rejected_unregistered", "rejected_incomplete", "skipped", NULL};
     for (uint8_t c = 0; c <= 9; c++) {
         const char *s = zd_load_result_str(c);
         CHECK(want[c] ? s && strcmp(s, want[c]) == 0 : s == NULL, "code %u", c);
@@ -77,7 +77,8 @@ static void load_result_codes(void) {
     CHECK(zd_load_result_str(255) == NULL);
     // The loader and the daemon share the numbers.
     CHECK(LOAD_REJECTED_API == ZKD_LOAD_REJECTED_API && LOAD_REJECTED_UNREGISTERED == ZKD_LOAD_REJECTED_UNREGISTERED &&
-          LOAD_REJECTED_INCOMPLETE == ZKD_LOAD_REJECTED_INCOMPLETE && LOAD_REJECTED == ZKD_LOAD_REJECTED);
+          LOAD_REJECTED_INCOMPLETE == ZKD_LOAD_REJECTED_INCOMPLETE && LOAD_REJECTED == ZKD_LOAD_REJECTED &&
+          LOAD_SKIPPED == ZKD_LOAD_SKIPPED);
 }
 
 static void modules_status_text_names_the_reject_cause(void) {
@@ -87,6 +88,44 @@ static void modules_status_text_names_the_reject_cause(void) {
     CHECK(strcmp(t, "schema=1\nreporter=system_server\nmodule=a|rejected_api\nmodule=u|rejected_unregistered\n"
                     "module=i|rejected_incomplete\nmodule=old|rejected\n") == 0, "%s", t);
     free(t);
+}
+
+static void module_scope_rules(void) {
+    const char *t = "modA=+10050,+10051\nmodB=-10050\nmodC=+x,-10050,junk,+\nmodAx=-10052\n";
+    size_t n = strlen(t);
+    CHECK(zd_scope_allows(t, n, "modA", 10050) && zd_scope_allows(t, n, "modA", 10051));
+    CHECK(!zd_scope_allows(t, n, "modA", 10052), "a + list admits only its apps");
+    CHECK(!zd_scope_allows(t, n, "modB", 10050) && zd_scope_allows(t, n, "modB", 10051));
+    CHECK(!zd_scope_allows(t, n, "modC", 10050) && zd_scope_allows(t, n, "modC", 10099), "malformed tokens decide nothing");
+    CHECK(zd_scope_allows(t, n, "mod", 10052) && zd_scope_allows(t, n, "modA", 0) == false);
+    CHECK(zd_scope_allows(t, n, "other", 10050) && zd_scope_allows("", 0, "modA", 1), "no rule allows");
+    CHECK(zd_scope_allows("m=-99999999999", 14, "m", 1215752191), "an over-long number is ignored, not wrapped");
+}
+
+static void module_cost_ema_and_status(void) {
+    CHECK(zd_ema(0, 400) == 400 && zd_ema(400, 0) == 300 && zd_ema(100, 200) == 125);
+    CHECK(zd_ema(4000000000u, 4000000000u) == 4000000000u, "no overflow");
+    struct zd_load_entry r[] = {{"modA", LOAD_LOADED, 125}, {"modB", LOAD_SKIPPED, 0}};
+    char *t = zd_modules_status_text("app", r, 2, NULL);
+    CHECK(strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=modB|skipped\ncost.modA=125\n") == 0, "%s", t);
+    free(t);
+}
+
+static void events_log_is_capped(void) {
+    char *d = tmpdir("events"), *p = path_join(d, "events.log");
+    zd_event_append(d, "first\n", 1);
+    char *t = get(p);
+    CHECK(t && strcmp(t, "1 first\n") == 0, "%s", t);
+    free(t);
+    char line[200];
+    memset(line, 'x', 198), line[198] = '\n', line[199] = '\0';
+    for (int i = 0; i < 400; i++) zd_event_append(d, line, 1000 + (uint64_t) i);
+    size_t n;
+    t = read_file(p, &n, 0, NULL);
+    CHECK(t && n <= 32768 && n >= 16384 - 256, "size %zu", n);
+    CHECK(t[n - 1] == '\n' && strncmp(t, "1", 1) == 0 && strchr(t, '\n') - t == 203, "not cut at a line boundary");
+    CHECK(strstr(t, "1399 xx") != NULL && strstr(t, "first") == NULL);
+    free(t), free(p), free(d);
 }
 
 static void modules_status_text_is_sanitized(void) {
@@ -523,6 +562,9 @@ const struct test_case tests_misc[] = {
         {"settings_tests::zygisk_only_off_by_default", zygisk_only_off_by_default},
         {"settings_tests::launch_status_median_p90", launch_status_median_p90},
         {"settings_tests::load_result_codes", load_result_codes},
+        {"settings_tests::module_scope_rules", module_scope_rules},
+        {"settings_tests::module_cost_ema_and_status", module_cost_ema_and_status},
+        {"settings_tests::events_log_is_capped", events_log_is_capped},
         {"settings_tests::modules_status_text_is_sanitized", modules_status_text_is_sanitized},
         {"settings_tests::modules_status_text_names_the_reject_cause", modules_status_text_names_the_reject_cause},
         {"settings_tests::module_json_matches_the_old_serde_output", module_json_matches_the_old_serde_output},

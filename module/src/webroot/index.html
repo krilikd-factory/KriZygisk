@@ -196,6 +196,7 @@
         <div class="actions">
           <button type="button" class="button" id="btn-report" data-i18n="report_button"></button>
           <button type="button" class="button" id="btn-copy" data-i18n="copy_info"></button>
+          <button type="button" class="button" id="btn-selftest" data-i18n="selftest"></button>
         </div>
         <p class="hint note mono" id="v-report"></p>
         <details class="more">
@@ -227,6 +228,7 @@
           <span class="switch" aria-hidden="true"></span>
         </label>
         <i id="t2"></i>
+        <button type="button" class="button" id="btn-bisect" data-i18n="bis_btn"></button>
       </section>
 
       <div class="app-tools">
@@ -268,6 +270,7 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <dialog id="sheet" class="card sheet"></dialog>
   <script src="kernelsu.js"></script>
   <script src="script.js"></script>
 </body>

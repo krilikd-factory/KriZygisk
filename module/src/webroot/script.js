@@ -31,6 +31,7 @@ const TOGGLES = [
   ["detach_init", "detach_init_after_boot", 0, 1],
   ["crash_protection", 0, 1, 1],
   ["zygisk_only", 0, 0, 2],
+  ["canary", 0, 0, 2],
   ["dmesg_log"],
   ["exclude_unmount", 0, 1],
 ];
@@ -191,6 +192,31 @@ const I18N = {
     we_watch_add: "не удалось поставить наблюдение",
     we_poll: "сбой ожидания событий",
     we_read: "сбой чтения событий",
+    ms_skipped: "Пропущен по выбору приложений",
+    mod_off: "Выключен (вступит при запуске приложения)",
+    scope_badge: "По приложениям",
+    canary_badge: "Пробный запуск",
+    integrity_badge: "Файл модуля изменён без обновления",
+    allow: "Разрешить",
+    cost: "+{n} мс",
+    scope_all: "Все приложения",
+    scope_only: "Только выбранные",
+    scope_except: "Все, кроме выбранных",
+    save: "Сохранить",
+    cancel: "Отменить",
+    canary: "Пробный запуск новых модулей",
+    bis_btn: "Найти модуль, роняющий приложение",
+    bis_pick: "Какое приложение падает?",
+    bis_ask: "Запустите приложение. Упало? (осталось проверить: {n})",
+    yes: "Да",
+    no: "Нет",
+    bis_found: "Виновник: {m}",
+    bis_none: "Приложение падает и без модулей: дело не в них.",
+    bis_exclude: "Исключить модуль для этого приложения",
+    selftest: "Проверка за 10 секунд",
+    st_ok: "Всё в порядке",
+    st_warn: "Есть предупреждения",
+    st_fail: "Есть ошибка",
   },
   en: {
     language: "Language",
@@ -345,6 +371,31 @@ const I18N = {
     we_watch_add: "could not add the watch",
     we_poll: "event wait failed",
     we_read: "event read failed",
+    ms_skipped: "Skipped by app scope",
+    mod_off: "Off (applies at next app launch)",
+    scope_badge: "Per app",
+    canary_badge: "Trial run",
+    integrity_badge: "Module file changed without an update",
+    allow: "Allow",
+    cost: "+{n} ms",
+    scope_all: "All apps",
+    scope_only: "Only selected",
+    scope_except: "All except selected",
+    save: "Save",
+    cancel: "Cancel",
+    canary: "Trial run for new modules",
+    bis_btn: "Find the module that crashes an app",
+    bis_pick: "Which app crashes?",
+    bis_ask: "Launch the app. Did it crash? ({n} left to check)",
+    yes: "Yes",
+    no: "No",
+    bis_found: "Culprit: {m}",
+    bis_none: "The app crashes without modules too: not a module.",
+    bis_exclude: "Exclude the module for this app",
+    selftest: "10-second check",
+    st_ok: "All good",
+    st_warn: "Warnings",
+    st_fail: "Error",
   },
 };
 
@@ -507,6 +558,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("btn-report").addEventListener("click", createReport);
   $("btn-copy").addEventListener("click", copyInfo);
+  $("btn-selftest").addEventListener("click", selfTest);
+  $("btn-bisect").addEventListener("click", openBisect);
+  $("module-list").addEventListener("click", moduleClick);
+  $("module-list").addEventListener("keydown", moduleClick);
+  $("sheet").addEventListener("click", sheetClick);
+  $("sheet").addEventListener("close", () => bisEnd("cancel"));
   $("btn-safe-retry").addEventListener("click", clearSafeMode);
   $("btn-apply").addEventListener("click", applyUpdate);
   $("app-search").addEventListener("input", () => {
@@ -846,6 +903,7 @@ function parseModuleScan(rawText) {
       version: props.version || "",
       desc: props.description || "",
       // The zygisk/<abi>.so files it ships, short: "arm64 · arm32".
+      off: props.kzoff === "1",
       abi: ((props.kzabi || "").match(/[\w-]+(?=\.so\b)/g) || []).map((a) => a.replace("-v8a", "").replace("eabi-v7a", "32")).join(" · "),
     };
   });
@@ -876,12 +934,16 @@ function mergeModules(scanned, reported) {
 // alone comes from loaders before v3.5; since then the cause follows (API version, entry that
 // never registered, NULL impl or callback).
 const MODULE_STATES = new Set(["loaded", "dlopen_failed", "no_entry", "rejected", "rejected_api",
-  "rejected_unregistered", "rejected_incomplete", "suspended"]);
+  "rejected_unregistered", "rejected_incomplete", "suspended", "skipped"]);
+// cost.<id>=<µs> (load + specialize, averaged by the daemon) goes to out.cost.
 function parseModuleStatus(statusText, crashText) {
   const out = new Map();
+  out.cost = new Map();
   String(statusText || "").split("\n").forEach((line) => {
     const m = /^module=([A-Za-z0-9._+@-]{1,128})\|([a-z_]+)$/.exec(line.trim());
     if (m && MODULE_STATES.has(m[2])) out.set(m[1], m[2]);
+    const c = /^cost\.([A-Za-z0-9._+@-]{1,128})=(\d{1,9})$/.exec(line.trim());
+    if (c) out.cost.set(c[1], c[2] / 1000);
   });
   String(crashText || "").split("\n").forEach((line) => {
     const m = /^suspended=([A-Za-z0-9._+@-]{1,128})$/.exec(line.trim());
@@ -892,13 +954,14 @@ function parseModuleStatus(statusText, crashText) {
 
 function moduleStateBadge(state) {
   if (!state) return "";
-  const cls = state === "loaded" ? "badge-next" : state === "suspended" ? "badge-warn" : "badge-bad";
+  const cls = state === "loaded" ? "badge-next" : state === "suspended" ? "badge-warn" : state === "skipped" ? "badge-zygisk" : "badge-bad";
   return `<span class="badge ${cls}" data-state="${state}">${escapeHtml(t(`ms_${state}`))}</span>`;
 }
 
 function renderModules(modules) {
   const list = $("module-list");
   const states = (snapshot && snapshot.moduleStatus) || new Map();
+  const sc = (snapshot && snapshot.scope) || parseScope("");
   // One warning banner, a line per kind: crash-suspended modules, then rejected ones (why and
   // what to do; the badge on each card names the cause).
   const names = (re) => modules.filter((m) => re.test(states.get(m.id))).map((m) => m.name).join(", ");
@@ -926,9 +989,178 @@ function renderModules(modules) {
     if (isNext && mod.target && mod.target !== "zygote") {
       badges.push(`<span class="badge badge-next mono">${escapeHtml(mod.target)}</span>`);
     }
-    return `<article class="module"><h3 class="module-name">${escapeHtml(mod.name)}</h3>${badges.join("")}${mod.version ? `<span class="module-version">${escapeHtml(mod.version)}</span>` : ""}${mod.desc || mod.abi ? `<p class="module-desc">${mod.abi ? `<span class="mono">${mod.abi}</span> ` : ""}${escapeHtml(mod.desc)}</p>` : ""}</article>`;
+    // Per-app scope (scope.prop by the user, scope.auto by KriZygisk: +0 integrity block,
+    // -1000 trial run without system_server) and the manager's hot "disable" switch.
+    const auto = scopeOf("auto", mod.id, sc);
+    if (mod.off) badges.push(`<span class="badge badge-warn">${escapeHtml(t("mod_off"))}</span>`);
+    if (sc.prop.has(mod.id)) badges.push(`<span class="badge badge-zygisk">${escapeHtml(t("scope_badge"))}</span>`);
+    if (auto.includes("-1000")) badges.push(`<span class="badge badge-warn">${escapeHtml(t("canary_badge"))}</span>`);
+    if (auto.includes("+0")) badges.push(`<span class="badge badge-bad">${escapeHtml(t("integrity_badge"))}</span>`);
+    const cost = states.cost && states.cost.get(mod.id);
+    if (cost) badges.push(`<span class="badge mono">${escapeHtml(t("cost", { n: cost.toFixed(1) }))}</span>`);
+    // The whole row opens the module's scope sheet.
+    return `<article class="module" role="button" tabindex="0" data-mod="${escapeHtml(mod.id)}"><h3 class="module-name">${escapeHtml(mod.name)}</h3>${badges.join("")}${mod.version ? `<span class="module-version">${escapeHtml(mod.version)}</span>` : ""}${mod.desc || mod.abi ? `<p class="module-desc">${mod.abi ? `<span class="mono">${mod.abi}</span> ` : ""}${escapeHtml(mod.desc)}</p>` : ""}</article>`;
   }).join("");
 }
+
+// ---------------------------------------------------------------------------
+// Per-app scope, crash culprit search, self-test (diagnostics.sh writes the files atomically)
+
+const ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+// "scope.prop:<id>=<tokens>" lines (grep -H) -> { prop: Map, auto: Map } of id -> "t1,t2".
+function parseScope(text) {
+  const out = { prop: new Map(), auto: new Map() };
+  String(text).split("\n").forEach((line) => {
+    const m = /^scope\.(prop|auto):([A-Za-z0-9._-]{1,128})=([0-9,+-]{1,4000})$/.exec(line.trim());
+    if (m) out[m[1]].set(m[2], m[3]);
+  });
+  return out;
+}
+
+// The tokens of module `id` in scope.prop or scope.auto ("prop" / "auto").
+const scopeOf = (file, id, sc = snapshot.scope) => (sc[file].get(id) || "").split(",");
+
+// diagnostics.sh lines (scope, allow, ev) as one shell call that stops at the first failure.
+function diagRun(lines) {
+  const exec = getExec();
+  return exec ? exec(lines.map((l) => `sh ${MODULE_DIR}/diagnostics.sh ${l}`).join(" && ")) : Promise.resolve({ code: 1 });
+}
+
+async function diagSave(lines) {
+  const ok = (await diagRun(lines)).code === 0;
+  showToast(ok ? "saved" : "save_failed", !ok);
+  refresh(false);
+  return ok;
+}
+
+// One bottom sheet (a modal dialog) for the scope editor and the crash culprit search.
+function sheet(html) {
+  const d = $("sheet");
+  d.innerHTML = html;
+  if (!d.open) d.showModal();
+}
+
+const sheetActions = (acts) => `<div class="actions">${acts.map(([act, key]) => `<button type="button" class="button" data-act="${act}">${escapeHtml(t(key))}</button>`).join("")}</div>`;
+
+// User apps, one per app id (packages sharing it share the filter), by name.
+function scopeApps() {
+  const seen = new Set();
+  return userApps.filter((a) => a.appId !== null && !seen.has(a.appId) && seen.add(a.appId))
+    .sort((a, b) => (a.label || a.pkg).localeCompare(b.label || b.pkg));
+}
+
+let scopeMod = "";
+function openScope(id) {
+  const mod = snapshot.modules.find((m) => m.id === id) || { name: id };
+  const tk = scopeOf("prop", id), auto = scopeOf("auto", id), held = auto.includes("+0") ? "integrity_badge" : auto.includes("-1000") ? "canary_badge" : "";
+  const mode = tk.some((x) => x[0] === "+") ? "+" : tk.some((x) => x[0] === "-") ? "-" : "";
+  scopeMod = id;
+  sheet(`<h3>${escapeHtml(mod.name)}</h3>${held ? `<p class="hint">${escapeHtml(t(held))}</p>${sheetActions([["allow", "allow"]])}` : ""}<div class="segmented" id="sc-mode">${["", "+", "-"].map((m, i) =>
+    `<button type="button" data-m="${m}" aria-pressed="${m === mode}">${escapeHtml(t(["scope_all", "scope_only", "scope_except"][i]))}</button>`).join("")}</div>` +
+    `<div class="list sheet-list"${mode ? "" : " hidden"}>${scopeApps().map((a) => `<label class="toggle-row slim"><span class="strong">${escapeHtml(a.label || a.pkg)}</span>` +
+    `<input type="checkbox" value="${a.appId}"${tk.includes(mode + a.appId) ? " checked" : ""}><span class="switch" aria-hidden="true"></span></label>`).join("")}</div>` +
+    sheetActions([["close", "cancel"], ["save", "save"]]));
+}
+
+// All apps: no line. Only selected: +ids (none selected: +0, nowhere). All except: -ids.
+function saveScope() {
+  const m = $("sheet").querySelector('#sc-mode [aria-pressed="true"]').dataset.m;
+  const ids = [...$("sheet").querySelectorAll("input:checked")].map((i) => m + i.value).join(",");
+  const v = m ? ids || (m === "+" ? "+0" : "") : "";
+  $("sheet").close();
+  if (ID_RE.test(scopeMod) && /^[0-9,+-]*$/.test(v)) diagSave([`scope scope.prop ${scopeMod} set ${v}`]);
+}
+
+// Crash culprit search: half of the suspects get -appId in scope.auto, the user launches the app
+// and answers. Still crashing: the culprit is in the other half; not: in this half. One suspect
+// left switched off and no crash: found; everything off and still a crash: not a module.
+let bis = null;   // { appId, sus: suspected module ids, off: ids that have our entry now }
+let bisApp = 0;   // the app of the last result, for "exclude"
+function bisSet(want, note) {
+  const tk = "-" + bis.appId, lines = bis.off.filter((id) => !want.includes(id)).map((id) => `scope scope.auto ${id} del ${tk}`)
+    .concat(want.filter((id) => !bis.off.includes(id)).map((id) => `scope scope.auto ${id} add ${tk}`));
+  bis.off = want;
+  return diagRun(lines.concat(`ev bisect ${bis.appId} ${note || want.join(",")}`));
+}
+
+function bisStep() {
+  bisSet(bis.sus.slice(0, Math.ceil(bis.sus.length / 2)));
+  sheet(`<h3>${escapeHtml(t("bis_ask", { n: bis.sus.length }))}</h3>${sheetActions([["crash", "yes"], ["fine", "no"], ["close", "cancel"]])}`);
+}
+
+function bisAnswer(crashed) {
+  const off = bis.off;
+  bis.sus = crashed ? bis.sus.slice(off.length) : off;
+  if (bis.sus.length && (crashed || off.length > 1)) return bisStep();
+  const id = crashed ? "" : off[0], mod = snapshot.modules.find((m) => m.id === id);
+  scopeMod = id;
+  bisApp = bis.appId;
+  bisEnd(id ? "found " + id : "none");
+  sheet(`<h3>${escapeHtml(id ? t("bis_found", { m: mod ? mod.name : id }) : t("bis_none"))}</h3>${sheetActions(id ? [["exclude", "bis_exclude"], ["close", "cancel"]] : [["close", "cancel"]])}`);
+}
+
+// Removes every entry the search wrote (end, cancel, sheet closed).
+function bisEnd(note) {
+  if (bis && bis.off.length) bisSet([], note);
+  else if (bis && note) diagRun([`ev bisect ${bis.appId} ${note}`]);
+  bis = null;
+}
+
+// Bisect entries (-appId other than -1000 in scope.auto) exist only while the search runs: any
+// left by a page closed mid-search go at the next refresh.
+function cleanBisect() {
+  if (bis) return;
+  const lines = [];
+  snapshot.scope.auto.forEach((v, id) => v.split(",").forEach((tk) => {
+    if (/^-\d+$/.test(tk) && tk !== "-1000") lines.push(`scope scope.auto ${id} del ${tk}`);
+  }));
+  if (lines.length) diagRun(lines.concat("ev bisect_cleanup"));
+}
+
+function sheetClick(event) {
+  const b = event.target.closest("button");
+  if (!b) return;
+  if (b.dataset.m !== undefined) {
+    $$("#sc-mode button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    $("sheet").querySelector(".sheet-list").hidden = !b.dataset.m;
+  } else if (b.dataset.app) {
+    const sus = snapshot.modules.filter((m) => !m.off && ID_RE.test(m.id) && !scopeOf("auto", m.id).includes("+0")).map((m) => m.id);
+    if (!sus.length) { $("sheet").close(); showToast("modules_none", true); return; }
+    bis = { appId: Number(b.dataset.app), sus, off: [] };
+    bisStep();
+  } else {
+    const act = b.dataset.act;
+    if (act === "save") saveScope();
+    else if (act === "allow") {
+      $("sheet").close();
+      diagSave([`allow ${scopeMod}`]);
+    }
+    else if (act === "crash" || act === "fine") bisAnswer(act === "crash");
+    else if (act === "exclude") {
+      $("sheet").close();
+      diagSave([`scope scope.prop ${scopeMod} add -${bisApp}`, `ev bisect_exclude ${scopeMod} ${bisApp}`]);
+    } else $("sheet").close();
+  }
+}
+
+function openBisect() {
+  sheet(`<h3>${escapeHtml(t("bis_pick"))}</h3><div class="list sheet-list">${scopeApps().map((a) =>
+    `<button type="button" class="pick" data-app="${a.appId}">${escapeHtml(a.label || a.pkg)}</button>`).join("")}</div>${sheetActions([["close", "cancel"]])}`);
+}
+
+function moduleClick(event) {
+  const row = event.target.closest("[data-mod]");
+  if (row && ID_RE.test(row.dataset.mod) && (event.type === "click" || event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    openScope(row.dataset.mod);
+  }
+}
+
+// diagnostics.sh selftest: verdict=ok|warn|fail and the first note as the reason.
+const selfTest = () => diagTap("btn-selftest", "selftest " + currentLang, (result) => {
+  const o = parseProp(String(result.stdout || ""));
+  $("v-report").textContent = t({ ok: "st_ok", warn: "st_warn" }[o.verdict] || "st_fail") + (o.reason ? ": " + o.reason : "");
+});
 
 // ---------------------------------------------------------------------------
 // Status command
@@ -978,6 +1210,7 @@ function parseSectionOutput(stdout) {
     monitorMode: decodeBase64Utf8(sections.MM).trim(),
     guard: decodeBase64Utf8(sections.BG),
     apply: decodeBase64Utf8(sections.AP),
+    scope: decodeBase64Utf8(sections.SC),
   };
 }
 
@@ -1028,12 +1261,11 @@ function unifiedStatusCommand() {
     '{',
     'for d in /data/adb/modules/*; do',
     '[ -d "$d" ] || continue',
-    '[ -f "$d/disable" ] && continue',
     '[ -f "$d/remove" ] && continue',
     '[ -f "$d/zygisk/arm64-v8a.so" ] || [ -f "$d/zygisk/armeabi-v7a.so" ] || [ -f "$d/zygisk/x86_64.so" ] || [ -f "$d/zygisk/x86.so" ] || [ -f "$d/zn_modules.txt" ] || continue',
     `echo "${MODULE_MARKER}\${d##*/}"`,
     'cat "$d/module.prop" 2>/dev/null',
-    'echo; echo kzabi=$(ls "$d/zygisk" 2>/dev/null)',
+    'echo; echo kzabi=$(ls "$d/zygisk" 2>/dev/null); [ -f "$d/disable" ] && echo kzoff=1',
     'done',
     '} | base64',
     'echo "---WATCH---"',
@@ -1048,6 +1280,8 @@ function unifiedStatusCommand() {
     `base64 < ${CONFIG_DIR}/boot_guard.status 2>/dev/null`,
     'echo "---AP---"',
     `{ [ -f ${MODULE_DIR}/.apply_pending ] && echo pending=1; command -v ksud >/dev/null 2>&1 && ksud 2>&1 | grep -q soft-reboot && echo soft=1; } | base64`,
+    'echo "---SC---"',
+    `(cd ${CONFIG_DIR} && grep -H . scope.prop scope.auto) 2>/dev/null | base64`,
     'echo "---MM---"',
     `base64 < ${CONFIG_DIR}/monitor_mode 2>/dev/null`,
     'echo "---MEM---"',
@@ -1129,7 +1363,9 @@ async function refresh(showSuccessToast) {
       monitorMode: sections.monitorMode,
       guard: parseProp(sections.guard),
       apply: parseProp(sections.apply),
+      scope: parseScope(sections.scope),
     };
+    cleanBisect();
     renderOverview();
 
     // A toggle queued while the status command ran is newer than what it read, so keep
