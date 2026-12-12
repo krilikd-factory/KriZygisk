@@ -747,7 +747,8 @@ function formatRootInfo(rootData, fallback) {
   if (!name || name === "Unknown") {
     return fallback || "-";
   }
-  const version = rootData.version_text || rootData.version;
+  // "ksud 1.0.8" -> "1.0.8": the name already says which manager it is.
+  const version = String(rootData.version_text || rootData.version || "").replace(/^ksud\s+/, "");
   return version ? `${name} ${version}` : name;
 }
 
@@ -992,9 +993,11 @@ function unifiedStatusCommand() {
     'pidof apd >/dev/null 2>&1 && r=APatch',
     'pidof fpd >/dev/null 2>&1 && r=FolkPatch',
     '[ -d /data/adb/ksu ] && r=KernelSU',
+    // KernelSU Next: its manager's data dir, the same sign the daemon uses (root_impl.c).
+    '[ $r = KernelSU ] && [ -d /data/user_de/0/com.rifsxd.ksunext ] && r=KSUN',
     'pidof magiskd >/dev/null 2>&1 && r=Magisk',
     'echo "root=$r"',
-    'case $r in *Patch) v=$(apd -V 2>/dev/null | head -n 1) ;; KernelSU) v=$(ksud -V 2>/dev/null | head -n 1) ;; Magisk) v=$(magisk -v 2>/dev/null | head -n 1) ;; esac',
+    'case $r in *Patch) v=$(apd -V 2>/dev/null | head -n 1) ;; KernelSU|KSUN) v=$(ksud -V 2>/dev/null | head -n 1) ;; Magisk) v=$(magisk -v 2>/dev/null | head -n 1) ;; esac',
     '[ -n "$v" ] && echo "version_text=$v"',
     '} | base64',
     'echo "---ROM---"',
@@ -1187,7 +1190,7 @@ function renderOverview() {
   tileSub("v-kernel").textContent = dash > 0 ? kernel.slice(dash + 1) : "";
   $("v-sdk").textContent = data.device_sdk || "-";
   $("v-abi").textContent = data.device_abi || "-";
-  $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? rootText : ""]
+  $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? shortVersion(rootText) : ""]
     .filter(Boolean).join(" · ") || "-";
 
   const monitor = normalizeStatus(data.monitor_status);

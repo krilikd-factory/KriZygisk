@@ -588,11 +588,18 @@ async function open(browser, opt) {
     ok(e.apps === 'Нет пользовательских приложений' && e.mods === 'Нет активных модулей Zygisk' && /Статуса пока нет/.test(e.watch), 'empty states ' + JSON.stringify(e));
     await c.ctx.close();
   }
+  {
+    // owner 12.12: KernelSU Next is "KSUN" so the header line fits; the uapi note stays on the Device tile.
+    const { p, ctx } = await open(browser, { status: { root: 'root=KSUN\nversion_text=ksud 3.4.2-402-g4db69eac (uapi: 6)\n' }, wait: 400 });
+    const r = await p.evaluate(() => [document.getElementById('v-subtitle').textContent, document.getElementById('v-root').textContent]);
+    ok(r[0] === 'v2.7 · KSUN 3.4.2-402-g4db69eac' && r[1] === 'KSUN', 'KernelSU Next header: ' + r);
+    await ctx.close();
+  }
   // ---- v2.7: short version, memory line; pages and details
   {
     const { p, ctx } = await open(browser, { storage: { 'krizygisk.lang': 'en' } });
     let r = await p.evaluate(() => ({ sub: document.getElementById('v-subtitle').textContent, mem: document.getElementById('v-mem').textContent, memHidden: document.getElementById('v-mem').hidden }));
-    ok(r.sub === 'v2.7 · KernelSU ksud 1.0.0', 'subtitle carries the short version: ' + r.sub);
+    ok(r.sub === 'v2.7 · KernelSU 1.0.0', 'subtitle carries the short version: ' + r.sub);
     ok(!r.memHidden && r.mem === 'KriZygisk memory: 3.5 MB · monitor 1.2 · daemon 1.7 · companions 0.6', 'memory line sums only KriZygisk processes: ' + r.mem);
     if (!WRAPPED) {
       r = await p.evaluate(() => ({ s: shortVersion('v2.6-kri.1 (433-c58f29e-release)'), d: shortVersion('v2.7-debug'), e: shortVersion('') }));
