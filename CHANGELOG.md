@@ -7,6 +7,20 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v3.7
+
+**Every Android 17 build for the Pixel 8, from the first beta to 17 QPR3 Beta 5.1, and Android 18 Beta 1 is checked from its real Pixel image (40 builds), modules can be limited to chosen apps, switched on without a reboot, tried first, checked for tampering and searched for the one that crashes an app.**
+
+- 🤖 Android 17 QPR3 and Android 18
+- 🧩 Modules by app
+- 🛡 Safer modules
+- 📊 Cost and events
+- 📱 ColorOS 17, OxygenOS 17
+- 🍃 Size
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v3.7.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v3.7)
+
 ## 🧬 KriZygisk v3.6
 
 **GrapheneOS 17 QPR2 is supported, a running Zygote is recognised by its exact name (from the NyaZygisk update), and less is installed on every ABI: riscv64 is 80 KB smaller.**
