@@ -7,6 +7,20 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v3.8
+
+**DenyList and excluded apps no longer see module mounts made after boot, the ZN hook API refuses two unsafe calls instead of crashing or removing another module's hook, and ZNNext is recognised by the installer.**
+
+- 🧹 Clean apps stay clean
+- 🛡 Safer hook API for ZN modules
+- 🧭 Installer
+- 🧰 Old kernels
+- 🔭 Upstream
+- 🍃 Size
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v3.8.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v3.8)
+
 ## 🧬 KriZygisk v3.7
 
 **Every Android 17 build for the Pixel 8, from the first beta to 17 QPR3 Beta 5.1, and Android 18 Beta 1 is checked from its real Pixel image (40 builds), modules can be limited to chosen apps, switched on without a reboot, tried first, checked for tampering and searched for the one that crashes an app.**
