@@ -568,7 +568,7 @@ removes or edits another module:
 
 - **Install** (`customize.sh`, not part of the installed size): stops when another implementation
   would run after the reboot (enabled, or installed and waiting for a reboot, or Magisk's own
-  Zygisk on). A provider is a known id (`rezygisk`, `yukizygisk`, `onyxzygisk`, `zygisksu` under
+  Zygisk on). A provider is a known id (`rezygisk`, `yukizygisk`, `onyxzygisk`, `zygisknextsu` (ZNNext), `zygisksu` under
   another directory) or a module shipping a Zygisk daemon, ptrace injector or `libzygisk.so`;
   Zygisk modules (`zygisk/*.so`) are not. A disabled one warns. YukiSU with its built-in
   YukiZygisk staged warns, since its ksud then disables other Zygisk modules. Leftovers - names

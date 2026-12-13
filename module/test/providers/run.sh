@@ -73,6 +73,9 @@ ok "Zygisk modules are not providers" 'grep -q DONE <<<"$out" && ! grep -q "^!" 
 fresh; mkdir -p "$T/adb/modules_update/yukizygisk"; printf 'id=yukizygisk\nname=YukiZygisk\n' > "$T/adb/modules_update/yukizygisk/module.prop"; inst
 ok "a provider waiting for a reboot stops the install" 'grep -q ABORTED <<<"$out" && grep -q "waits for a reboot" <<<"$out"'
 
+fresh; mod znn zygisknextsu ZNNext; inst
+ok "enabled ZNNext stops the install" 'grep -q ABORTED <<<"$out" && grep -q "ZNNext (znn)" <<<"$out" && [ ! -e "$T/adb/modules/znn/disable" ]'
+
 fresh; mod onyx onyxzygisk OnyxZygisk; : > "$T/adb/modules/onyx/disable"; inst
 ok "a disabled provider only warns" 'grep -q DONE <<<"$out" && grep -q "disabled Zygisk implementation" <<<"$out" && grep -q "OnyxZygisk (onyx)" <<<"$out" && [ -e "$T/adb/modules/onyx/disable" ]'
 

@@ -154,6 +154,7 @@ DCL_HOOK_FUNC(int, fork) {
 // Unmount stuffs in the process's private mount namespace
 DCL_HOOK_FUNC(static int, unshare, int flags) {
     int saved_errno = errno;
+    bool clean_after_unshare = false;
     if (g_ctx && (flags & CLONE_NEWNS) && !(g_ctx->flags & SERVER_FORK_AND_SPECIALIZE)) {
         bool should_unmount = !(g_ctx->info_flags & (PROCESS_IS_MANAGER | PROCESS_GRANTED_ROOT)) &&
                               (g_ctx->flags & DO_REVERT_UNMOUNT);
@@ -174,10 +175,20 @@ DCL_HOOK_FUNC(static int, unshare, int flags) {
         if (should_unmount && !is_zygote_clean) {
             ZygiskContext::update_mount_namespace(zygiskd::MountNamespace::Clean);
         }
+        clean_after_unshare = should_unmount;
     }
 
     errno = saved_errno;
-    return old_unshare(flags);
+    const int ret = old_unshare(flags);
+    // NyaZygisk d09fb45: the zygote verdict holds for the whole boot, so a module that mounts
+    // over the system later (LSPosed's dex2oat wrappers) stayed visible to DenyList apps.
+    // Re-check in this process' new private namespace only.
+    if (ret == 0 && clean_after_unshare) {
+        const int post_errno = errno;
+        ZygiskContext::clean_module_mount_traces();
+        errno = post_errno;
+    }
+    return ret;
 }
 
 DCL_HOOK_FUNC(int, property_get, const char *key, char *value, const char *default_value) {

@@ -835,3 +835,27 @@ bool ZygiskContext::update_mount_namespace(zygiskd::MountNamespace namespace_typ
     return true;
 }
 
+bool ZygiskContext::clean_module_mount_traces() {
+    constexpr uint32_t kKnownRoots =
+        PROCESS_ROOT_IS_MAGISK | PROCESS_ROOT_IS_KSU | PROCESS_ROOT_IS_APATCH;
+    // Without a known root implementation module mounts cannot be told from system ones.
+    if (g_ctx == nullptr || (g_ctx->info_flags & kKnownRoots) == 0) return false;
+    auto traces = check_zygote_traces(g_ctx->info_flags, 0);
+    if (traces.empty()) return false;
+    // unshare() keeps MS_SHARED peer groups and Android makes the tree slave only after it
+    // returns: without this a detach here would propagate back to zygote's namespace.
+    if (mount(nullptr, "/", nullptr, MS_SLAVE | MS_REC, nullptr) != 0) {
+        PLOGE("late mount cleanup: mount(/, MS_SLAVE|MS_REC)");
+        return false;
+    }
+    size_t removed = 0;
+    for (const auto& trace : traces) {
+        if (umount2(trace.target.c_str(), MNT_DETACH) == 0) {
+            ++removed;
+        } else {
+            LOGV("late mount cleanup: %s: %s", trace.target.c_str(), strerror(errno));
+        }
+    }
+    LOGV("late mount cleanup: removed %zu/%zu", removed, traces.size());
+    return removed > 0;
+}

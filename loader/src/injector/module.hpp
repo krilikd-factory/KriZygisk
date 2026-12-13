@@ -341,6 +341,7 @@ struct ZygiskContext {
     bool plt_hook_commit();
 
     static bool update_mount_namespace(zygiskd::MountNamespace namespace_type);
+    static bool clean_module_mount_traces();
 };
 
 std::vector<lsplt::MapInfo> scan_map_infos();

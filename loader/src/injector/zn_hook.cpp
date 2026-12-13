@@ -1213,15 +1213,22 @@ bool inlineUnhook(void* target, void* caller_addr) {
     }
 
     size_t remove_idx = 0;
-    if (chain.nodes.size() > 1 && caller_addr != nullptr) {
+    if (caller_addr != nullptr) {
         const auto maps = znn::parseMaps("self");
         const DsoIdentity caller_dso = identifyDso(caller_addr, &maps);
         if (caller_dso.valid()) {
+            remove_idx = chain.nodes.size();
             for (size_t i = 0; i < chain.nodes.size(); ++i) {
                 if (identifyDso(chain.nodes[i].handler, &maps) == caller_dso) {
                     remove_idx = i;
                     break;
                 }
+            }
+            // ZNNext bf59686: a caller that owns none of the handlers must not take another
+            // module's hook off. An unidentified caller keeps the old first-node behaviour.
+            if (remove_idx == chain.nodes.size()) {
+                LOGW("ZN inlineUnhook %p: caller %p owns no hook on this target", target, caller_addr);
+                return false;
             }
         }
     }
@@ -1261,6 +1268,12 @@ bool inlineUnhook(void* target, void* caller_addr) {
 
 bool pltHook(void* base, const char* symbol, void* hook, void** original) {
     if (!base || !symbol || !hook) return false;
+    // ZNNext 79b66cd: the original is stored atomically (stlr on arm64), which faults on a
+    // misaligned slot - inside zygote, under g_plt_mutex. Refuse it instead.
+    if (reinterpret_cast<uintptr_t>(original) % alignof(void*) != 0) {
+        LOGE("ZN pltHook %s: misaligned original slot %p", symbol, original);
+        return false;
+    }
 
     const auto maps = znn::parseMaps("self");
     PltImage img;

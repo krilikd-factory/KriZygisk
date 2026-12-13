@@ -86,7 +86,8 @@ krz_low() { tr -d '\r' | tr '[:upper:]' '[:lower:]'; }
 krz_provider() {  # module dir -> prints a short label when it is a provider
   krz_i=$(sed -n 's/^id=//p' "$1/module.prop" 2>/dev/null | head -n 1 | krz_low | tr -cd 'a-z0-9._-')
   case "$krz_i" in
-    rezygisk|yukizygisk|onyxzygisk|zygisksu) ;;
+    # zygisknextsu: ZNNext loads ZN modules itself and keeps them on next to a non-Zygisk-Next zygisksu.
+    rezygisk|yukizygisk|onyxzygisk|zygisksu|zygisknextsu) ;;
     # ls prints the ones that exist (and fails if any one is missing, so its output decides).
     *) [ -n "$(ls "$1"/bin/zygiskd* "$1"/bin/*/zygiskd "$1"/bin/zygisk-ptrace* "$1"/lib*/libzygisk.so "$1"/lib*/*/libzygisk.so 2>/dev/null)" ] || return 1 ;;
   esac

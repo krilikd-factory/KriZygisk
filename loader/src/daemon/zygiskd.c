@@ -1853,7 +1853,10 @@ static bool initialize_globals(const char *tmp_path, const char *self_exe) {
     free(lock); // the descriptor (and the lock) stays for the daemon's lifetime
     g_controller = xasprintf("%s/init_monitor", g_tmp);
     g_sock_path = xasprintf("%s/%s", g_tmp, ZD_LP("/cp32.sock", "/cp64.sock"));
-    return initialize_shared_memory();
+    // NyaZygisk c624e58: kernels before 3.17 have no memfd_create. The cache is optional -
+    // clients told "no shared memory" ask over the socket - so the daemon keeps running.
+    if (!initialize_shared_memory()) LOGW("Shared memory cache off: %s", t_err);
+    return true;
 }
 
 static int daemon_run(const char *tmp_path, const char *self_exe) {

@@ -1411,6 +1411,24 @@ static void t_spawner_inline_cleanup(bool refused) {
     CHECK(isOriginal(t));
 }
 
+// ZNNext 79b66cd / bf59686: a misaligned original slot is refused before anything is written,
+// and a caller that owns no handler on a target cannot take another module's hook off.
+static void t_api_guards() {
+    Lib u = openLib(fx("libfx_user_a.so"));
+    alignas(void*) unsigned char raw[2 * sizeof(void*)] = {};
+    void** bad = reinterpret_cast<void**>(raw + 1);
+    CHECK(!zn::hook::pltHook((void*)u.base, "fx_target", (void*)h1, bad));
+    CHECK(!zn::hook::hasActiveHooks());
+    CHECK(u.call(1) == 2);
+    uint8_t* t = codeTarget();
+    void* o = nullptr;
+    CHECK(zn::hook::inlineHook(t, (void*)ih1, &o));
+    CHECK(!zn::hook::inlineUnhook(t, (void*)u.call));  // the fixture library owns no hook here
+    CHECK(isDetour(t));
+    CHECK(zn::hook::inlineUnhook(t, (void*)ih1));
+    CHECK(isOriginal(t));
+}
+
 // Which engine each config.prop selects: the shared reader behind initPltEngineFromConfig().
 static void t_engine_config() {
     const struct {
@@ -1517,6 +1535,7 @@ int main(int argc, char** argv) {
     tests.push_back({"spawner_plt_cleanup/lsplt", [] { t_spawner_plt_cleanup(); }});
     tests.push_back({"spawner_inline_cleanup/ok", [] { t_spawner_inline_cleanup(false); }});
     tests.push_back({"spawner_inline_cleanup/refused", [] { t_spawner_inline_cleanup(true); }});
+    tests.push_back({"api_guards", t_api_guards});
     std::vector<std::string> names;
     for (const auto& t : tests) names.push_back(t.name);
 

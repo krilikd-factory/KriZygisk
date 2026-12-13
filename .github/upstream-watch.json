@@ -2,8 +2,8 @@
   "_doc": "Upstreams watched weekly by .github/workflows/upstream-watch.yml. 'reviewed' is the last commit already compared with KriZygisk (UPSTREAM.md says what was taken and why); move it forward after a review and the issue closes itself once nothing is left. An upstream with \"track\": \"releases\" (closed source) is followed by its published releases instead: 'reviewed' is then the last release tag read.",
   "YukiZygisk": {
     "repo": "Rouyashiki/YukiZygisk",
-    "reviewed": "0ba2cce21cef76e3a21a20eb7346f755adbc0e55",
-    "reviewed_on": "2026-11-29",
+    "reviewed": "435e59f",
+    "reviewed_on": "2026-12-13",
     "why": "Standalone Zygisk with its own LKM (KernelSU, YukiSU, APatch): inline engine (BTI, W^X), ZN chains, mount namespace order, pure-Zygisk switch, kernel injection."
   },
   "YukiSU": {
@@ -14,20 +14,20 @@
   },
   "NyaZygisk": {
     "repo": "HSSkyBoy/NyaZygisk",
-    "reviewed": "38cb3b7",
-    "reviewed_on": "2026-12-11",
+    "reviewed": "d09fb45",
+    "reviewed_on": "2026-12-13",
     "why": "Direct parent of KriZygisk. v2.7 and the init bridge rewrite reviewed (UPSTREAM.md); ZN native service injection (b0e1477) is the open gap."
   },
   "ReZygisk": {
     "repo": "PerformanC/ReZygisk",
-    "reviewed": "bfa54ef",
-    "reviewed_on": "2026-12-05",
+    "reviewed": "d856648",
+    "reviewed_on": "2026-12-13",
     "why": "Independent open Zygisk (AGPL-3.0: ideas only, no code): signed CI builds, GrapheneOS/WSA/Tango, narrower SELinux rules, heap hygiene (bfa54ef taken)."
   },
   "NeoZygisk": {
     "repo": "JingMatrix/NeoZygisk",
-    "reviewed": "edfa820",
-    "reviewed_on": "2026-12-05",
+    "reviewed": "cc0bbba",
+    "reviewed_on": "2026-12-13",
     "why": "Grandparent: reaches KriZygisk through NyaZygisk. #168, #170, #175 and #181 are in; #178 (zygote restart after a hot install only on debug builds) still to review."
   },
   "ZygiskNext": {
@@ -36,5 +36,11 @@
     "reviewed": "v1.5.3",
     "reviewed_on": "2026-12-05",
     "why": "Closed source; sets the Zygisk Next API and is first to claim new Android builds (1.5.3: Android 17 QPR3). Its release notes are the signal to check the signature table."
+  },
+  "ZNNext": {
+    "repo": "VeryBaaad/ZNNext",
+    "reviewed": "d17958a",
+    "reviewed_on": "2026-12-13",
+    "why": "Zygisk Next-compatible loader (id zygisknextsu) that loads ZN modules itself; hook API fixes (pltHook alignment, inlineUnhook ownership) ported in v3.8."
   }
 }

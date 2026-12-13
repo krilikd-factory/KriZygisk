@@ -1,5 +1,25 @@
 # KriZygisk
 
+## v3.8
+
+- 🧹 From NyaZygisk `d09fb45`: DenyList and excluded apps get late module mounts removed too. Zygote's "clean" verdict holds for the whole boot, so a module that mounts over the system later (LSPosed's dex2oat wrappers) stayed visible to them. After `unshare(CLONE_NEWNS)` the app's own namespace is made slave (`MS_SLAVE|MS_REC`, so nothing propagates back to Zygote) and the module mounts still found are detached there. Skipped where the kernel already unmounts for the root manager.
+- 🛡 From ZNNext `79b66cd`: `pltHook` refuses a misaligned `original` pointer instead of faulting inside Zygote (an atomic store on arm64 needs alignment).
+- 🛡 After ZNNext `bf59686`: `inlineUnhook` from a library that owns none of the target's hooks no longer removes another module's hook; a caller that cannot be identified keeps the old behaviour. Host test `api_guards` in `zn_hook_host`.
+- 🧭 Installer: ZNNext (id `zygisknextsu`) is a Zygisk implementation; enabled next to KriZygisk it stops the install, nothing of it is changed.
+- 🧰 From NyaZygisk `c624e58` (minimal part): a kernel without `memfd_create` (before 3.17) no longer stops the daemon; the flag cache is off and apps ask over the socket.
+- 🔭 Upstream review moved to NyaZygisk `d09fb45`, ReZygisk `d856648`, YukiZygisk `435e59f`, NeoZygisk `cc0bbba`; ZNNext added to the weekly watch.
+
+---
+
+- 🧹 Из NyaZygisk `d09fb45`: у приложений из DenyList и исключений теперь убираются и поздние монтирования модулей. Вердикт «Zygote чистая» держится всю загрузку, и модуль, смонтированный поверх системы позже (обёртки dex2oat у LSPosed), оставался им виден. После `unshare(CLONE_NEWNS)` собственное пространство приложения делается slave (`MS_SLAVE|MS_REC`, в Zygote ничего не уходит), и найденные монтирования модулей снимаются там. Пропускается, если ядро уже размонтирует для root-менеджера.
+- 🛡 Из ZNNext `79b66cd`: `pltHook` отказывает при невыровненном указателе `original`, а не падает внутри Zygote (атомарная запись на arm64 требует выравнивания).
+- 🛡 По мотивам ZNNext `bf59686`: `inlineUnhook` из библиотеки, которой не принадлежит ни один хук цели, больше не снимает хук другого модуля; если вызывающего определить нельзя, поведение прежнее. Host-тест `api_guards` в `zn_hook_host`.
+- 🧭 Установщик: ZNNext (id `zygisknextsu`) считается реализацией Zygisk; включённый рядом с KriZygisk он останавливает установку, в нём ничего не меняется.
+- 🧰 Из NyaZygisk `c624e58` (минимальная часть): ядро без `memfd_create` (до 3.17) больше не останавливает демон; кэш флагов выключается, приложения спрашивают через сокет.
+- 🔭 Сверка с апстримами доведена до NyaZygisk `d09fb45`, ReZygisk `d856648`, YukiZygisk `435e59f`, NeoZygisk `cc0bbba`; ZNNext добавлен в еженедельное наблюдение.
+
+---
+
 ## v3.7
 
 - 🤖 40 Pixel 8 OTAs read from their payloads (`sysimg_sigs.py --ota`, system partition only, SHA-256 checked): Android 17 Betas (CP21), 17 stable March–August (CP1A/CP2A), QPR1 Beta 1–9 + stable (CP31/CP3A), QPR2 Beta 1–7.1 + stable (CP41/CP4A), QPR3 Beta 1–5.1 (DP11), Android 18 Beta 1 `DP21.261120.006`; all sigs known (the third int since QPR2 Beta 2), all natives present, 120 rows in `platforms.txt`. Their linker64 has no `ProtectedDataGuard` destructor (inlined): `solist.hpp` falls back to `ref_count_` + `protect_data(PROT_READ)`; host test `linker_guard_host`. CI `framework-sigs`: weekly, newest OTA builds and the CANARY ps16k emulator image, native symbol checks.
