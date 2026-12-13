@@ -8,6 +8,7 @@
 - 🧭 Installer: ZNNext (id `zygisknextsu`) is a Zygisk implementation; enabled next to KriZygisk it stops the install, nothing of it is changed.
 - 🧰 From NyaZygisk `c624e58` (minimal part): a kernel without `memfd_create` (before 3.17) no longer stops the daemon; the flag cache is off and apps ask over the socket.
 - 🔭 Upstream review moved to NyaZygisk `d09fb45`, ReZygisk `d856648`, YukiZygisk `435e59f`, NeoZygisk `cc0bbba`; ZNNext added to the weekly watch.
+- 📦 Installed size against v3.7: arm64 +663 B, armeabi-v7a +515, x86_64 +631, riscv64 +567 (baseline refreshed with KZ_SIZE_ALLOW_GROWTH).
 
 ---
 
@@ -17,6 +18,7 @@
 - 🧭 Установщик: ZNNext (id `zygisknextsu`) считается реализацией Zygisk; включённый рядом с KriZygisk он останавливает установку, в нём ничего не меняется.
 - 🧰 Из NyaZygisk `c624e58` (минимальная часть): ядро без `memfd_create` (до 3.17) больше не останавливает демон; кэш флагов выключается, приложения спрашивают через сокет.
 - 🔭 Сверка с апстримами доведена до NyaZygisk `d09fb45`, ReZygisk `d856648`, YukiZygisk `435e59f`, NeoZygisk `cc0bbba`; ZNNext добавлен в еженедельное наблюдение.
+- 📦 Установленный размер против v3.7: arm64 +663 Б, armeabi-v7a +515, x86_64 +631, riscv64 +567 (базовая линия обновлена через KZ_SIZE_ALLOW_GROWTH).
 
 ---
 
