@@ -1,20 +1,18 @@
 # KriZygisk post for the Zygisk topic of the KRILIKD FACTORY group (t.me/KRILIKD) (sent only on the owner's command).
-# Format: "@title 🧬 KriZygisk — от Android 17 до 18 Beta 1 и модули по приложениям
-## 🤖 Android 17 → 18
-- Проверено по настоящим образам Pixel 8 — 40 сборок, все промежуточные:
-- Android 17: 5 бет и 7 ежемесячных сборок
-- 17 QPR1: Beta 1–9 и 2 стабильные
-- 17 QPR2: Beta 1–7.1 и 2 стабильные (декабрьская тоже)
-- 17 QPR3: Beta 1–5.1
-- Android 18 Beta 1
-- Во всех Zygote и нужные символы системы совпали с тем, что знает KriZygisk
-- Исправлено: в 17 QPR3 и 18 компоновщик спрятал деструктор, KriZygisk теперь обходится без него
-## 🧩 Модули
-- Выбор приложений для каждого модуля, включение без перезагрузки
-- Пробный запуск, защита от подмены файла модуля, поиск модуля-виновника
-- Цена загрузки каждого модуля и журнал событий (его читает ASB)
-## 📱 ColorOS / OxygenOS 17
-- Работает через ptrace там, где init-мост другого Zygisk не внедряется; клоны приложений учтены
+# Format: "@title ...", "## <emoji> Section", "- bullet", "@footer ...". Lines starting with # are skipped.
+# Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
+# The workflow adds the version after "KriZygisk" itself: do not write it in @title.
+# end of the longest section if the post is too long (title, footer and links are always kept).
+@title 🧬 KriZygisk — чистые приложения без поздних монтирований и безопаснее хуки
+## 🧹 DenyList и исключения
+- Монтирования модулей, сделанные после загрузки (например, у LSPosed), убираются и в этих приложениях
+- Только в приложениях, которые должны быть чистыми; в Zygote ничего не меняется
+## 🛡 Хуки ZN-модулей
+- pltHook отказывает при невыровненном адресе вместо падения Zygote
+- Чужой inline-хук другого модуля больше не снимается по ошибке
+## 🧭 Установщик и ядра
+- ZNNext распознаётся как Zygisk: рядом с KriZygisk установка останавливается
+- Ядро без memfd_create (до 3.17) больше не останавливает демон
 ## 🍃 Размер
-- +13,6 КБ на ABI за новые функции; все три PLT-движка и Magisk на месте
-@footer ⚠️ Только один Zygisk. С v2.7–v3.6 обновляется поверх, настройки сохраняются.
+- +0,5–0,7 КБ на ABI; все три PLT-движка и Magisk на месте
+@footer ⚠️ Только один Zygisk. С v2.7–v3.7 обновляется поверх, настройки сохраняются.
