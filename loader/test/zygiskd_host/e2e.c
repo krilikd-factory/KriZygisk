@@ -598,10 +598,23 @@ static void module_cost_and_events(void) {
     t = get(ms), want = xasprintf("mem.modA=%u\n", lib_kb(w.lib, true));
     CHECK(t && strstr(t, want), "%s", t);
     free(t), free(want);
-    // Every 64th module read asks for a report again.
+    // Module reads never ask for a report again nor clear the flag cache (the shared memory
+    // version only moves on a clear or an insert); an unasked report does not clear it either.
     CHECK(!(zkd_get_process_flags(10050) & F_WANT_REPORT));
-    for (int i = 0; i < 64; i++) served(10123, "modA");
-    CHECK(zkd_get_process_flags(10050) & F_WANT_REPORT, "64 reads did not re-arm the report");
+    int shm = zkd_get_shared_memory_fd();
+    CHECK(shm >= 0);
+    const uint32_t *ver = mmap(NULL, 4, PROT_READ, MAP_SHARED, shm, 0);
+    CHECK(ver != MAP_FAILED);
+    char *ws = join(w.cfgdir, "watcher.status");
+    wait_file_has(ws, "reload_total=2\n", 3000); // anonymous_memory=1 above was read: no clear in flight
+    free(ws);
+    sleep_ms(100); // the cache insert follows the flags answer
+    uint32_t v0 = *ver;
+    for (int i = 0; i < 256; i++) served(10123, "modA");
+    CHECK(zkd_report_module_loads("app", names, codes, costs, 1));
+    CHECK(*ver == v0, "shared cache cleared %u times by module reads", (*ver - v0) / 2);
+    CHECK(!(zkd_get_process_flags(10050) & F_WANT_REPORT), "256 reads re-armed the report");
+    munmap((void *) ver, 4), close(shm);
     free(ms), free(ev);
     stop(&w);
 }

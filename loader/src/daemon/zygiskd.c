@@ -1310,14 +1310,13 @@ static bool module_allowed(struct module *m, uint32_t uid, char *const sc[2], co
 }
 
 static bool handle_read_modules(int fd, bool by_uid) {
-    static atomic_uint served;
     uint32_t uid = 0;
     if (by_uid) RD(zd_read_u32(fd, &uid), "read uid");
     // Every injected process comes through here, which keeps a companion that died between
     // refreshes from staying a zombie for long.
     reap_companions();
-    // Keeps the per-module load cost current without a report on every launch.
-    if (by_uid && atomic_fetch_add(&served, 1) % 64 == 63) request_module_report();
+    // No periodic request_module_report() here: it cleared the whole uid->flags cache. The
+    // injector reports on its own from one app start in 64 (by pid), which keeps costs current.
     // One snapshot for the whole reply: the count always matches the entries. With a uid every
     // entry is still sent (its index names it in companion requests), the fd only if allowed.
     char *sc[2] = {NULL, NULL};
