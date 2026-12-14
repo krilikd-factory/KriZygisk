@@ -5,12 +5,14 @@
 - 🛡 A module that throws a C++ exception out of one of its callbacks no longer takes Zygote or the app down with it. Every call into a module (Zygisk entry and pre/post specialize, ZN `onModuleLoaded`, HyperOS `onAppSpecialized`) now goes through one small boundary that catches it: the module is logged, gets no more callbacks in that process and is left loaded; a Zygisk entry that threw shows as rejected. Covers modules loaded by KriZygisk's own linker (the normal case), on every ABI but riscv64. Host test `module_boundary_host`.
 - ⚡ Zygote start: the injector reads the stopped Zygote's memory map once less (the extra read was never used), 0.1-0.7 ms less while Zygote waits.
 - 🔭 Upstream review moved to YukiZygisk `d80f608` and ZNNext `c23132d`; NeoZygisk #178 needs nothing here (the hot install never restarts Zygote). What was left out and why: UPSTREAM.md.
+- 📦 Installed size against v3.8: arm64 +976 B, armeabi-v7a +896, x86_64 +1008, riscv64 +288 (baseline refreshed with KZ_SIZE_ALLOW_GROWTH).
 
 ---
 
 - 🛡 Модуль, выбросивший исключение C++ из своего обработчика, больше не роняет Zygote или приложение. Все вызовы модуля (вход Zygisk и pre/post specialize, ZN `onModuleLoaded`, HyperOS `onAppSpecialized`) идут через одну маленькую границу, которая его ловит: модуль пишется в лог, в этом процессе больше не вызывается и остаётся загруженным; вход Zygisk, выбросивший исключение, показывается как отклонённый. Работает для модулей, загруженных собственным линкером KriZygisk (обычный случай), на всех ABI, кроме riscv64. Host-тест `module_boundary_host`.
 - ⚡ Запуск Zygote: инжектор на одно чтение карты памяти остановленной Zygote меньше (лишнее чтение не использовалось), Zygote ждёт на 0,1–0,7 мс меньше.
 - 🔭 Сверка с апстримами доведена до YukiZygisk `d80f608` и ZNNext `c23132d`; NeoZygisk #178 здесь ничего не требует (горячая установка никогда не перезапускает Zygote). Что не взято и почему — в UPSTREAM.md.
+- 📦 Установленный размер против v3.8: arm64 +976 Б, armeabi-v7a +896, x86_64 +1008, riscv64 +288 (базовая линия обновлена через KZ_SIZE_ALLOW_GROWTH).
 
 ---
 
