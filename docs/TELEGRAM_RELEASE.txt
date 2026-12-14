@@ -3,12 +3,20 @@
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # The workflow adds the version after "KriZygisk" itself: do not write it in @title.
 # end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk — модуль с исключением C++ больше не роняет Zygote
 ## 🛡 Модули
-- Исключение, выпущенное модулем, ловится на границе: Zygote и приложение продолжают работу
-- Такой модуль пишется в лог и в этом процессе больше не вызывается
 ## ⚡ Запуск Zygote
-- Инжектор читает карту памяти Zygote на один раз меньше: старт короче на 0,1–0,7 мс
 ## 🍃 Размер
-- +0,3–1,0 КБ на ABI; все три PLT-движка и Magisk на месте
-@footer ⚠️ Только один Zygisk. С v2.7–v3.8 обновляется поверх, настройки сохраняются.
+@title 🧬 KriZygisk — короче загрузка, меньше памяти в каждом приложении
+## ⚡ Загрузка
+- post-fs-data запускает 16 внешних команд вместо 102, без sha256sum на каждый модуль
+## 🍃 Память
+- Кэш карты памяти Zygote хранит только библиотеки с хуками
+- Методы Zygote восстанавливаются без рефлексии и лишних исключений ART
+## 🧰 Совместимость
+- Модули грузятся на ядрах без memfd_create (до 3.17), файл передаётся только для чтения
+## 📊 Только у нас
+- Таймлайн загрузки в статусе Action
+- Оценка памяти каждого модуля в WebUI (~N КБ)
+## 📦 Размер
+- +4,3–5,1 КБ на ABI; YukiPLT, ByteHook, LSPlt и Magisk на месте
+@footer ⚠️ Только один Zygisk. С v2.7–v3.9 обновляется поверх, настройки сохраняются.
