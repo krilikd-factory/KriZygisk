@@ -1319,6 +1319,8 @@ static bool handle_read_modules(int fd, bool by_uid) {
     reap_companions();
     // No periodic request_module_report() here: it cleared the whole uid->flags cache. The
     // injector reports on its own from one app start in 64 (by pid), which keeps costs current.
+    // An older injector still running in Zygote after a hot install reports only when asked:
+    // its costs refresh on a module refresh or once Zygote restarts with the new injector.
     // One snapshot for the whole reply: the count always matches the entries. With a uid every
     // entry is still sent (its index names it in companion requests), the fd only if allowed.
     char *sc[2] = {NULL, NULL};
