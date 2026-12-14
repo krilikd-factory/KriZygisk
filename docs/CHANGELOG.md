@@ -1,5 +1,27 @@
 # KriZygisk
 
+## v4.0
+
+- ⚡ Boot: the blocking post-fs-data step reads its files with the shell itself and hashes a Zygisk module again only when its version, ctime or size changed: 16 external commands instead of 102 on the second boot of a 20-module test set, no `sha256sum` at all.
+- 🍃 Each app: Zygote's maps cache keeps only the hooked libraries once the hooks are set (51 lines down to 5 in the host test), and every app restores Zygote's JNI natives directly instead of through reflection; Zygote's natives are looked up as static first, so ART throws no `NoSuchMethodError` per method at boot. A failed restore keeps libzygisk loaded instead of unloading code still in use.
+- 🧰 Kernels without `memfd_create` (before 3.17): modules load again, from an unlinked file in the work directory (idea of ZNNext `65fbc29`). Host test with the syscall answering `ENOSYS`.
+- 🛡 `sanitize_fds` stops on a `NULL` array copy (out of memory) instead of crashing in the app (after YukiZygisk `4f9dfea`).
+- ⏱ Boot timeline in the Action status: how long post-fs-data blocked the boot, when Zygote was injected and when the boot completed (`boot_timeline.status`, `monitor_zygote_injected_ms`).
+- 📊 Memory estimate per module: writable pages of each Zygisk module (`mem.<id>` in modules.status, the whole image with `anonymous_memory=1`), shown in the WebUI as `~N KB`.
+- 🔭 Upstream review moved to ZNNext `65fbc29`; what was left out and why: UPSTREAM.md.
+
+---
+
+- ⚡ Загрузка: блокирующий шаг post-fs-data читает файлы средствами самой оболочки и пересчитывает хэш Zygisk-модуля только при смене версии, ctime или размера: 16 внешних команд вместо 102 на второй загрузке тестового набора из 20 модулей, без единого `sha256sum`.
+- 🍃 Каждое приложение: кэш карты памяти Zygote после установки хуков хранит только библиотеки с хуками (51 строка → 5 в host-тесте), а нативные методы Zygote восстанавливаются напрямую, без рефлексии; при загрузке они сначала ищутся как статические, и ART не бросает `NoSuchMethodError` на каждый метод. Если восстановление не удалось, libzygisk остаётся загруженной, а не выгружает код, который ещё используется.
+- 🧰 Ядра без `memfd_create` (до 3.17): модули снова загружаются — из удалённого файла в рабочей папке (идея ZNNext `65fbc29`). Host-тест с системным вызовом, отвечающим `ENOSYS`.
+- 🛡 `sanitize_fds` останавливается на копии массива `NULL` (нехватка памяти), а не падает в приложении (по мотивам YukiZygisk `4f9dfea`).
+- ⏱ Таймлайн загрузки в статусе Action: сколько post-fs-data задерживал загрузку, когда внедрена Zygote и когда загрузка завершилась (`boot_timeline.status`, `monitor_zygote_injected_ms`).
+- 📊 Оценка памяти каждого модуля: записываемые страницы Zygisk-модуля (`mem.<id>` в modules.status, весь образ при `anonymous_memory=1`), в WebUI — `~N КБ`.
+- 🔭 Сверка с апстримами доведена до ZNNext `65fbc29`; что не взято и почему — в UPSTREAM.md.
+
+---
+
 ## v3.9
 
 - 🛡 A module that throws a C++ exception out of one of its callbacks no longer takes Zygote or the app down with it. Every call into a module (Zygisk entry and pre/post specialize, ZN `onModuleLoaded`, HyperOS `onAppSpecialized`) now goes through one small boundary that catches it: the module is logged, gets no more callbacks in that process and is left loaded; a Zygisk entry that threw shows as rejected. Covers modules loaded by KriZygisk's own linker (the normal case), on every ABI but riscv64. Host test `module_boundary_host`.
