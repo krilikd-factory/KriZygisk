@@ -22,6 +22,11 @@ target_include_directories(modlinker PRIVATE include linker)
 target_link_libraries(modlinker log)
 
 aux_source_directory(injector INJECTOR_SRC_LIST)
+# The module-callback boundary is the only code of libzygisk that catches C++ exceptions. Not on
+# riscv64: there nothing else links the C++ exception runtime, which would cost about 18 KB.
+if(NOT ANDROID_ABI STREQUAL "riscv64")
+    set_source_files_properties(injector/module_boundary.cpp PROPERTIES COMPILE_OPTIONS "-fexceptions;-funwind-tables")
+endif()
 add_library(zygisk SHARED ${INJECTOR_SRC_LIST})
 target_compile_options(zygisk PRIVATE -Wno-invalid-offsetof -Wno-unused-private-field)
 target_include_directories(zygisk PRIVATE include external/lzma linker)

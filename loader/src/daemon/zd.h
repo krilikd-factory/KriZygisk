@@ -227,7 +227,8 @@ bool zd_parse_zygisk_only(const char *cfg, size_t n);
 /// Launch-time samples kept for launch.status (a ring; the oldest is replaced).
 #define ZD_LAUNCH_WINDOW 64
 char *zd_launch_status_text(const uint32_t *ring, uint32_t total);
-// The loader's ZKD_LOAD_* codes. 4 (no cause) is what loaders before v3.5 sent; 5-7 say why
+// The loader's ZKD_LOAD_* codes. 4 is what loaders before v3.5 sent (no cause) and, from v3.9,
+// a C++ exception that escaped the module's entry; 5-7 say why
 // the module was refused after its entry ran (zkd_module_verdict.h): an API version outside
 // 1..5, an entry that returned without registerModule, a NULL impl or specialize callback.
 enum {

@@ -21,6 +21,7 @@
 #include "dl.hpp"
 #include "files.hpp"
 #include "logging.hpp"
+#include "module_boundary.hpp"
 #include "module_loader.hpp"
 #include "solist.hpp"
 #include "misc.hpp"
@@ -104,7 +105,17 @@ bool ZygiskModule::RegisterModuleImpl(ApiTable *api, long *module) {
 }
 
 uint8_t ZygiskModule::verdict() const {
+    if (threw) return ZKD_LOAD_REJECTED;
     return zkd_module_verdict(mod.v1, api_refused, ZYGISK_API_VERSION);
+}
+
+void ZygiskModule::guarded(const char *what, void (*fn)(void *, void *), void *a,
+                           const void *b) const {
+    if (threw) return;
+    if (!kz_call_module(fn, a, const_cast<void *>(b))) {
+        threw = true;
+        LOGE("module %d: a C++ exception escaped %s, no more callbacks for it here", id, what);
+    }
 }
 
 /* Zygisksu changed: Use own zygiskd */
@@ -173,24 +184,27 @@ void ZygiskModule::setOption(zygisk::Option opt) {
 
 uint32_t ZygiskModule::getFlags() { return g_ctx ? (g_ctx->info_flags & ~PRIVATE_MASK) : 0; }
 
-bool ZygiskModule::tryUnload() const { return unload && modloader::Dlclose(handle); }
+bool ZygiskModule::tryUnload() const { return unload && !threw && modloader::Dlclose(handle); }
 
 bool ZygiskModule::loadedBySystem() const { return !modloader::IsCustom(handle); }
 
 // -----------------------------------------------------------------
+
+// The post callbacks take a const argument; the boundary passes it through unchanged.
+#define MODULE_FN(method) reinterpret_cast<void (*)(void *, void *)>(mod.v1->method)
 
 #define call_app(method)                                                                           \
     switch (*mod.api_version) {                                                                    \
     case 1:                                                                                        \
     case 2: {                                                                                      \
         AppSpecializeArgs_v1 a(args);                                                              \
-        mod.v1->method(mod.v1->impl, &a);                                                          \
+        guarded(#method, MODULE_FN(method), mod.v1->impl, &a);                                     \
         break;                                                                                     \
     }                                                                                              \
     case 3:                                                                                        \
     case 4:                                                                                        \
     case 5:                                                                                        \
-        mod.v1->method(mod.v1->impl, args);                                                        \
+        guarded(#method, MODULE_FN(method), mod.v1->impl, args);                                   \
         break;                                                                                     \
     }
 
@@ -201,11 +215,11 @@ void ZygiskModule::postAppSpecialize(const AppSpecializeArgs_v5 *args) const {
 }
 
 void ZygiskModule::preServerSpecialize(ServerSpecializeArgs_v1 *args) const {
-    mod.v1->preServerSpecialize(mod.v1->impl, args);
+    guarded("preServerSpecialize", MODULE_FN(preServerSpecialize), mod.v1->impl, args);
 }
 
 void ZygiskModule::postServerSpecialize(const ServerSpecializeArgs_v1 *args) const {
-    mod.v1->postServerSpecialize(mod.v1->impl, args);
+    guarded("postServerSpecialize", MODULE_FN(postServerSpecialize), mod.v1->impl, args);
 }
 
 // -----------------------------------------------------------------

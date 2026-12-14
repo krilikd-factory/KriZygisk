@@ -2,6 +2,7 @@
 #include "zn_api.hpp"
 #include "zn_hook.hpp"
 #include "logging.hpp"
+#include "module_boundary.hpp"
 #include "daemon.hpp"
 #include "dl.hpp"
 #include "module_loader.hpp"
@@ -113,8 +114,11 @@ bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unload
 
     LOGD("ZN: loading module %s (companion=%s, api=%d)", entry.lib_path.c_str(),
          entry.companion ? "yes" : "no", m->target_api_version);
-    m->onModuleLoaded(handle, api);
-    zygiskd::ReportZnModule(entry.lib_path, true);
+    // Loaded either way: a module that threw stays resident, its hooks may point into it.
+    const bool ok = kz_call_module(reinterpret_cast<void (*)(void*, void*)>(m->onModuleLoaded),
+                                   handle, const_cast<ZygiskNextAPI*>(api));
+    if (!ok) LOGE("ZN: a C++ exception escaped onModuleLoaded of %s", entry.lib_path.c_str());
+    zygiskd::ReportZnModule(entry.lib_path, ok);
     return true;
 }
 

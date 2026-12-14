@@ -254,7 +254,6 @@ bool inject_before_start(int pid, const char *lib_path, TraceMode mode) {
 
     // Backup of the target's registers, to be restored before detaching.
     struct user_regs_struct regs{}, backup{};
-    auto map = MapInfo::Scan(int_to_string(pid));
     if (!get_regs(pid, regs)) {
         LOGE("failed to get registers for PID %d, injection aborted", pid);
         return false;

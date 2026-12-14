@@ -3,6 +3,7 @@
 
 #include "elf_util.h"
 #include "logging.hpp"
+#include "module_boundary.hpp"
 #include "module_loader.hpp"
 #include "zn_hook.hpp"
 #include "zygisk.hpp"
@@ -272,8 +273,12 @@ void hyosDeliverAppSpecialized(const char* pkg_name, const char* se_info) {
          package_name, se_info_buf);
 
     for (int i = 0; i < g_hyos_module_count; ++i) {
-        if (g_hyos_modules[i].onAppSpecialized) {
-            g_hyos_modules[i].onAppSpecialized(&args);
+        // One argument: the boundary's second one is passed in a register and ignored.
+        if (g_hyos_modules[i].onAppSpecialized &&
+            !kz_call_module(
+                reinterpret_cast<void (*)(void*, void*)>(g_hyos_modules[i].onAppSpecialized),
+                &args, nullptr)) {
+            LOGE("HYOS: a C++ exception escaped onAppSpecialized of module %d", i);
         }
     }
 }

@@ -2,9 +2,9 @@
   "_doc": "Upstreams watched weekly by .github/workflows/upstream-watch.yml. 'reviewed' is the last commit already compared with KriZygisk (UPSTREAM.md says what was taken and why); move it forward after a review and the issue closes itself once nothing is left. An upstream with \"track\": \"releases\" (closed source) is followed by its published releases instead: 'reviewed' is then the last release tag read.",
   "YukiZygisk": {
     "repo": "Rouyashiki/YukiZygisk",
-    "reviewed": "435e59f",
-    "reviewed_on": "2026-12-13",
-    "why": "Standalone Zygisk with its own LKM (KernelSU, YukiSU, APatch): inline engine (BTI, W^X), ZN chains, mount namespace order, pure-Zygisk switch, kernel injection."
+    "reviewed": "d80f608",
+    "reviewed_on": "2026-12-14",
+    "why": "Standalone Zygisk with its own LKM (KernelSU, YukiSU, APatch): inline engine (BTI, W^X), ZN chains, mount namespace order, pure-Zygisk switch, kernel injection; module exception boundary (8e8ad33) taken as an idea in v3.9."
   },
   "YukiSU": {
     "repo": "Rouyashiki/YukiSU",
@@ -27,8 +27,8 @@
   "NeoZygisk": {
     "repo": "JingMatrix/NeoZygisk",
     "reviewed": "cc0bbba",
-    "reviewed_on": "2026-12-13",
-    "why": "Grandparent: reaches KriZygisk through NyaZygisk. #168, #170, #175 and #181 are in; #178 (zygote restart after a hot install only on debug builds) still to review."
+    "reviewed_on": "2026-12-14",
+    "why": "Grandparent: reaches KriZygisk through NyaZygisk. #168, #170, #175 and #181 are in; #178 needs nothing (KriZygisk's hot install never restarts zygote)."
   },
   "ZygiskNext": {
     "repo": "Dr-TSNG/ZygiskNext",
@@ -39,8 +39,8 @@
   },
   "ZNNext": {
     "repo": "VeryBaaad/ZNNext",
-    "reviewed": "d17958a",
-    "reviewed_on": "2026-12-13",
-    "why": "Zygisk Next-compatible loader (id zygisknextsu) that loads ZN modules itself; hook API fixes (pltHook alignment, inlineUnhook ownership) ported in v3.8."
+    "reviewed": "c23132d",
+    "reviewed_on": "2026-12-14",
+    "why": "Zygisk Next-compatible loader (id zygisknextsu) that loads ZN modules itself; hook API fixes (pltHook alignment, inlineUnhook ownership) ported in v3.8; its custom linker backends (3d3ea73) not needed."
   }
 }

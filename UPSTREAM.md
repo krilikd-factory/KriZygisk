@@ -263,8 +263,9 @@ upstream authors.
 
 NeoZygisk — JingMatrix and contributors. NyaZygisk — NkBe and contributors. KriZygisk adds the
 changes above on top of their work. Crash protection, per-module results, the DenyList mode,
-the diagnostics bundle and the dmesg mirror follow ideas of YukiZygisk (Rouyashiki developers,
-Apache-2.0, https://github.com/Rouyashiki/YukiZygisk); no YukiZygisk code is included.
+the diagnostics bundle, the dmesg mirror and the module-callback exception boundary (v3.9) follow
+ideas of YukiZygisk (Rouyashiki developers, Apache-2.0, https://github.com/Rouyashiki/YukiZygisk);
+no YukiZygisk code is included.
 
 ## YukiPLT 192e931 (from `289d10b`)
 
@@ -487,8 +488,9 @@ NeoZygisk, and the releases of the closed Zygisk Next (`.github/workflows/upstre
 `.github/upstream-watch.json`: one issue labelled `upstream-watch` with the commits, or for Zygisk
 Next the releases, after the last reviewed ones; for the open upstreams the issue also lists the
 releases published after the day of the review, so a ReZygisk or NeoZygisk release is seen too). NeoZygisk `666140e` (#178: after a hot install,
-zygote is restarted only on a debug build) is listed there for review against KriZygisk's own
-hot install (above); the monitor's stage code has not been compared yet.
+zygote is restarted only on a debug build) was compared with KriZygisk's own hot install (above)
+in v3.9: `stage hotinstall` never restarts zygote, in release or debug builds, so there is nothing
+to take.
 
 Where KriZygisk stands against YukiZygisk (commits 23.11-04.12, KriZygisk at `3323466`):
 
@@ -583,6 +585,40 @@ removes or edits another module:
 
 Host tests: `module/test/providers/run.sh` (installer) and `module/test/diagnostics/run.sh`
 (boot), under busybox ash, mksh and dash.
+
+## Upstream review for v3.9 (2026-12-14)
+
+YukiZygisk `435e59f`..`d80f608` (Apache-2.0: ideas, and code only with attribution), ZNNext
+`d17958a`..`c23132d` (GPL-3.0 with the permissive DCLPL-2.0, so code could be reused; dependabot
+bumps skipped), NeoZygisk #178, and one idea again from NyaZygisk `d09fb45`.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| YukiZygisk `8e8ad33` contain module exceptions at the callback boundary | The idea, written anew. A C++ exception escaping a module callback ended in `std::terminate`: libzygisk is built without exceptions and, in release, without unwind tables, and it has left the linker's list by the time modules run, so the module's unwinder found no handler and Zygote or the app aborted. Now every call into a module goes through `kz_call_module` (`injector/module_boundary.cpp`, the only file built with `-fexceptions`): Zygisk `zygisk_module_entry`, `pre/post` app and server specialize, ZN `onModuleLoaded` and HyperOS `onAppSpecialized`. A caught exception is logged; the module gets no more callbacks in that process, is never unloaded (hooks it set may point into it) and an entry that threw is reported as rejected (code 4). Our runtime's uncaught count, which wraps below zero when another copy of the runtime threw, is reset. For the module's unwinder to find the catching frame, the interposed `dl_iterate_phdr` reports libzygisk.so unnamed and with only its `PT_LOAD` and unwind headers (no `PT_DYNAMIC`, so a module walking the list to PLT-hook libraries skips it), and `dl_unwind_find_exidx` answers for it on arm32. Host test `module_boundary_host` (a module sharing the C++ runtime and one with its own static copy; ASan + UBSan). | Not on riscv64, where nothing else links the C++ exception runtime (it would add about 18 KB): the boundary is a plain call there. Only modules loaded by KriZygisk's own linker are covered; one that fell back to the system loader binds the system `dl_iterate_phdr`, which cannot see libzygisk.so, and still aborts (crash protection then suspends it, as before). The "external bridge" for a core built without exception support and the HyperOS-specific retirement are YukiZygisk's own structure. Not tried on a phone. |
+| YukiZygisk `2267fcd` YukiIhook for ZN symbol lookup and XZ decoding | - | Moves YukiZygisk to its own YukiConnector/YukiIhook library and drops its vendored xz decoder. KriZygisk's ZN resolver (`common/elf_util.cpp`) keeps its own xz-embedded and reads `.gnu_debugdata` from its own mapping of the file. |
+| YukiZygisk `0e30f32` allocation failures without internal C++ exceptions | - | A checked-storage rewrite of YukiZygisk's core. KriZygisk is built with `-fno-exceptions`, so an allocation failure aborts, as the platform's own Zygote code does; no exception can be thrown inside libzygisk to begin with. |
+| YukiZygisk `4f9dfea` stop child initialization on JNI descriptor errors | - | In YukiZygisk a child with a pending Java exception could return into the parent's fork-failure path. KriZygisk always calls the original Zygote native after its pre-callbacks, and a pending exception there stops the child in the platform's own specialize code (`fail_fn` after the post-fork hooks), so that path does not exist here. The fd-array merge (`ZygiskContext::sanitize_fds`) only fails on an out-of-memory error, which ends the child the same way. |
+| YukiZygisk `f9514cf` collect ZN symbols within the image lifetime | - | YukiZygisk's resolver kept program headers borrowed from the loader past `dl_iterate_phdr`. KriZygisk's resolver reads symbols from its own mapping of the library file, owned until `freeSymbolResolver`; only the fallback for names missing from the file reads the loaded image, at the base the module passed, and ZN modules resolve system libraries (libart, libc, the linker) that are never unloaded. |
+| YukiZygisk `623f8ff` remap clean text VMAs during child hook retirement | - | Needs YukiZygisk's kernel module (a new `prctl` that checks the whole VMA under page-table locks and replaces it in place). From user space the check cannot be made atomic and `mmap` would drop `PROT_BTI` and madvise flags; KriZygisk ships no kernel part. |
+| YukiZygisk `0eb26c9` control session bootstrap on `sys_reboot` | - | Kernel side of YukiZygisk. |
+| YukiZygisk `d80f608` v0.7.0 | - | Version bump. |
+| ZNNext `3d3ea73` custom linker with CSOLoader and YukiLinker | - | KriZygisk has had its own module linker since v2.x (`loader/src/linker`), with the image lock held across `fork()` (the `prepareFork`/`childFork` pair this adds), unwinding through the interposed `dl_iterate_phdr`, and the system loader as fallback. A choice of linker backends would add two libraries for no gap. |
+| ZNNext `1e87d8a` plugin install command, `3f420d5` v3.1.0 | - | ZNNext's own plugin system; version bump. |
+| NeoZygisk `666140e` (#178) zygote restart after a hot install only on debug builds | - | Already so, and stricter: KriZygisk's hot install never restarts zygote (see above). |
+
+NyaZygisk `d09fb45`, bootstrap deadline, checked again for KriZygisk's ptracer: not needed. KriZygisk
+never runs code inside init: the monitor traces it only for fork and exec events, and the exec
+gate can take init off the trace altogether. A Zygote handed to the ptracer is already parked in
+`SIGSTOP`, so the first stop is immediate. What remains between attach and detach is the remote
+`dlopen` and `entry()` running inside Zygote, whose daemon calls are bounded (connect retries, 3 s
+socket timeouts). A deadline could only cut such a call short in the middle of code that may hold
+the linker's or the allocator's lock; putting the registers back then would leave that lock held
+in Zygote and in every app it forks. The registers (and, for a running Zygote, the signal mask)
+are already restored on every failed call before the detach.
+
+Also in this release, not from an upstream: the ptracer no longer reads `/proc/<pid>/maps` of a
+Zygote stopped at its entry point once more than it needs (the first read was never used): one
+parse less on every Zygote start, 0.13-0.7 ms on the build host for 190-940 lines of maps.
 
 ## Updating the hook engines (manual workflow)
 

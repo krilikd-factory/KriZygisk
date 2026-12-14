@@ -217,7 +217,7 @@ union ApiTable {
 };
 
 struct ZygiskModule {
-    void onLoad(void *env) { entry.fn(&api, env); }
+    void onLoad(void *env) { guarded("zygisk_module_entry", entry.fn, &api, env); }
 
     void preAppSpecialize(AppSpecializeArgs_v5 *args) const;
     void postAppSpecialize(const AppSpecializeArgs_v5 *args) const;
@@ -242,8 +242,14 @@ struct ZygiskModule {
     static bool RegisterModuleImpl(ApiTable *api, long *module);
 
 private:
+    // Calls one module callback behind the exception boundary (module_boundary.hpp).
+    void guarded(const char *what, void (*fn)(void *, void *), void *a, const void *b) const;
+
     const int id;
     bool unload = false;
+    // A C++ exception escaped one of its callbacks: no more callbacks and never unloaded, since
+    // hooks it set up may still point into it.
+    mutable bool threw = false;
     // registerModule was called with an API version this loader does not have.
     bool api_refused = false;
 

@@ -39,8 +39,8 @@ enum zkd_action {
     ZKD_REPORT_MODULE_LOADS2,
 };
 
-/// Per-module result codes for zkd_report_module_loads (zd.h LOAD_*). 4 is no longer sent:
-/// a rejected module is reported with its cause, 5-7 (zkd_module_verdict.h).
+/// Per-module result codes for zkd_report_module_loads (zd.h LOAD_*). 5-7 name why a module was
+/// refused (zkd_module_verdict.h); 4 now means a C++ exception escaped its entry (v3.9).
 enum zkd_load_result {
     ZKD_LOAD_LOADED = 1,
     ZKD_LOAD_DLOPEN_FAILED = 2,

@@ -43,10 +43,37 @@ void EmitImage(Image *img, void *arg) {
     }
 }
 
+// libzygisk.so itself, which clean_linker_trace takes out of the system list: an exception a
+// module throws is caught in libzygisk (injector/module_boundary.cpp), so the module's unwinder
+// must find that frame. Unnamed and without PT_DYNAMIC (UnwindOnlyPhdrs).
+extern "C" [[gnu::visibility("hidden")]] const ElfW(Ehdr) __ehdr_start;
+
+struct Self {
+    ElfW(Phdr) phdr[8];
+    size_t phnum;
+    uintptr_t bias;
+};
+
+const Self &GetSelf() {
+    static const Self self = [] {
+        Self s{};
+        s.phnum = UnwindOnlyPhdrs(&__ehdr_start, s.phdr, 8, &s.bias);
+        return s;
+    }();
+    return self;
+}
+
 int MyIteratePhdr(int (*cb)(dl_phdr_info *, size_t, void *), void *data) {
     IterateCtx ctx{cb, data, 0, false};
     ForEachImage(EmitImage, &ctx);
     if (ctx.stop) return ctx.result;
+    const Self &self = GetSelf();
+    dl_phdr_info info{};
+    info.dlpi_addr = self.bias;
+    info.dlpi_name = "";
+    info.dlpi_phdr = self.phdr;
+    info.dlpi_phnum = static_cast<ElfW(Half)>(self.phnum);
+    if (int r = cb(&info, sizeof(info), data)) return r;
     return dl_iterate_phdr(cb, data);
 }
 
@@ -99,6 +126,19 @@ _Unwind_Ptr MyUnwindFindExidx(_Unwind_Ptr pc, int *pcount) {
         }
         *pcount = 0;
         return 0;
+    }
+    const Self &self = GetSelf();
+    for (size_t i = 0; i < self.phnum; i++) {
+        const ElfW(Phdr) &ph = self.phdr[i];
+        if (ph.p_type != PT_LOAD || pc < self.bias + ph.p_vaddr ||
+            pc - (self.bias + ph.p_vaddr) >= ph.p_memsz)
+            continue;
+        for (size_t j = 0; j < self.phnum; j++) {
+            if (self.phdr[j].p_type == PT_ARM_EXIDX) {
+                *pcount = self.phdr[j].p_memsz / 8;
+                return static_cast<_Unwind_Ptr>(self.bias + self.phdr[j].p_vaddr);
+            }
+        }
     }
     return dl_unwind_find_exidx(pc, pcount);
 }
