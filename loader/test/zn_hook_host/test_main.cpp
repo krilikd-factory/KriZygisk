@@ -1413,7 +1413,7 @@ static void t_maps_trim_unhook() {
     CHECK(u.call(1) == 2);
 }
 
-// The trim rule itself on a made-up map: continuation lines, the stack line, everything else out.
+// The trim rule itself on a made-up map: continuation lines, the readable stack line, everything else out.
 static void t_maps_trim_rules() {
     using M = lsplt::MapInfo;
     const uint8_t r = PROT_READ, rw = PROT_READ | PROT_WRITE, rx = PROT_READ | PROT_EXEC;
@@ -1428,7 +1428,8 @@ static void t_maps_trim_rules() {
             {0x9000, 0xa000, rw, true, 0x1000, 7, 12, "/system/lib64/libc.so"},
             {0xa000, 0xb000, rw, true, 0, 0, 0, ""},                      // libc's: out
             {0xb000, 0xc000, r, true, 0, 7, 13, "/apex/com.android.art/lib64/libart.so"},
-            {0xc000, 0xd000, rw, true, 0, 0, 0, ""},                      // after r--: out
+            {0xc000, 0xc800, rw, true, 0, 0, 0, ""},                      // after r--: out
+            {0xc800, 0xd000, 0, true, 0, 0, 0, "[anon:stack_and_tls:main]"},   // guard: out
             {0xd000, 0xe000, rw, true, 0, 0, 0, "[anon:stack_and_tls:main]"},
             {0xe000, 0xf000, rw, true, 0, 0, 0, "[anon:stack_and_tls:main]"},  // only the first
             {0xf000, 0x10000, rw, false, 0, 0, 0, "/dev/ashmem/x"},

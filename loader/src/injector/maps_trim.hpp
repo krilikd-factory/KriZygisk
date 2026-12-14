@@ -13,7 +13,7 @@
 //   * lines of a library in plt_backup (libandroid_runtime, libart);
 //   * an anonymous private rw line that starts where such a library's writable line (or an
 //     earlier continuation) ends: LSPlt files it under that library (lsplt.cc, 9df80d4);
-//   * the first [anon:stack_and_tls:main].
+//   * the first readable [anon:stack_and_tls:main] (bionic puts a ---p guard line before it).
 template <class Backup>
 inline void trim_map_infos(std::vector<lsplt::MapInfo> &maps, const Backup &plt_backup) {
     auto ours = [&](const lsplt::MapInfo &m) {
@@ -27,7 +27,7 @@ inline void trim_map_infos(std::vector<lsplt::MapInfo> &maps, const Backup &plt_
     for (auto &m : maps) {
         const bool anon = m.path.empty() || m.path[0] == '[';
         const bool rw = m.is_private && (m.perms & PROT_READ) && (m.perms & PROT_WRITE);
-        if (!stack && m.path == "[anon:stack_and_tls:main]") {
+        if (!stack && (m.perms & PROT_READ) && m.path == "[anon:stack_and_tls:main]") {
             stack = true;
             cont_end = 0;
             kept.push_back(std::move(m));
