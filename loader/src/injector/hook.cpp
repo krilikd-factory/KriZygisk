@@ -476,7 +476,10 @@ static bool ensure_jni_hook_initialized(JNIEnv *env) {
     return true;
 }
 
-static void hook_jni_methods_impl(JNIEnv *env, const char *clz, JNIMethods methods) {
+// prefer_static: try GetStaticMethodID first (the Zygote table is all static; asking for an
+// instance method first costs ART a NoSuchMethodError per entry).
+static void hook_jni_methods_impl(JNIEnv *env, const char *clz, JNIMethods methods,
+                                  bool prefer_static = false) {
     if (env == nullptr || clz == nullptr || methods.empty()) return;
     if (!ensure_jni_hook_initialized(env)) {
         for (auto &method : methods) {
@@ -499,12 +502,16 @@ static void hook_jni_methods_impl(JNIEnv *env, const char *clz, JNIMethods metho
         // It's useful to allow nullptr function pointer for restoring hook
         if (!native_method.fnPtr) continue;
 
-        auto method_id = env->GetMethodID(clazz, native_method.name, native_method.signature);
-        bool is_static = false;
+        bool is_static = prefer_static;
+        auto lookup = [&] {
+            return is_static ? env->GetStaticMethodID(clazz, native_method.name, native_method.signature)
+                             : env->GetMethodID(clazz, native_method.name, native_method.signature);
+        };
+        auto method_id = lookup();
         if (method_id == nullptr) {
             env->ExceptionClear();
-            method_id = env->GetStaticMethodID(clazz, native_method.name, native_method.signature);
-            is_static = true;
+            is_static = !is_static;
+            method_id = lookup();
         }
         if (method_id == nullptr) {
             env->ExceptionClear();
@@ -539,8 +546,8 @@ void HookContext::hook_jni_methods(JNIEnv *env, const char *clz, JNIMethods meth
     hook_jni_methods_impl(env, clz, methods);
 }
 
-// Hooks or restores the Zygote table with its signatures unpacked on the stack (jni_sig_pack.hpp);
-// the table itself keeps them packed.
+// Hooks the Zygote table with its signatures unpacked on the stack (jni_sig_pack.hpp); the table
+// itself keeps them packed.
 static void hook_zygote_table(JNIEnv *env, decltype(HookContext::zygote_methods) &methods) {
     char buf[HookContext::zygote_sigs_unpacked];
     const char *packed[std::tuple_size_v<std::remove_reference_t<decltype(methods)>>];
@@ -550,7 +557,7 @@ static void hook_zygote_table(JNIEnv *env, decltype(HookContext::zygote_methods)
         methods[i].signature = p;
         p = jni_sig_unpack(packed[i], p);
     }
-    hook_jni_methods_impl(env, kZygote, methods);
+    hook_jni_methods_impl(env, kZygote, methods, /*prefer_static=*/true);
     for (size_t i = 0; i < methods.size(); i++) methods[i].signature = packed[i];
 }
 
@@ -617,8 +624,37 @@ void HookContext::hook_zygote_jni() {
     }
 }
 
+// In every app child: put the original natives back. Each non-null entry was found and checked
+// native when it was hooked, so RegisterNatives can take them as they are (ART checks again);
+// no reflection, no method lookups. If ART refuses, libzygisk stays mapped: our hooks may still
+// be registered.
 void HookContext::restore_zygote_hook(JNIEnv *env) {
-    hook_zygote_table(env, zygote_methods);
+    char buf[zygote_sigs_unpacked];
+    JNINativeMethod restore[std::tuple_size_v<decltype(zygote_methods)>];
+    size_t n = 0;
+    char *p = buf;
+    for (const auto &m : zygote_methods) {
+        if (m.fnPtr == nullptr) continue;
+        restore[n++] = {m.name, p, m.fnPtr};
+        p = jni_sig_unpack(m.signature, p);
+    }
+    if (n == 0) return;
+#ifndef NDEBUG
+    timespec t0{}, t1{};
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+#endif
+    jclass clazz = env->FindClass(kZygote);
+    if (clazz == nullptr || env->RegisterNatives(clazz, restore, static_cast<jint>(n)) != JNI_OK) {
+        env->ExceptionClear();
+        LOGE("restoring the Zygote natives failed; keeping libzygisk mapped");
+        should_unmap = false;
+    }
+    if (clazz != nullptr) env->DeleteLocalRef(clazz);
+#ifndef NDEBUG
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    LOGV("restored %zu Zygote natives in %ld us", n,
+         (t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000);
+#endif
 }
 
 // -----------------------------------------------------------------
