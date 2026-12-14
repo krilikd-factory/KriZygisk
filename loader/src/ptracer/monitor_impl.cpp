@@ -13,6 +13,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 
 #include "daemon.hpp"
 #include "files.hpp"
@@ -75,6 +76,13 @@ bool AppMonitor::is_intentionally_detached() const {
 void AppMonitor::mark_hyos_spawner_ready() {
     hyos_spawner_ready_ = true;
     detach_timer_.Disarm();
+}
+
+// Kept once: a Zygote restart later in the boot does not move the boot timeline.
+void AppMonitor::mark_milestone(long &ms) {
+    if (ms >= 0) return;
+    struct timespec ts {};
+    if (clock_gettime(CLOCK_BOOTTIME, &ts) == 0) ms = ts.tv_sec * 1000L + ts.tv_nsec / 1000000;
 }
 
 // A new Zygote (boot or restart): wait for its system_server before letting init go again.
@@ -397,6 +405,12 @@ void AppMonitor::update_status() {
     if (gate_fallback_) {
         installed_status += "\nmonitor_gate_fallback=";
         installed_status += gate_fallback_;
+    }
+    if (zygote_injected_ms_ >= 0) {
+        installed_status += "\nmonitor_zygote_injected_ms=" + std::to_string(zygote_injected_ms_);
+    }
+    if (system_server_ms_ >= 0) {
+        installed_status += "\nmonitor_system_server_ms=" + std::to_string(system_server_ms_);
     }
     installed_status += '\n';
     write_abi_status_section(installed_status, d_status);
@@ -935,6 +949,7 @@ void AppMonitor::SocketHandler::HandleEvent([[maybe_unused]] EventLoop &loop, ui
         }
         case ZYGOTE_INJECTED:
             monitor_.get_abi_manager().notify_injected();
+            monitor_.mark_milestone(monitor_.zygote_injected_ms_);
             monitor_.update_status();
             monitor_.try_auto_detach_init();
             break;
@@ -955,6 +970,8 @@ void AppMonitor::SocketHandler::HandleEvent([[maybe_unused]] EventLoop &loop, ui
         case SYSTEM_SERVER_STARTED:
             monitor_.get_abi_manager().notify_system_server_started();
             monitor_.mark_system_server_started();
+            monitor_.mark_milestone(monitor_.system_server_ms_);
+            monitor_.update_status();
             LOGV("system server started, crash-loop counter cleared");
             monitor_.try_auto_detach_init();
             break;

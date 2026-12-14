@@ -238,6 +238,10 @@ private:
     // Exec gate mode: disarm the gate once Zygote is injected, arm it again when Zygote dies.
     void try_idle_gate();
     void mark_system_server_started() { system_server_started_ = true; }
+    // The boot timeline: CLOCK_BOOTTIME of the first injection / system_server of this run.
+    void mark_milestone(long &ms);
+    long zygote_injected_ms_ = -1;
+    long system_server_ms_ = -1;
     void mark_hyos_spawner_ready();
     void reset_boot_milestones();
     void on_zygote_exit(pid_t pid);

@@ -489,6 +489,21 @@ rm -f "$PB/stat"; printf '#!/bin/sh\necho magisk >> "%s"\necho value=0\n' "$J" >
 ok "PB7 with a magisk binary it is asked once" '[ "$(nj magisk)" = 1 ] && [ "$(cat "$T/boot_rc")" = 1 ]'
 rm -rf "$PB" "$J" "$T/mods"/q*; rm -f "$T/props/ro.product.cpu.abi" "$W/config.prop"
 
+# Boot timeline: post-fs-data resets it, each stage appends PHASE=uptime, with builtins only.
+echo "7.25 1.00" > "$T/up"; export KZ_UPTIME="$T/up"
+echo stale=1 > "$W/boot_timeline.status"; echo tl1 > "$T/boot_id"; run boot >/dev/null 2>&1 || :
+ok "TL1 boot resets the timeline: pfd_start then pfd_end" '[ "$(cat "$W/boot_timeline.status")" = "$(printf "pfd_start=7.25\npfd_end=7.25")" ]'
+echo "9.50 1.00" > "$T/up"; run service >/dev/null 2>&1 || :
+echo "21.04 3.00" > "$T/up"; run boot-completed
+ok "TL2 service and boot-completed append in order" '[ "$(cat "$W/boot_timeline.status")" = "$(printf "pfd_start=7.25\npfd_end=7.25\nservice_start=9.50\nboot_completed=21.04")" ]'
+echo other > "$T/boot_id"; run boot-completed; echo tl1 > "$T/boot_id"
+ok "TL3 boot-completed of another boot does not append" '[ "$(grep -c boot_completed "$W/boot_timeline.status")" = 1 ]'
+healthy; printf 'pfd_start=7.25\npfd_end=7.37\nboot_completed=21.04\n' > "$W/boot_timeline.status"
+echo monitor_zygote_injected_ms=12345 >> "$W/module.prop"; st
+ok "TL4 Action: post-fs-data duration, Zygote and completion times" 'grep -q " Boot post-fs-data 120 ms, Zygote 12.3 s, completed 21.0 s " <<<"$(flat "$out")"'
+ok "TL5 json carries the timeline" 'run json | grep -q "\"boot_timeline.status\":{\"_mtime\":[0-9]*,\"pfd_start\":\"7.25\""'
+rm -f "$W/boot_timeline.status"; unset KZ_UPTIME
+
 healthy; printf 'schema=1\nreporter=system_server\nmodule=modA|loaded\nmodule=modS|skipped\ncost.modA=1234\n' > "$T/work/modules.status"; st
 ok "SK1 a module kept out of system_server by scope reads as skipped, still working" 'grep -qx -- "- skipped    modS" <<<"$out" && grep -qx "Modules system_server: 2" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ]'
 

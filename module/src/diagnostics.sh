@@ -12,6 +12,7 @@
 #                                  before 1 it loads the exec gate kernel module the user put
 #                                  into /data/adb/krizygisk/exec_gate, if any (lkm below)
 #   diagnostics.sh safe-now        exit 0 when this boot runs in safe mode (later boot stages)
+#   diagnostics.sh service         service.sh: the boot timeline, then safe-now
 #   diagnostics.sh guard-clear     leave safe mode; KriZygisk starts again after a reboot
 #   diagnostics.sh status          human-readable status (the Action button)
 #   diagnostics.sh export          build a report archive in /sdcard/Download (on request only)
@@ -60,6 +61,14 @@ boot_id() { printf '%s\n' "$BID"; }
 # busybox awk when there is one (Magisk runs module scripts with it anyway), else plain awk.
 # Only the commands that print something need it (set in the dispatch at the end).
 awk_init() { AWK="$(ls -d /data/adb/*/busybox /data/adb/*/bin/busybox 2>/dev/null | head -1) awk"; }
+# The boot timeline: PHASE=SECONDS lines (/proc/uptime) in boot_timeline.status, from
+# post-fs-data to boot completed; the monitor adds when Zygote was injected and system_server
+# started. Builtins only: it costs post-fs-data no process.
+tl() {
+  up=; { read -r up _ < "${KZ_UPTIME:-/proc/uptime}"; } 2>/dev/null
+  [ "$2" = reset ] && { : > "$WD/boot_timeline.status"; } 2>/dev/null
+  { echo "$1=$up" >> "$WD/boot_timeline.status"; } 2>/dev/null
+}
 # boot.state into S_boot_id, S_completed, S_failed, S_active (write_state keeps them current).
 load_state() {
   S_boot_id= S_completed= S_failed= S_active=
@@ -155,6 +164,7 @@ boot_completed() {
   rm -f "$DIAG_ROOT/exec_gate/pending"
   load_state
   [ "$S_boot_id" = "$BID" ] || return 0
+  tl boot_completed
   write_state "$BID" 1 0 "$S_active"
 }
 
@@ -407,6 +417,13 @@ status() {
   esac; fi
   if [ "$sus" ]; then [ "$pm" = '+' ] && pm='!'; WARN=1; pv="$pv; $(L 'приостановлены до перезагрузки' 'suspended until reboot'): $sus"
     note "$(L 'Приостановленные модули роняли Zygote в этой загрузке; после перезагрузки они попробуют снова.' 'Suspended modules crashed Zygote in this boot; they try again after a reboot.')"; fi
+  # --- boot timeline: how long post-fs-data blocked the boot, when Zygote was injected -----------
+  tv=$(LC_ALL=C $AWK -F= -v z="$(value "$rp" monitor_zygote_injected_ms)" -v ru="$LRU" '
+{t[$1]=$2}
+END{if(("pfd_start" in t)&&("pfd_end" in t))s=sprintf("post-fs-data %d %s",(t["pfd_end"]-t["pfd_start"])*1000+.5,ru?"мс":"ms")
+if(z!="")s=s(s?", ":"")sprintf("Zygote %.1f %s",z/1000,ru?"с":"s")
+if("boot_completed" in t)s=s(s?", ":"")sprintf("%s %.1f %s",ru?"загружено":"completed",t["boot_completed"],ru?"с":"s")
+print s}' "$WD/boot_timeline.status" 2>/dev/null)
   # --- safe resetprop (OnePlus): the last boot pass, as its status file says ---------------------
   srf="$WD/safe-resetprop.status"; sst=$(value "$srf" state)
   sa=$(value "$srf" applied); so=$(value "$srf" already_ok); sk=$(value "$srf" skipped_absent); se=$(value "$srf" errors)
@@ -461,6 +478,7 @@ status() {
     row "$um" "$(L 'Размонтирование' 'Unmounting')" "$uv"
     row "$pm" "$(L 'Защита от сбоев' 'Crash protection')" "$pv"
     row "$srm" "$(L 'Свойства OnePlus' 'OnePlus props')" "$srv"
+    [ "$tv" ] && row - "$(L 'Загрузка' 'Boot')" "$tv"
     echo
     if [ -f "$msf" ]; then
       echo "$(L 'Модули' 'Modules') ${reporter:-system_server}: $mcount"
@@ -639,7 +657,7 @@ selftest() {
 
 case "$1" in status|export|sigs|json|selftest) awk_init ;; esac
 case "$1" in
-  boot) capture >/dev/null 2>&1; guard ;;
+  boot) tl pfd_start reset; capture >/dev/null 2>&1; guard; r=$?; tl pfd_end; exit $r ;;
   capture) capture ;;
   boot-completed) boot_completed ;;
   status) status; exit $? ;;
@@ -648,9 +666,10 @@ case "$1" in
   json) status_json ;;
   guard) guard ;;
   safe-now) safe_now ;;
+  service) tl service_start; safe_now ;;
   guard-clear) guard_clear ;;
   scope|ev) c=$1; shift; $c "$@" ;;
   allow) allow "$2" ;;
   selftest) selftest "$2" ;;
-  *) echo "usage: diagnostics.sh boot|capture|boot-completed|guard|safe-now|guard-clear|status|export" >&2; exit 2 ;;
+  *) echo "usage: diagnostics.sh boot|capture|boot-completed|guard|safe-now|service|guard-clear|status|export" >&2; exit 2 ;;
 esac

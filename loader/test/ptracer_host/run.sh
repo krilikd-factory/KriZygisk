@@ -182,6 +182,7 @@ if want normal; then
     check "status: monitor tracing" grep -qx 'monitor_status=tracing' <(status)
     check "status: Zygote injected" grep -q '^zygote_64_status=.*injected' <(status)
     check "status: no gate fallback without a gate" bash -c "! grep -q monitor_gate_fallback '$R$WORK/module.prop'"
+    check "status: boot timeline, Zygote injected at (ms)" grep -qE '^monitor_zygote_injected_ms=[0-9]+$' <(status)
     # app_process64 without --zygote, and another program, are let go untouched.
     ctl spawn tool /system/bin/app_process64 /system/bin com.example.Tool
     check "a non-Zygote app_process64 runs" wait_line events.log "^alive [0-9]+ other$" 5
@@ -249,6 +250,7 @@ if want release; then
     check "init released after boot (system_server up)" tracer_is 0
     check "monitor_mode is ptrace_init_detached" bash -c "for i in \$(seq 40); do [ \"\$(head -n1 '$R$WORK/monitor_mode' 2>/dev/null)\" = ptrace_init_detached ] && exit 0; sleep 0.1; done; exit 1"
     check "status: detached" grep -qx 'monitor_status=detached' <(status)
+    check "status: boot timeline, system_server after the injection" bash -c "z=\$(sed -n 's/^monitor_zygote_injected_ms=//p' '$R$WORK/module.prop'); s=\$(sed -n 's/^monitor_system_server_ms=//p' '$R$WORK/module.prop'); [ -n \"\$z\" ] && [ -n \"\$s\" ] && [ \"\$s\" -ge \"\$z\" ]"
     ctl kill z1 9
     check "Zygote exit takes init back" tracer_is "$(pid_of monitor)"
     check "the next Zygote is injected" zygote_injected z2
