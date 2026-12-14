@@ -7,6 +7,18 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v3.9
+
+**A module that throws a C++ exception out of its code no longer crashes Zygote or the app, and Zygote waits a little less for the injector at every start.**
+
+- 🛡 A throwing module no longer crashes Zygote or the app
+- ⚡ Zygote start
+- 🔭 Upstream
+- 🍃 Size
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v3.9.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v3.9)
+
 ## 🧬 KriZygisk v3.8
 
 **DenyList and excluded apps no longer see module mounts made after boot, the ZN hook API refuses two unsafe calls instead of crashing or removing another module's hook, and ZNNext is recognised by the installer.**
