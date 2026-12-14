@@ -21,6 +21,7 @@
 #include "jni_sigs.hpp"
 #include "jni_variants.hpp"
 #include "logging.hpp"
+#include "maps_trim.hpp"
 #include "misc.hpp"
 #include "module.hpp"
 #include "module_loader.hpp"
@@ -41,6 +42,12 @@ std::vector<lsplt::MapInfo> scan_map_infos() {
 }
 
 static std::vector<lsplt::MapInfo> safe_scan_map_infos() { return scan_map_infos(); }
+
+// Called once after the ZygoteInit rescan and once after hook_unloader (the order differs between
+// a normal start and the late path trigger_zygote_hooks). The second call trims the cache.
+static void map_scan_done() {
+    if (--g_hook->map_scans_left == 0) trim_map_infos(g_hook->cached_map_infos, g_hook->plt_backup);
+}
 
 // *********************
 // Zygisk Bootstrapping
@@ -125,6 +132,7 @@ DCL_HOOK_FUNC(static char *, strdup, const char *str) {
             if (zygote_hooked.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
                 g_hook->hook_zygote_jni();
                 g_hook->cached_map_infos = safe_scan_map_infos();
+                map_scan_done();
             }
         }
     }
@@ -214,6 +222,7 @@ DCL_HOOK_FUNC(int, property_get, const char *key, char *value, const char *defau
                 }
             }
         }
+        map_scan_done();
     }
     return old_property_get(key, value, default_value);
 }

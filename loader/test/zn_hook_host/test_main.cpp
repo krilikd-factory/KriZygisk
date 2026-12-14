@@ -42,6 +42,7 @@
 
 #include "config_prop.hpp"
 #include "linker.hpp"
+#include "maps_trim.hpp"
 #include "zn_hook.hpp"
 
 using zn::hook::PltEngine;
@@ -1381,6 +1382,70 @@ static void t_spawner_plt_cleanup() {
     CHECK(fixtureMapsRestored());
 }
 
+// KZ40-2: Zygote's maps cache is trimmed to the hooked libraries' lines; LSPlt must still undo
+// a hook against the trimmed copy, byte for byte, as restore_plt_hook does in every app.
+static void t_maps_trim_unhook() {
+    Lib u = openLib(fx("libfx_user_a.so"));
+    CHECK(u.call && u.base);
+    auto st = slotsOf(u, "fx_target");
+    CHECK(st.size() == 1);
+    const uintptr_t t0 = slotValue(st);
+    dev_t dev = 0;
+    ino_t ino = 0;
+    CHECK(fileIdAt(u.base, &dev, &ino));
+    std::vector<std::tuple<dev_t, ino_t, const char*, void**>> backup;
+    backup.emplace_back(dev, ino, "fx_target", &g_orig[1]);
+    CHECK(lsplt::RegisterHook(dev, ino, "fx_target", (void*)h1, &g_orig[1]));
+    auto maps = lsplt::MapInfo::Scan();
+    CHECK(lsplt::CommitHook(maps));
+    CHECK(u.call(1) == 102 && slotValue(st) != t0);
+    maps = lsplt::MapInfo::Scan();  // the later full rescan (hook_unloader / ZygoteInit)
+    const size_t full = maps.size();
+    trim_map_infos(maps, backup);
+    NOTE("maps %zu -> %zu lines\n", full, maps.size());
+    CHECK(!maps.empty() && maps.size() <= 8 && maps.size() * 3 < full);
+    for (const auto& m : maps)
+        CHECK((m.dev == dev && m.inode == ino) || (m.inode == 0 && (m.perms & PROT_WRITE)));
+    CHECK(maps.capacity() == maps.size());
+    CHECK(lsplt::RegisterHook(dev, ino, "fx_target", g_orig[1], nullptr));
+    CHECK(lsplt::CommitHook(maps, true));
+    CHECK(slotValue(st) == t0);
+    CHECK(u.call(1) == 2);
+}
+
+// The trim rule itself on a made-up map: continuation lines, the stack line, everything else out.
+static void t_maps_trim_rules() {
+    using M = lsplt::MapInfo;
+    const uint8_t r = PROT_READ, rw = PROT_READ | PROT_WRITE, rx = PROT_READ | PROT_EXEC;
+    std::vector<M> maps = {
+            {0x1000, 0x2000, r, true, 0, 7, 11, "/system/lib64/libandroid_runtime.so"},
+            {0x2000, 0x3000, rx, true, 0x1000, 7, 11, "/system/lib64/libandroid_runtime.so"},
+            {0x3000, 0x4000, rw, true, 0x2000, 7, 11, "/system/lib64/libandroid_runtime.so"},
+            {0x4000, 0x5000, rw, true, 0, 0, 0, ""},                      // continuation
+            {0x5000, 0x6000, rw, true, 0, 0, 0, "[anon:.bss]"},           // continuation of it
+            {0x7000, 0x8000, rw, true, 0, 0, 0, ""},                      // gap: not ours
+            {0x8000, 0x9000, r, true, 0, 7, 12, "/system/lib64/libc.so"},
+            {0x9000, 0xa000, rw, true, 0x1000, 7, 12, "/system/lib64/libc.so"},
+            {0xa000, 0xb000, rw, true, 0, 0, 0, ""},                      // libc's: out
+            {0xb000, 0xc000, r, true, 0, 7, 13, "/apex/com.android.art/lib64/libart.so"},
+            {0xc000, 0xd000, rw, true, 0, 0, 0, ""},                      // after r--: out
+            {0xd000, 0xe000, rw, true, 0, 0, 0, "[anon:stack_and_tls:main]"},
+            {0xe000, 0xf000, rw, true, 0, 0, 0, "[anon:stack_and_tls:main]"},  // only the first
+            {0xf000, 0x10000, rw, false, 0, 0, 0, "/dev/ashmem/x"},
+    };
+    std::vector<std::tuple<dev_t, ino_t, const char*, void**>> backup = {
+            {7, 11, "fork", nullptr}, {7, 11, "strdup", nullptr}, {7, 13, "pthread_attr_setstacksize", nullptr}};
+    trim_map_infos(maps, backup);
+    std::vector<uintptr_t> starts;
+    for (const auto& m : maps) starts.push_back(m.start);
+    const std::vector<uintptr_t> want = {0x1000, 0x2000, 0x3000, 0x4000, 0x5000, 0xb000, 0xd000};
+    CHECK(starts == want);
+    CHECK(maps.size() == 7 && maps[4].path == "[anon:.bss]" && maps[6].path == "[anon:stack_and_tls:main]");
+    std::vector<std::tuple<dev_t, ino_t, const char*, void**>> none;
+    trim_map_infos(maps, none);
+    CHECK(maps.size() == 1 && maps[0].start == 0xd000);
+}
+
 // S2 the inline fallback of the same cleanup: hooked in the "spawner", unhooked in the
 // forked child with the hook function as the caller. With the patch refused in the child
 // (an app domain without execmod) nothing is written and nothing faults.
@@ -1536,6 +1601,8 @@ int main(int argc, char** argv) {
     tests.push_back({"spawner_inline_cleanup/ok", [] { t_spawner_inline_cleanup(false); }});
     tests.push_back({"spawner_inline_cleanup/refused", [] { t_spawner_inline_cleanup(true); }});
     tests.push_back({"api_guards", t_api_guards});
+    tests.push_back({"maps_trim_unhook/lsplt", t_maps_trim_unhook});
+    tests.push_back({"maps_trim_rules", t_maps_trim_rules});
     std::vector<std::string> names;
     for (const auto& t : tests) names.push_back(t.name);
 

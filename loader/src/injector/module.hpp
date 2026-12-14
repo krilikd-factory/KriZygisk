@@ -370,6 +370,7 @@ struct HookContext {
     // The kernel owns per-app unmounting (PROCESS_KERNEL_HIDING seen): Zygote is left as is.
     bool kernel_hiding = false;
     std::vector<lsplt::MapInfo> cached_map_infos = {};
+    uint8_t map_scans_left = 2; // full rescans still to come before the cache is trimmed
     std::vector<std::tuple<dev_t, ino_t, const char *, void **>> plt_backup;
     std::vector<mount_info> zygote_traces;
 
