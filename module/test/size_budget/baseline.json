@@ -76,7 +76,7 @@
   "emulated-soft-reboot.sh": 225,
   "hotinstall.sh": 519,
   "late-load.sh": 223,
-  "lib/x86_64/libzygisk.so": 348560,
+  "lib/x86_64/libzygisk.so": 348576,
   "lib/x86_64/libzygisk_ptrace.so": 87216,
   "module.prop": 356,
   "post-fs-data.sh": 341,
