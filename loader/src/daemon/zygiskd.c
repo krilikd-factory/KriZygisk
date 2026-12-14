@@ -1302,6 +1302,8 @@ static bool module_allowed(struct module *m, uint32_t uid, char *const sc[2], co
         free(x);
         if (atomic_exchange(&m->dormant, z) != z) *flipped = true;
         ok = !z;
+    } else if (atomic_exchange(&m->dormant, false)) {
+        *flipped = true; // disabled/removed while dormant: drop the stale dormant.<id> line
     }
     free(d);
     for (int i = 0; ok && i < 2; i++)

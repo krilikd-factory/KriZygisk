@@ -557,8 +557,13 @@ static void module_scope_and_hot_enable(void) {
     CHECK(served(1010999, "modA") == 1, "a woken module is not served");
     struct fcheck still = {ms, "dormant."};
     CHECK(wait_for(3000, file_lacks, &still), "dormant line stayed:\n%s", get(ms));
+    // Dormant, then marked for removal: the dormant line goes with the next request.
+    put(dz, "");
+    CHECK(served(1010999, "modA") == 0);
+    wait_file_has(ms, "\ndormant.modA=1\n", 3000);
     put(rem, "");
     CHECK(served(1010999, "modA") == 0, "a module marked for removal is served");
+    CHECK(wait_for(3000, file_lacks, &still), "dormant line stayed after remove:\n%s", get(ms));
     free(dis), free(rem), free(sp), free(sa), free(dz), free(ms);
     stop(&w);
 }
