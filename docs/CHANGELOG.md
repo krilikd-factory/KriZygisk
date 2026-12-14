@@ -9,6 +9,7 @@
 - ⏱ Boot timeline in the Action status: how long post-fs-data blocked the boot, when Zygote was injected and when the boot completed (`boot_timeline.status`, `monitor_zygote_injected_ms`).
 - 📊 Memory estimate per module: writable pages of each Zygisk module (`mem.<id>` in modules.status, the whole image with `anonymous_memory=1`), shown in the WebUI as `~N KB`.
 - 🔭 Upstream review moved to ZNNext `65fbc29`; what was left out and why: UPSTREAM.md.
+- 📦 Installed size against v3.9: arm64 +4,480 B, armeabi-v7a +4,552, x86_64 +4,720, riscv64 +4,192 (baseline refreshed with KZ_SIZE_ALLOW_GROWTH).
 
 ---
 
@@ -19,6 +20,7 @@
 - ⏱ Таймлайн загрузки в статусе Action: сколько post-fs-data задерживал загрузку, когда внедрена Zygote и когда загрузка завершилась (`boot_timeline.status`, `monitor_zygote_injected_ms`).
 - 📊 Оценка памяти каждого модуля: записываемые страницы Zygisk-модуля (`mem.<id>` в modules.status, весь образ при `anonymous_memory=1`), в WebUI — `~N КБ`.
 - 🔭 Сверка с апстримами доведена до ZNNext `65fbc29`; что не взято и почему — в UPSTREAM.md.
+- 📦 Установленный размер против v3.9: arm64 +4 480 Б, armeabi-v7a +4 552, x86_64 +4 720, riscv64 +4 192 (базовая линия обновлена через KZ_SIZE_ALLOW_GROWTH).
 
 ---
 
