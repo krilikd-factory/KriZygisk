@@ -265,7 +265,9 @@ NeoZygisk — JingMatrix and contributors. NyaZygisk — NkBe and contributors. 
 changes above on top of their work. Crash protection, per-module results, the DenyList mode,
 the diagnostics bundle, the dmesg mirror and the module-callback exception boundary (v3.9) follow
 ideas of YukiZygisk (Rouyashiki developers, Apache-2.0, https://github.com/Rouyashiki/YukiZygisk);
-no YukiZygisk code is included.
+no YukiZygisk code is included. The daemon's fallback for kernels without `memfd_create` (v4.0)
+follows an idea of ZNNext (https://github.com/VeryBaaad/ZNNext, `65fbc29`); no ZNNext code is
+included.
 
 ## YukiPLT 192e931 (from `289d10b`)
 
@@ -619,6 +621,45 @@ are already restored on every failed call before the detach.
 Also in this release, not from an upstream: the ptracer no longer reads `/proc/<pid>/maps` of a
 Zygote stopped at its entry point once more than it needs (the first read was never used): one
 parse less on every Zygote start, 0.13-0.7 ms on the build host for 190-940 lines of maps.
+
+## Upstream review for v4.0 (2026-12-14)
+
+ZNNext `c23132d`..`65fbc29` (GPL-3.0 with the permissive DCLPL-2.0), YukiZygisk `d80f608` checked
+again, and ReZygisk `e7a66f5` (AGPL-3.0: ideas only; inside the range reviewed for v3.8, its decision
+recorded here). Nothing new in ReZygisk, NeoZygisk or NyaZygisk.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| ZNNext `65fbc29` support Linux 3.4 and above | The idea, written anew in C (no ZNNext code). When `memfd_create` fails with `ENOSYS` or `EINVAL` (kernels before 3.17, or with a partial backport), `create_library_fd` serves the module from a file made with `mkostemp(O_CLOEXEC)` in the daemon's own work directory and unlinked at once. ZNNext uses `/data/local/tmp`; the work directory carries the label Zygote may map executable. Seals cannot be set on such a file (the existing warning); the shared flag cache stays off on these kernels, as since v3.8. Host test `e2e::read_modules_no_memfd_fallback` (`__wrap_syscall` answers `ENOSYS`). | `EOPNOTSUPP`/`ENOTSUP` are not taken as "no memfd": they mean a flag was refused, not a missing syscall. ZNNext's other 3.4 changes concern its own loader. Not tried on a 3.10 phone; whether sepolicy or seccomp blocks anything else there is unchecked. |
+| YukiZygisk `4f9dfea` stop child initialization on JNI descriptor errors | Partly: only the `NULL` check in `ZygiskContext::sanitize_fds`. `GetIntArrayElements` returns `NULL` on out-of-memory with an exception pending; the copy was used unchecked, a SIGSEGV inside libzygisk. Now it returns and the platform's own code fails the fork. | The rest of the commit guards YukiZygisk's own fork-failure path, which KriZygisk does not have (see v3.9). |
+| YukiZygisk `623f8ff`, `2267fcd`, `0e30f32`, `f9514cf`, `0eb26c9`, `d80f608`; ZNNext `3d3ea73`, `1e87d8a`, `3f420d5` | - | As in the v3.9 review: no writes to library text here and their fix needs their kernel `prctl`; a new dependency that fixes nothing; KriZygisk is `-fno-exceptions`; KriZygisk's ELF image owns its mapping; their LKM; own linker already; their plugin system; version bumps. ZNNext's dependabot bumps: KriZygisk has no npm or Cargo dependencies. |
+| ReZygisk `e7a66f5` move ART method pages aside while hooking | - | Its stated purpose is to avoid a detection; hiding from detector apps is out of KriZygisk's scope. KriZygisk's Zygote hooks are PLT and JNI table hooks, not writes to ART method pages. |
+
+Considered for v4.0 and not done: config.prop flags through shared memory (a daemon/loader
+protocol change for 10-40 us per fork, the file is read anyway); scope files held in memory (two
+quick `ENOENT` while there are none, useful only with the next item); starting apps outside every
+module's scope without asking the daemon (needs a scope watcher, cache invalidation by scope and
+ZN modules, and a stale cache would keep a module from loading; next version); two daemon threads
+instead of four (EMFILE back-off, pool rules and config reload order at risk for about 32 KB of
+kernel memory); a RELRO shared between processes (weakens module ASLR, trusts RELRO pages across
+processes, incompatible with `anonymous_memory`).
+
+Also in this release, not from an upstream:
+- Zygote's maps cache keeps only what the hook unloader needs once both scans (hook unloader
+  and the ZygoteInit rescan) are done: the libraries with PLT hooks, their anonymous rw
+  continuations and the main thread's stack line. LSPlt copies the vector by value in every
+  `CommitHook`, including `restore_plt_hook` in each child. Host tests `maps_trim_*` in
+  `zn_hook_host`.
+- The Zygote JNI table is looked up as static methods first (all of Zygote's natives are static),
+  so ART throws no `NoSuchMethodError` per method; the restore in each child registers the saved
+  natives directly instead of going through reflection, and a failed restore keeps libzygisk
+  mapped (`should_unmap=false`) instead of unloading code still referenced.
+- post-fs-data (diagnostics.sh boot) reads its files with the shell's own `read`/`case` and hashes a
+  Zygisk module again only when its versionCode, ctime or size changed (one `stat -c '%z %s %n'`):
+  16 external commands instead of 102 on the second boot of a 20-module test set.
+- Boot timeline (boot_timeline.status, monitor_zygote_injected_ms/monitor_system_server_ms) and a
+  per-module memory estimate (mem.<id> in modules.status, from the module's writable PT_LOAD
+  segments, or all of them with `anonymous_memory=1`).
 
 ## Updating the hook engines (manual workflow)
 

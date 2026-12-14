@@ -39,8 +39,8 @@
   },
   "ZNNext": {
     "repo": "VeryBaaad/ZNNext",
-    "reviewed": "c23132d",
+    "reviewed": "65fbc29",
     "reviewed_on": "2026-12-14",
-    "why": "Zygisk Next-compatible loader (id zygisknextsu) that loads ZN modules itself; hook API fixes (pltHook alignment, inlineUnhook ownership) ported in v3.8; its custom linker backends (3d3ea73) not needed."
+    "why": "Zygisk Next-compatible loader (id zygisknextsu) that loads ZN modules itself; hook API fixes (pltHook alignment, inlineUnhook ownership) ported in v3.8; its custom linker backends (3d3ea73) not needed; the no-memfd fallback (65fbc29) taken as an idea in v4.0."
   }
 }
