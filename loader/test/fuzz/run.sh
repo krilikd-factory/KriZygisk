@@ -27,7 +27,7 @@ EXT="$SRC/external"
 "$CC" "${SAN[@]}" -std=gnu18 -D_GNU_SOURCE -DZD_HOST_TEST -DZKSU_VERSION=\"fuzz\" -w \
     -I"$ZD/shim" -I"$SRC/daemon" "$HERE/fuzz_daemon.c" \
     "$SRC/daemon/settings.c" "$SRC/daemon/util.c" "$SRC/daemon/ipc.c" "$ZD/host_shim.c" \
-    -ldl -pthread -o "$OUT/fuzz_daemon"
+    -Wl,--wrap=syscall -ldl -pthread -o "$OUT/fuzz_daemon"
 objs=()
 for x in xz_dec_lzma2 xz_dec_stream xz_dec_bcj; do
     "$CC" -g -O1 -fno-omit-frame-pointer -fsanitize=fuzzer-no-link,address,undefined -c -w \

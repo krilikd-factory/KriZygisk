@@ -1,6 +1,6 @@
 # KriZygisk
 
-## v4.0
+## v4.0.1
 
 - ⚡ Boot: the blocking post-fs-data step reads its files with the shell itself and hashes a Zygisk module again only when its version, ctime or size changed: 16 external commands instead of 102 on the second boot of a 20-module test set, no `sha256sum` at all.
 - 🍃 Each app: Zygote's maps cache keeps only the hooked libraries once the hooks are set (51 lines down to 5 in the host test), and every app restores Zygote's JNI natives directly instead of through reflection; Zygote's natives are looked up as static first, so ART throws no `NoSuchMethodError` per method at boot. A failed restore keeps libzygisk loaded instead of unloading code still in use.
@@ -10,6 +10,7 @@
 - 📊 Memory estimate per module: writable pages of each Zygisk module (`mem.<id>` in modules.status, the whole image with `anonymous_memory=1`), shown in the WebUI as `~N KB` for a loaded module.
 - 🔭 Upstream review moved to ZNNext `65fbc29`; what was left out and why: UPSTREAM.md.
 - 📦 Installed size against v3.9: arm64 +4,560 B, armeabi-v7a +5,068, x86_64 +4,800, riscv64 +4,304 (baseline refreshed with KZ_SIZE_ALLOW_GROWTH).
+- 🩹 v4.0.1: the Boot row of the Action status was empty with busybox awk (the root manager's awk on the phone); the host test of the fuzz harness links again.
 
 ---
 
@@ -21,6 +22,7 @@
 - 📊 Оценка памяти каждого модуля: записываемые страницы Zygisk-модуля (`mem.<id>` в modules.status, весь образ при `anonymous_memory=1`), в WebUI — `~N КБ` у загруженного модуля.
 - 🔭 Сверка с апстримами доведена до ZNNext `65fbc29`; что не взято и почему — в UPSTREAM.md.
 - 📦 Установленный размер против v3.9: arm64 +4 560 Б, armeabi-v7a +5 068, x86_64 +4 800, riscv64 +4 304 (базовая линия обновлена через KZ_SIZE_ALLOW_GROWTH).
+- 🩹 v4.0.1: строка «Загрузка» в статусе Action была пустой с busybox awk (им пользуется root-менеджер на телефоне); fuzz-сборка в CI снова линкуется.
 
 ---
 

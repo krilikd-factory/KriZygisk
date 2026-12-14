@@ -421,8 +421,8 @@ status() {
   tv=$(LC_ALL=C $AWK -F= -v z="$(value "$rp" monitor_zygote_injected_ms)" -v ru="$LRU" '
 {t[$1]=$2}
 END{if(("pfd_start" in t)&&("pfd_end" in t))s=sprintf("post-fs-data %d %s",(t["pfd_end"]-t["pfd_start"])*1000+.5,ru?"мс":"ms")
-if(z!="")s=s(s?", ":"")sprintf("Zygote %.1f %s",z/1000,ru?"с":"s")
-if("boot_completed" in t)s=s(s?", ":"")sprintf("%s %.1f %s",ru?"загружено":"completed",t["boot_completed"],ru?"с":"s")
+if(z!="")s=s (s?", ":"") sprintf("Zygote %.1f %s",z/1000,ru?"с":"s")
+if("boot_completed" in t)s=s (s?", ":"") sprintf("%s %.1f %s",ru?"загружено":"completed",t["boot_completed"],ru?"с":"s")
 print s}' "$WD/boot_timeline.status" 2>/dev/null)
   # --- safe resetprop (OnePlus): the last boot pass, as its status file says ---------------------
   srf="$WD/safe-resetprop.status"; sst=$(value "$srf" state)
