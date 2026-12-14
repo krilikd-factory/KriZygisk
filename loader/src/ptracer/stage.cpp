@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <sys/wait.h>
 #include <sys/xattr.h>
 #include <unistd.h>
@@ -470,8 +471,18 @@ int stage_post_mount() {
     return result == RearmResult::Failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+bool boot_completed() {
+    char value[PROP_VALUE_MAX] = {};
+    return __system_property_get("sys.boot_completed", value) > 0 && strcmp(value, "1") == 0;
+}
+
 int stage_service(const std::string &moddir, bool rearm = true) {
-    run_spoof_props(moddir, "late", /*async=*/true);
+    // Before boot completes safe-resetprop.sh only records waiting_boot. Skip that pass when the
+    // real one follows: boot-completed.sh (KSU/APatch) or service.sh's resetprop -w (Magisk).
+    // A late or hot start after boot still runs it.
+    if (boot_completed() || !(caller_fans_out() || on_path("resetprop"))) {
+        run_spoof_props(moddir, "late", /*async=*/true);
+    }
 
     // ksud and apd run every enabled module's service.sh themselves, and announce themselves
     // through KSU and APATCH. Magisk runs only those of the modules it mounts, which leaves out

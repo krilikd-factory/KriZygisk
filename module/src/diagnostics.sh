@@ -31,16 +31,13 @@
 # exclusion list (package names).
 
 # The KZ_* overrides exist for the host tests (module/test/diagnostics/run.sh) only.
-# WD: the daemon's work directory (config.prop and the status files it publishes).
-WD="${KZ_WORK_DIR:-@WORK_DIRECTORY@}"
-DIAG_ROOT="${KZ_DIAG_ROOT:-/data/adb/krizygisk}"
-DIAG="$DIAG_ROOT/diag"
+# WD, DIAG_ROOT, DIAG, STATE, BID and the boot-state helpers: bootlib.sh (the late boot stages
+# source it alone).
+. "${0%/*}/bootlib.sh"
 TOMBSTONES="${KZ_TOMBSTONES:-/data/tombstones}"
 PSTORE="${KZ_PSTORE:-/sys/fs/pstore}"
-BOOT_ID_FILE="${KZ_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
 MODULES_DIR="${KZ_MODULES_DIR:-/data/adb/modules}"
 DOWNLOAD_DIR="${KZ_DOWNLOAD_DIR:-/sdcard/Download}"
-STATE="$DIAG/boot.state"
 PREV="$DIAG/prev_boot"
 MAX_PSTORE_BYTES=2097152
 # Boot guard: after this many boots in a row that ran KriZygisk and never completed, the next
@@ -55,28 +52,11 @@ MODULE_PROP="${KZ_MODULE_PROP:-${0%/*}/module.prop}"
 # and leaves external commands to what has to change something.
 nl='
 '
-BID=; { read -r BID < "$BOOT_ID_FILE"; } 2>/dev/null
 boot_id() { printf '%s\n' "$BID"; }
 # The system awk of Android 9 fails on these programs ("illegal jump type"): the root manager's
 # busybox awk when there is one (Magisk runs module scripts with it anyway), else plain awk.
 # Only the commands that print something need it (set in the dispatch at the end).
 awk_init() { AWK="$(ls -d /data/adb/*/busybox /data/adb/*/bin/busybox 2>/dev/null | head -1) awk"; }
-# The boot timeline: PHASE=SECONDS lines (/proc/uptime) in boot_timeline.status, from
-# post-fs-data to boot completed; the monitor adds when Zygote was injected and system_server
-# started. Builtins only: it costs post-fs-data no process.
-tl() {
-  up=; { read -r up _ < "${KZ_UPTIME:-/proc/uptime}"; } 2>/dev/null
-  [ "$2" = reset ] && { : > "$WD/boot_timeline.status"; } 2>/dev/null
-  { echo "$1=$up" >> "$WD/boot_timeline.status"; } 2>/dev/null
-}
-# boot.state into S_boot_id, S_completed, S_failed, S_active (write_state keeps them current).
-load_state() {
-  S_boot_id= S_completed= S_failed= S_active=
-  [ -f "$STATE" ] || return 0
-  while IFS== read -r k v; do
-    case "$k" in boot_id) S_boot_id=$v ;; completed) S_completed=$v ;; failed) S_failed=$v ;; active) S_active=$v ;; esac
-  done < "$STATE"
-}
 # The config.prop switches the boot path reads (whole lines, as grep -x matched them).
 load_cfg() {
   C_guard_off= C_canary= C_gate_off=
@@ -98,13 +78,6 @@ slurp() {
   while IFS= read -r l || [ "$l" ]; do F="$F$l$nl"; done < "$1"
 }
 
-prepare() {
-  mkdir -p "$DIAG" || return 1
-  chmod 0700 "$DIAG_ROOT" "$DIAG" 2>/dev/null
-  return 0
-}
-
-
 # Tombstones of Zygote / system_server written after the previous boot started.
 zygote_tombstones() {
   [ -f "$STATE" ] || return 0
@@ -114,11 +87,6 @@ zygote_tombstones() {
     [ "$(find "$t" -prune -newer "$STATE" 2>/dev/null)" ] || continue
     grep -qE '>>> (zygote|zygote64|system_server) <<<' "$t" 2>/dev/null && echo "$t"
   done
-}
-
-write_state() {
-  S_boot_id=$1 S_completed=$2 S_failed=$3 S_active=$4
-  printf 'boot_id=%s\ncompleted=%s\nfailed=%s\nactive=%s\n' "$@" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
 
 capture() {
@@ -157,15 +125,6 @@ capture() {
     fi
   fi
   write_state "$now_id" 0 "$failed" 1
-}
-
-boot_completed() {
-  prepare || return 0
-  rm -f "$DIAG_ROOT/exec_gate/pending"
-  load_state
-  [ "$S_boot_id" = "$BID" ] || return 0
-  tl boot_completed
-  write_state "$BID" 1 0 "$S_active"
 }
 
 guard_status() {
@@ -237,11 +196,6 @@ guard() {
   # This boot runs without KriZygisk; active=0 keeps it out of the boot guard's count.
   write_state "$BID" 0 "$failed" 0
   return 0
-}
-
-safe_now() {
-  load_state
-  [ "$S_boot_id" = "$BID" ] && [ "$S_active" = "0" ]
 }
 
 guard_clear() {

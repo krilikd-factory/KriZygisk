@@ -214,7 +214,7 @@ ok "usage error" '! run bogus 2>/dev/null'
 # Zygote signatures (K4): read from the device's framework with dexdump, matched against the
 # strings in libzygisk.so. The fake library knows two of the three: an unknown (future) layout
 # of nativeSpecializeAppProcess must say "none". A same-named method of another class is ignored.
-mkdir -p "$T/m/lib64"; cp "$SCRIPT" "$T/m/diagnostics.sh"
+mkdir -p "$T/m/lib64"; cp "$SCRIPT" "$T/m/diagnostics.sh"; cp "${SCRIPT%/*}/bootlib.sh" "$T/m/"
 printf 'x\0(III[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I\0(II[II[[IJJ)I\0' > "$T/m/lib64/libzygisk.so"
 printf '#!/bin/sh\necho "$@" >> "%s/dexdump.args"\ncat "%s/dexdump_zygote.txt"\n' "$T" "$HERE/fixtures" > "$T/bin/dexdump"; chmod +x "$T/bin/dexdump"
 rm -f "$T/getprop.log"
@@ -360,7 +360,7 @@ echo k8 > "$T/boot_id"; run capture; run guard
 ok "lkm: another Zygisk does not load it" '[ "$(ins)" = 0 ] && [ ! -e "$T/work/exec_gate_lkm" ]'
 rm -rf "$T/mods/rz"; echo k9 > "$T/boot_id"; lk
 ok "lkm: the next normal boot loads it" '[ "$(lres)" = "loaded android14-6.1" ] && [ "$(ins)" = 1 ]'
-ok "lkm: boot-completed clears pending" 'grep -q "rm -f \"\$DIAG_ROOT/exec_gate/pending\"" "$SCRIPT"'
+ok "lkm: boot-completed clears pending" 'grep -q "rm -f \"\$DIAG_ROOT/exec_gate/pending\"" "${SCRIPT%/*}/bootlib.sh"'
 
 rm -f "$T/work/monitor_mode" "$T/work/config.prop"; reset_lkm; rm -f "$T/bin/uname" "$T/bin/insmod" "$T/bin/sleep"
 unset KZ_GATE_DEV KZ_SYS_MODULE
@@ -509,6 +509,37 @@ echo monitor_zygote_injected_ms=12345 >> "$W/module.prop"; st
 ok "TL4 Action: post-fs-data duration, Zygote and completion times" 'grep -q " Boot post-fs-data 120 ms, Zygote 12.3 s, completed 21.0 s " <<<"$(flat "$out")"'
 ok "TL5 json carries the timeline" 'run json | grep -q "\"boot_timeline.status\":{\"_mtime\":[0-9]*,\"pfd_start\":\"7.25\""'
 rm -f "$W/boot_timeline.status"; unset KZ_UPTIME
+
+# The late boot stages read the boot state through bootlib.sh in their own shell: no "sh" fork
+# and no external command at all, in every shell an Android root manager may run them with.
+M="$T/lm"; PB="$T/pbin"; J="$T/journal"; mkdir -p "$M" "$PB"
+for f in post-mount.sh service.sh bootlib.sh; do cp "${SCRIPT%/*}/$f" "$M/"; done
+for c in sh ls grep sed awk cat cut stat head tr wc mkdir chmod rm mv cp date find getprop; do
+  r=$(command -v "$c") || continue
+  printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$c" "$J" "$r" > "$PB/$c"; chmod +x "$PB/$c"
+done
+echo "3.50 1.00" > "$T/up"; echo lb > "$T/boot_id"
+for s in "busybox ash" mksh dash; do
+  command -v ${s%% *} >/dev/null || { echo "skip: $s not installed"; continue; }
+  for st in 0 1; do
+    printf 'boot_id=lb\ncompleted=0\nfailed=0\nactive=%s\n' $st > "$D/boot.state"
+    for e in post-mount.sh service.sh; do
+      true > "$J"; true > "$W/boot_timeline.status"
+      KZ_UPTIME="$T/up" KSU=1 PATH="$PB:$PATH" $s "$M/$e"; rc=$?
+      ok "LB $s $e active=$st: exit 0, no external command" '[ "$rc" = 0 ] && [ ! -s "$J" ]'
+    done
+    ok "LB $s service.sh active=$st appends service_start" '[ "$(cat "$W/boot_timeline.status")" = service_start=3.50 ]'
+  done
+done
+# Safe mode is still seen: post-mount stops before the monitor binary, a normal boot reaches it.
+mkdir -p "$M/bin"; printf '#!/bin/sh\necho "$*" > "%s/lb_calls"\n' "$T" > "$M/bin/zygisk-ptrace64"; chmod +x "$M/bin/zygisk-ptrace64"
+printf 'boot_id=lb\ncompleted=0\nfailed=2\nactive=0\n' > "$D/boot.state"; rm -f "$T/lb_calls"; $SH "$M/post-mount.sh"
+ok "LB safe mode: post-mount does not start the monitor" '[ ! -e "$T/lb_calls" ]'
+printf 'boot_id=lb\ncompleted=0\nfailed=0\nactive=1\n' > "$D/boot.state"; $SH "$M/post-mount.sh" x
+ok "LB normal boot: post-mount runs the stage" '[ "$(cat "$T/lb_calls")" = "stage post-mount x" ]'
+rm -f "$M/bootlib.sh" "$T/lb_calls"; $SH "$M/post-mount.sh" x
+ok "LB without bootlib.sh the stage still runs (as without diagnostics.sh before)" '[ "$(cat "$T/lb_calls")" = "stage post-mount x" ]'
+rm -rf "$M" "$PB" "$J" "$T/lb_calls" "$T/up" "$D/boot.state" "$W/boot_timeline.status"
 
 healthy; printf 'schema=1\nreporter=system_server\nmodule=modA|loaded\nmodule=modS|skipped\ncost.modA=1234\n' > "$T/work/modules.status"; st
 ok "SK1 a module kept out of system_server by scope reads as skipped, still working" 'grep -qx -- "- skipped    modS" <<<"$out" && grep -qx "Modules system_server: 2" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ]'

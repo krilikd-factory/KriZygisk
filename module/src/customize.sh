@@ -244,6 +244,7 @@ extract "$ZIPFILE" 'service.sh'                "$MODPATH"
 extract "$ZIPFILE" 'uninstall.sh'              "$MODPATH"
 extract "$ZIPFILE" 'emulated-soft-reboot.sh'   "$MODPATH"
 extract "$ZIPFILE" 'diagnostics.sh'            "$MODPATH"
+extract "$ZIPFILE" 'bootlib.sh'                "$MODPATH"
 extract "$ZIPFILE" 'boot-completed.sh'         "$MODPATH"
 extract "$ZIPFILE" 'action.sh'                 "$MODPATH"
 unzip -o "$ZIPFILE" "webroot/*" -x "*.sha256" -d "$MODPATH" >&2

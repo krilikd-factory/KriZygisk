@@ -10,7 +10,7 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/kz_safe.XXXXXX")"; trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
 ok() { if eval "$2"; then pass=$((pass+1)); echo "ok:   $1"; else fail=$((fail+1)); echo "FAIL: $1"; fi; }
 M="$T/mod"; mkdir -p "$M/bin" "$T/work" "$T/kz/diag"
-for f in late-load.sh hotinstall.sh post-mount.sh service.sh emulated-soft-reboot.sh post-fs-data.sh diagnostics.sh; do cp "$SRC/$f" "$M/"; done
+for f in late-load.sh hotinstall.sh post-mount.sh service.sh emulated-soft-reboot.sh post-fs-data.sh diagnostics.sh bootlib.sh; do cp "$SRC/$f" "$M/"; done
 printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$T" > "$M/bin/zygisk-ptrace64"; chmod +x "$M/bin/zygisk-ptrace64"
 echo "boot-A" > "$T/boot_id"
 export KZ_WORK_DIR="$T/work" KZ_DIAG_ROOT="$T/kz" KZ_BOOT_ID_FILE="$T/boot_id" KZ_MODULE_PROP="$M/module.prop"

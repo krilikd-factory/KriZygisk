@@ -91,7 +91,7 @@ androidComponents.onVariants { variant ->
         into(moduleDir)
         from("${rootProject.projectDir}/README.md")
         from("$projectDir/src") {
-            exclude("module.prop", "customize.sh", "spoof-props.sh", "safe-resetprop.sh", "uninstall.sh", "diagnostics.sh", "webroot/icon.svg", "webroot/kernelsu.js")
+            exclude("module.prop", "customize.sh", "spoof-props.sh", "safe-resetprop.sh", "uninstall.sh", "diagnostics.sh", "bootlib.sh", "webroot/icon.svg", "webroot/kernelsu.js")
             // Images are copied as they are (below): the line-ending filter reads a file as text
             // and turned every non-UTF-8 byte of webroot/icon.png into U+FFFD, so no app could
             // decode the module-list icon.
@@ -112,7 +112,7 @@ androidComponents.onVariants { variant ->
             )
         }
         from("$projectDir/src") {
-            include("customize.sh", "safe-resetprop.sh", "uninstall.sh", "diagnostics.sh")
+            include("customize.sh", "safe-resetprop.sh", "uninstall.sh", "diagnostics.sh", "bootlib.sh")
             val tokens = mapOf(
                 "DEBUG" to if (buildTypeLowered == "debug") "true" else "false",
                 "MIN_APATCH_VERSION" to "$minAPatchVersion",
