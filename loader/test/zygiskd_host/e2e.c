@@ -300,7 +300,8 @@ static void read_modules_memfd_sealed(void) {
 }
 
 // No memfd_create (kernel before 3.17): the library is served from an unlinked file in the
-// work directory, byte for byte, and companions can reopen it through /proc/self/fd.
+// work directory, byte for byte, read-only (it cannot be sealed), and companions can reopen
+// it through /proc/self/fd.
 static void read_modules_no_memfd_fallback(void) {
     struct world w = world();
     setenv("ZD_HOST_NO_MEMFD", "1", 1);
@@ -324,6 +325,7 @@ static void read_modules_no_memfd_fallback(void) {
     char *lib = read_file(w.lib, &ln, 0, NULL);
     struct stat st;
     CHECK(fstat(m[a].memfd, &st) == 0 && (size_t) st.st_size == ln);
+    CHECK((fcntl(m[a].memfd, F_GETFL) & O_ACCMODE) == O_RDONLY, "an unsealed file is passed writable");
     char *mem = malloc(ln);
     CHECK(pread(m[a].memfd, mem, ln, 0) == (ssize_t) ln && memcmp(mem, lib, ln) == 0, "file differs from the library");
     int re = open(p, O_RDONLY | O_CLOEXEC); // as a companion opens it
@@ -474,7 +476,7 @@ static void report_module_loads_writes_status(void) {
     const uint8_t codes[] = {2, 1, 9};
     CHECK(zkd_report_module_loads("app", names, codes, NULL, 3));
     char *ms = join(w.cfgdir, "modules.status");
-    char *t = get(ms), *want = xasprintf("schema=1\nreporter=app\nmodule=modA|dlopen_failed\nmem.modA=%u\n", lib_kb(w.lib, false));
+    char *t = get(ms), *want = xstrdup("schema=1\nreporter=app\nmodule=modA|dlopen_failed\n"); // no mem line: not loaded
     CHECK(t && strcmp(t, want) == 0, "%s", t);
     free(t), free(want);
     CHECK(has_log(&w, "W zygiskd64: Module `modA` did not load in app: dlopen_failed"));
@@ -496,7 +498,7 @@ static void report_module_loads_names_the_reject_cause(void) {
         const char *names[] = {"modA"};
         const uint8_t codes[] = {causes[i]};
         CHECK(zkd_report_module_loads("app", names, codes, NULL, 1));
-        char *want = xasprintf("schema=1\nreporter=app\nmodule=modA|%s\nmem.modA=%u\n", words[i], lib_kb(w.lib, false));
+        char *want = xasprintf("schema=1\nreporter=app\nmodule=modA|%s\n", words[i]);
         char *line = xasprintf("W zygiskd64: Module `modA` did not load in app: %s", words[i]);
         char *t = get(ms);
         CHECK(t && strcmp(t, want) == 0, "%s", t);
@@ -557,7 +559,7 @@ static void module_cost_and_events(void) {
     CHECK(zkd_report_module_loads("app", names, codes, costs, 2));
     char *ms = join(w.cfgdir, "modules.status"), *ev = join(w.cfgdir, "events.log");
     char *t = get(ms), *want = xasprintf("schema=1\nreporter=app\nmodule=modA|loaded\nmodule=modB|no_entry\ncost.modA=100\n"
-                                         "mem.modA=%u\nmem.modB=%u\n", ka, kb);
+                                         "mem.modA=%u\n", ka); // modB did not load: no mem line
     CHECK(t && strcmp(t, want) == 0, "%s", t);
     free(t), free(want);
     codes[0] = ZKD_LOAD_SKIPPED, costs[0] = 999;

@@ -486,7 +486,7 @@ static const char *get_arch(void) {
 }
 
 // Kernels before 3.17 (no memfd_create) or with a partial backport: an unlinked file in the
-// work directory instead. It cannot be sealed; the seal warning below covers that.
+// work directory instead. It cannot be sealed, so create_library_fd hands it out read-only.
 static int library_tmpfile(const char *name) {
     char *p = xasprintf("%s/.%s.XXXXXX", g_tmp, name);
     int fd = mkostemp(p, O_CLOEXEC);
@@ -531,9 +531,19 @@ static int create_library_fd(const char *path, const char *name) {
         errno = e;
         return -1;
     }
-    if (fcntl(mfd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL) != 0)
-        LOGW("Failed to add seals : %s", strerror(errno)); // ignored for compatibility
-    return mfd;
+    if (fcntl(mfd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL) == 0)
+        return mfd;
+    LOGW("Failed to add seals : %s", strerror(errno)); // ignored for compatibility
+    // Unsealed (the work-directory file, or a memfd without sealing): hand out a read-only
+    // descriptor instead, so no receiver can change the code, and Zygote, which may not
+    // write system_file, can still accept it over SCM_RIGHTS.
+    char pp[32];
+    snprintf(pp, sizeof pp, "/proc/self/fd/%d", mfd);
+    int ro = open(pp, O_RDONLY | O_CLOEXEC);
+    e = errno;
+    close(mfd);
+    errno = e;
+    return ro;
 }
 
 static char *entry_name(const char *d_name) {
