@@ -131,6 +131,8 @@ char *read_text(const char *path, size_t *len);
 bool write_file(const char *path, const char *data, size_t len);
 /// `fs::write(dir/name.tmp)` then rename to dir/name; on a failed write the rename is skipped.
 bool write_replace(const char *dir, const char *name, const char *data, size_t len);
+/// Files write_replace wrote since start (status_writes in launch.status).
+extern atomic_uint zd_status_writes;
 bool path_exists(const char *p);
 bool path_is_dir(const char *p);
 bool path_is_file(const char *p);

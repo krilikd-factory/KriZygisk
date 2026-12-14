@@ -510,10 +510,12 @@ char *zd_watch_render_status(const struct zd_watch_status *w, const struct zd_ex
     sb_addf(&b, "reload_total=%llu\nreload_success=%llu\nreload_unchanged=%llu\nreload_error=%llu\n",
             (unsigned long long) s->reload_total, (unsigned long long) s->reload_success,
             (unsigned long long) s->reload_unchanged, (unsigned long long) s->reload_error);
-    sb_addf(&b, "coalesced_events_total=%llu\noverflow_total=%llu\nrewatch_total=%llu\n",
+    sb_addf(&b, "coalesced_events_total=%llu\noverflow_total=%llu\nrewatch_total=%llu\nwakeups=%llu\nignored=%llu\n",
             (unsigned long long) atomic_load_explicit(&w->coalesced_events_total, memory_order_relaxed),
             (unsigned long long) atomic_load_explicit(&w->overflow_total, memory_order_relaxed),
-            (unsigned long long) atomic_load_explicit(&w->rewatch_total, memory_order_relaxed));
+            (unsigned long long) atomic_load_explicit(&w->rewatch_total, memory_order_relaxed),
+            (unsigned long long) atomic_load_explicit(&w->wakeups_total, memory_order_relaxed),
+            (unsigned long long) atomic_load_explicit(&w->ignored_events_total, memory_order_relaxed));
     sb_addf(&b, "last_result=%s\n", s->has_last_result ? zd_rc_code(s->last_result) : "none");
     const char *last_error = "none";
     const char *we = zd_watch_last_error(w);

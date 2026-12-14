@@ -679,7 +679,7 @@ static void b11_17_status_sanitized(void) {
     char *text = zd_watch_render_status(&r->status, &st, zd_store_generation(r->store));
     const char *keys[] = {"watcher_mode=inotify", "watcher_watch_state=active", "reload_total=2",
                           "reload_success=1", "reload_error=1", "reload_unchanged=0",
-                          "coalesced_events_total=", "overflow_total=0", "rewatch_total=0",
+                          "coalesced_events_total=", "overflow_total=0", "rewatch_total=0", "\nwakeups=", "\nignored=",
                           "last_result=error", "last_error=bad_value", "last_reload_monotonic_ms=",
                           "generation=1"};
     for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++)

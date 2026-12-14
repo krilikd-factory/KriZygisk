@@ -696,7 +696,8 @@ static void launch_time_status(void) {
     zkd_report_launch_time(900);
     wait_file_has(ls, "samples=3\n", 3000);
     char *t = get(ls);
-    CHECK(t && strcmp(t, "schema=1\nsamples=3\nwindow=3\nmedian_us=900\np90_us=1500\nmax_us=1500\n") == 0, "%s", t);
+    const char *want = "schema=1\nsamples=3\nwindow=3\nmedian_us=900\np90_us=1500\nmax_us=1500\nipc_total=";
+    CHECK(t && strncmp(t, want, strlen(want)) == 0 && strstr(t, "\nstatus_writes="), "%s", t);
     free(t);
     chmod(w.work, 0755);
     pid_t c = fork();
@@ -716,6 +717,34 @@ static void launch_time_status(void) {
 }
 
 // Children of the daemon whose argv[0] starts with `prefix` (other cases run in parallel).
+static unsigned status_key(const char *path, const char *key) {
+    char *t = get(path), *at = t ? strstr(t, key) : NULL;
+    unsigned v = at ? (unsigned) strtoul(at + strlen(key), NULL, 10) : 0;
+    CHECK(at, "%s missing in %s", key, t ? t : "(none)");
+    free(t);
+    return v;
+}
+
+// Contract C-C: launch.status is written for the first 4 samples, then once per 16, and counts
+// the daemon's requests and status writes.
+static void launch_status_write_cadence(void) {
+    struct world w = world();
+    start(&w);
+    char *ls = join(w.cfgdir, "launch.status"), *ws = join(w.cfgdir, "watcher.status");
+    wait_file_has(ws, "last_result=initial", 3000); // the watcher's first write is not counted below
+    for (int i = 0; i < 4; i++) zkd_report_launch_time(100);
+    wait_file_has(ls, "samples=4\n", 3000);
+    unsigned w4 = status_key(ls, "\nstatus_writes=");
+    for (int i = 0; i < 11; i++) zkd_report_launch_time(100); // 15 samples: no write after the 4th
+    for (int i = 0; i < 49; i++) zkd_report_launch_time(100); // 64
+    wait_file_has(ls, "samples=64\n", 3000);
+    // Written at 16, 32, 48, 64; the count in the file is taken before its own write.
+    CHECK(status_key(ls, "\nstatus_writes=") == w4 + 4, "writes %u after %u at sample 4", status_key(ls, "\nstatus_writes="), w4);
+    CHECK(status_key(ls, "\nipc_total=") >= 64);
+    free(ls), free(ws);
+    stop(&w);
+}
+
 static int count_procs(pid_t parent, const char *prefix) {
     DIR *d = opendir("/proc");
     int n = 0;
@@ -1088,6 +1117,7 @@ const struct test_case tests_e2e[] = {
         {"e2e::zn_plan_and_report", zn_plan_and_report},
         {"e2e::zygisk_only_empties_zn_plan", zygisk_only_empties_zn_plan},
         {"e2e::launch_time_status", launch_time_status},
+        {"e2e::launch_status_write_cadence", launch_status_write_cadence},
         {"e2e::companion_roundtrip", companion_roundtrip},
         {"e2e::zn_companion_and_broker", zn_companion_and_broker},
         {"e2e::refresh_and_zygote_restart", refresh_and_zygote_restart},

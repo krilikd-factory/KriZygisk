@@ -395,12 +395,15 @@ bool write_file(const char *path, const char *data, size_t len) {
     return true;
 }
 
+atomic_uint zd_status_writes;
+
 bool write_replace(const char *dir, const char *name, const char *data, size_t len) {
     char *dst = path_join(dir, name);
     char *tmp = xasprintf("%s.tmp", dst);
     bool ok = write_file(tmp, data, len) && rename(tmp, dst) == 0;
     free(tmp);
     free(dst);
+    if (ok) atomic_fetch_add_explicit(&zd_status_writes, 1, memory_order_relaxed);
     return ok;
 }
 

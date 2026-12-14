@@ -1648,6 +1648,7 @@ static bool handle_report_module_loads(int fd, bool cost) {
 
 static pthread_mutex_t g_launch_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_launch_us[ZD_LAUNCH_WINDOW], g_launch_total;
+static atomic_uint g_ipc_total; // requests handled since start (ipc_total in launch.status)
 
 static bool notify_controller(int32_t value) {
     if (!zd_unix_datagram_sendto(g_controller, &value, sizeof(value)))
@@ -1688,6 +1689,7 @@ static bool handle(int fd) {
     uint8_t action;
     RD(zd_read_u8(fd, &action), "read action");
     if (action >= ACTION_COUNT) return fail("Invalid daemon action code: %u", action);
+    atomic_fetch_add_explicit(&g_ipc_total, 1, memory_order_relaxed);
     int64_t peer = zd_peer_uid(fd);
     char pb[32];
     LOGV("New daemon action: %s (peer_uid=%s)", zd_nth(names, action), peer_dbg(peer, pb));
@@ -1774,10 +1776,17 @@ static bool handle(int fd) {
             RD(zd_read_u32(fd, &us), "read launch time");
             pthread_mutex_lock(&g_launch_lock);
             g_launch_us[g_launch_total++ % ZD_LAUNCH_WINDOW] = us;
-            char *text = zd_launch_status_text(g_launch_us, g_launch_total);
-            write_replace(ZD_CONFIG_DIR, "launch.status", text, strlen(text));
+            // shortcut: the file lags the ring by up to 15 samples after the first 4 (one write per
+            // 16 instead of one per sample); write on every sample again if readers need it live.
+            if (g_launch_total <= 4 || g_launch_total % 16 == 0) {
+                char *base = zd_launch_status_text(g_launch_us, g_launch_total);
+                char *text = xasprintf("%sipc_total=%u\nstatus_writes=%u\n", base,
+                                       atomic_load_explicit(&g_ipc_total, memory_order_relaxed),
+                                       atomic_load_explicit(&zd_status_writes, memory_order_relaxed));
+                write_replace(ZD_CONFIG_DIR, "launch.status", text, strlen(text));
+                free(base), free(text);
+            }
             pthread_mutex_unlock(&g_launch_lock);
-            free(text);
             return true;
         }
         default: return fail("Invalid daemon action code: %u", action);
