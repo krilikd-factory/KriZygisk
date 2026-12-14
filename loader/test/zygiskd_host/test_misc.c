@@ -1,6 +1,7 @@
 // settings_tests.rs, pool_tests.rs, mountinfo_tests.rs, fdpass_tests.rs, zn_targets_tests.rs.
 #include <dirent.h>
 #include <dlfcn.h>
+#include <elf.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,10 +106,39 @@ static void module_scope_rules(void) {
 static void module_cost_ema_and_status(void) {
     CHECK(zd_ema(0, 400) == 400 && zd_ema(400, 0) == 300 && zd_ema(100, 200) == 125);
     CHECK(zd_ema(4000000000u, 4000000000u) == 4000000000u, "no overflow");
-    struct zd_load_entry r[] = {{"modA", LOAD_LOADED, 125}, {"modB", LOAD_SKIPPED, 0}};
+    struct zd_load_entry r[] = {{"modA", LOAD_LOADED, 125, 48}, {"modB", LOAD_SKIPPED, 0, 0}};
     char *t = zd_modules_status_text("app", r, 2, NULL);
-    CHECK(strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=modB|skipped\ncost.modA=125\n") == 0, "%s", t);
+    CHECK(strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=modB|skipped\ncost.modA=125\nmem.modA=48\n") == 0, "%s", t);
     free(t);
+}
+
+// Writable PT_LOAD segments, page-rounded at both ends; all of them with `whole`.
+static void elf_dirty_kb_estimate(void) {
+    struct {
+        Elf64_Ehdr eh;
+        Elf64_Phdr ph[4];
+    } f = {0};
+    memcpy(f.eh.e_ident, ELFMAG, SELFMAG);
+    f.eh.e_ident[EI_CLASS] = ELFCLASS64;
+    f.eh.e_phoff = sizeof(f.eh), f.eh.e_phentsize = sizeof(Elf64_Phdr), f.eh.e_phnum = 4;
+    f.ph[0] = (Elf64_Phdr){.p_type = PT_LOAD, .p_flags = PF_R | PF_X, .p_vaddr = 0, .p_memsz = 0x5000};
+    f.ph[1] = (Elf64_Phdr){.p_type = PT_LOAD, .p_flags = PF_R | PF_W, .p_vaddr = 0x5f00, .p_memsz = 0x200};  // 2 pages
+    f.ph[2] = (Elf64_Phdr){.p_type = PT_DYNAMIC, .p_flags = PF_R | PF_W, .p_vaddr = 0x6000, .p_memsz = 0x100};
+    f.ph[3] = (Elf64_Phdr){.p_type = PT_LOAD, .p_flags = PF_R | PF_W, .p_vaddr = 0x8000, .p_memsz = 0x2001}; // 3 pages
+    char *d = tmpdir("elf"), *p = path_join(d, "lib.so");
+    int fd = open(p, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(fd >= 0 && write(fd, &f, sizeof(f)) == (ssize_t) sizeof(f));
+    CHECK(zd_elf_dirty_kb(fd, 4096, false) == 20, "%u", zd_elf_dirty_kb(fd, 4096, false));
+    CHECK(zd_elf_dirty_kb(fd, 4096, true) == 40, "%u", zd_elf_dirty_kb(fd, 4096, true));
+    CHECK(zd_elf_dirty_kb(fd, 16384, false) == 32, "16K pages: %u", zd_elf_dirty_kb(fd, 16384, false));
+    CHECK(zd_elf_dirty_kb(fd, 3000, false) == 0, "a page size that is not a power of two");
+    f.ph[3].p_memsz = 1ULL << 40;
+    CHECK(pwrite(fd, &f, sizeof(f), 0) == (ssize_t) sizeof(f) && zd_elf_dirty_kb(fd, 4096, false) == 0, "absurd segment");
+    f.eh.e_ident[EI_CLASS] = ELFCLASS32;
+    CHECK(pwrite(fd, &f, sizeof(f), 0) == (ssize_t) sizeof(f) && zd_elf_dirty_kb(fd, 4096, true) == 0, "not ELF64");
+    close(fd);
+    CHECK(zd_elf_dirty_kb(-1, 4096, true) == 0);
+    unlink(p), rmdir(d), free(p), free(d);
 }
 
 static void events_log_is_capped(void) {
@@ -562,6 +592,7 @@ const struct test_case tests_misc[] = {
         {"settings_tests::zygisk_only_off_by_default", zygisk_only_off_by_default},
         {"settings_tests::launch_status_median_p90", launch_status_median_p90},
         {"settings_tests::load_result_codes", load_result_codes},
+        {"settings_tests::elf_dirty_kb_estimate", elf_dirty_kb_estimate},
         {"settings_tests::module_scope_rules", module_scope_rules},
         {"settings_tests::module_cost_ema_and_status", module_cost_ema_and_status},
         {"settings_tests::events_log_is_capped", events_log_is_capped},

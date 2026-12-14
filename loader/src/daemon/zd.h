@@ -247,7 +247,12 @@ struct zd_load_entry {
     char *name;
     uint8_t code;
     uint32_t us; // averaged load cost in µs, 0 = not measured
+    uint32_t kb; // the module's writable pages (zd_elf_dirty_kb), 0 = unknown
 };
+/// Estimated private memory of a loaded module in KB: its writable PT_LOAD segments (data,
+/// GOT, bss), page-rounded; every PT_LOAD when `whole` (anonymous_memory=1 copies the image).
+/// 0 for anything but a sane ELF64.
+uint32_t zd_elf_dirty_kb(int fd, size_t page, bool whole);
 /// Running average of a module's load cost: the first sample as is, then (old*3 + new)/4.
 static inline uint32_t zd_ema(uint32_t old, uint32_t sample) {
     return old ? (uint32_t) (((uint64_t) old * 3 + sample) / 4) : sample;

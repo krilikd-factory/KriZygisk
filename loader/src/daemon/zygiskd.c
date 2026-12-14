@@ -92,6 +92,7 @@ struct module {
     int lib_fd;
     pthread_mutex_t lock;
     int companion; // socket to a live companion, or -1
+    uint32_t kb;   // zd_elf_dirty_kb: what it costs a process that loads it (estimate)
     bool off;      // disabled when the snapshot was taken: kept for a later enable, not listed
 };
 
@@ -580,6 +581,10 @@ static struct snapshot *load_modules(void) {
         return NULL;
     }
     char *so = xasprintf("zygisk/%s.so", arch);
+    size_t cn = 0;
+    char *cfg = read_text(ZD_CONFIG_PATH, &cn);
+    const bool anon = cfg && zd_cfg_pick(cfg, cn, "anonymous_memory=1\0") == 0;  // as the loader reads it
+    free(cfg);
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
@@ -606,6 +611,7 @@ static struct snapshot *load_modules(void) {
                 name = NULL;
                 s->m[n].lib_fd = fd;
                 s->m[n].companion = -1;
+                s->m[n].kb = zd_elf_dirty_kb(fd, (size_t) sysconf(_SC_PAGESIZE), anon);
                 s->m[n].off = off;
                 n++;
             }
@@ -1565,8 +1571,9 @@ static bool handle_report_module_loads(int fd, bool cost) {
             break;
         }
         bool served = false;
+        uint32_t kb = 0;
         for (size_t k = 0; k < s->n && !served; k++)
-            served = strlen(s->m[k].name) == nl && memcmp(s->m[k].name, name, nl) == 0;
+            if ((served = strlen(s->m[k].name) == nl && memcmp(s->m[k].name, name, nl) == 0)) kb = s->m[k].kb;
         const char *what = zd_load_result_str(code);
         if (what && served) {
             if (code != LOAD_LOADED && code != LOAD_SKIPPED) {
@@ -1577,7 +1584,7 @@ static bool handle_report_module_loads(int fd, bool cost) {
             }
             results = realloc(results, (nr + 1) * sizeof(*results));
             if (results == NULL) abort();
-            results[nr++] = (struct zd_load_entry){name, code, code == LOAD_SKIPPED ? 0 : us};
+            results[nr++] = (struct zd_load_entry){name, code, code == LOAD_SKIPPED ? 0 : us, kb};
             name = NULL;
         }
         free(name);
@@ -1594,7 +1601,7 @@ static bool handle_report_module_loads(int fd, bool cost) {
     for (size_t i = 0; i < nr; i++)
         for (size_t k = 0; k < g_nresults; k++) {
             if (strcmp(results[i].name, g_results[k].name) != 0) continue;
-            if (results[i].code == LOAD_SKIPPED) results[i] = (struct zd_load_entry){results[i].name, g_results[k].code, g_results[k].us};
+            if (results[i].code == LOAD_SKIPPED) results[i] = (struct zd_load_entry){results[i].name, g_results[k].code, g_results[k].us, results[i].kb};
             else if (results[i].us) results[i].us = zd_ema(g_results[k].us, results[i].us);
             else results[i].us = g_results[k].us;
             break;

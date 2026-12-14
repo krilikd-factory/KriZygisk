@@ -1,5 +1,6 @@
 // settings.rs (config.prop switches, modules.status, modules_list JSON), zn_targets.rs and
 // mountinfo.rs: pure text functions; module scope rules and events.log (a small file helper).
+#include <elf.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,7 +112,32 @@ char *zd_modules_status_text(const char *process, const struct zd_load_entry *r,
         clean_name(&b, r[i].name);
         sb_addf(&b, "=%u\n", r[i].us);
     }
+    for (size_t i = 0; i < nr; i++) {
+        if (!r[i].kb) continue;
+        sb_adds(&b, "mem.");
+        clean_name(&b, r[i].name);
+        sb_addf(&b, "=%u\n", r[i].kb);
+    }
     return sb_take(&b);
+}
+
+uint32_t zd_elf_dirty_kb(int fd, size_t page, bool whole) {
+    Elf64_Ehdr eh;
+    Elf64_Phdr ph[64];
+    if (pread(fd, &eh, sizeof(eh), 0) != (ssize_t) sizeof(eh) || memcmp(eh.e_ident, ELFMAG, SELFMAG) != 0 ||
+        eh.e_ident[EI_CLASS] != ELFCLASS64 || eh.e_phentsize != sizeof(Elf64_Phdr) || eh.e_phnum > 64 ||
+        page == 0 || (page & (page - 1)) != 0)
+        return 0;
+    size_t sz = eh.e_phnum * sizeof(Elf64_Phdr);
+    if (pread(fd, ph, sz, (off_t) eh.e_phoff) != (ssize_t) sz) return 0;
+    uint64_t total = 0;
+    for (size_t i = 0; i < eh.e_phnum; i++) {
+        if (ph[i].p_type != PT_LOAD || (!whole && !(ph[i].p_flags & PF_W))) continue;
+        if (ph[i].p_memsz > (1ULL << 32) || ph[i].p_vaddr > (1ULL << 40)) return 0; // not a real library
+        total += ((ph[i].p_vaddr + ph[i].p_memsz + page - 1) & ~(uint64_t) (page - 1)) -
+                 (ph[i].p_vaddr & ~(uint64_t) (page - 1));
+    }
+    return (uint32_t) (total / 1024);
 }
 
 bool zd_scope_allows(const char *t, size_t n, const char *id, uint32_t app) {

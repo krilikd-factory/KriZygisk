@@ -538,22 +538,32 @@ static void module_scope_and_hot_enable(void) {
 }
 
 // A skipped entry keeps the last real verdict; costs are averaged; failures land in events.log.
+static uint32_t lib_kb(const char *lib, bool whole) {
+    int fd = open(lib, O_RDONLY | O_CLOEXEC);
+    uint32_t kb = zd_elf_dirty_kb(fd, (size_t) sysconf(_SC_PAGESIZE), whole);
+    close(fd);
+    return kb;
+}
+
 static void module_cost_and_events(void) {
     struct world w = world();
     start(&w);
     const char *names[] = {"modA", "modB"};
     uint8_t codes[] = {ZKD_LOAD_LOADED, ZKD_LOAD_NO_ENTRY};
     uint32_t costs[] = {100, 0};
+    const uint32_t ka = lib_kb(w.lib, false), kb = lib_kb(getenv("ZD_TESTMODB"), false);
+    CHECK(ka > 0 && kb > 0 && lib_kb(w.lib, true) > ka, "writable %u/%u KB", ka, kb);
     CHECK(zkd_report_module_loads("app", names, codes, costs, 2));
     char *ms = join(w.cfgdir, "modules.status"), *ev = join(w.cfgdir, "events.log");
-    char *t = get(ms);
-    CHECK(t && strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=modB|no_entry\ncost.modA=100\n") == 0, "%s", t);
-    free(t);
+    char *t = get(ms), *want = xasprintf("schema=1\nreporter=app\nmodule=modA|loaded\nmodule=modB|no_entry\ncost.modA=100\n"
+                                         "mem.modA=%u\nmem.modB=%u\n", ka, kb);
+    CHECK(t && strcmp(t, want) == 0, "%s", t);
+    free(t), free(want);
     codes[0] = ZKD_LOAD_SKIPPED, costs[0] = 999;
     CHECK(zkd_report_module_loads("app", names, codes, costs, 1));
-    t = get(ms);
-    CHECK(t && strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\ncost.modA=100\n") == 0, "%s", t);
-    free(t);
+    t = get(ms), want = xasprintf("schema=1\nreporter=app\nmodule=modA|loaded\ncost.modA=100\nmem.modA=%u\n", ka);
+    CHECK(t && strcmp(t, want) == 0, "%s", t);
+    free(t), free(want);
     codes[0] = ZKD_LOAD_LOADED, costs[0] = 200;
     CHECK(zkd_report_module_loads("app", names, codes, costs, 1));
     t = get(ms);
@@ -562,6 +572,13 @@ static void module_cost_and_events(void) {
     t = get(ev);
     CHECK(t && strstr(t, " module modB did not load in app: no_entry\n") && !strstr(t, "skipped"), "%s", t ? t : "(none)");
     free(t);
+    // anonymous_memory=1 copies the whole image into each process: the estimate follows a refresh.
+    put(w.cfg, "anonymous_memory=1\n");
+    CHECK(zkd_refresh_modules());
+    CHECK(zkd_report_module_loads("app", names, codes, costs, 1));
+    t = get(ms), want = xasprintf("mem.modA=%u\n", lib_kb(w.lib, true));
+    CHECK(t && strstr(t, want), "%s", t);
+    free(t), free(want);
     // Every 64th module read asks for a report again.
     CHECK(!(zkd_get_process_flags(10050) & F_WANT_REPORT));
     for (int i = 0; i < 64; i++) served(10123, "modA");

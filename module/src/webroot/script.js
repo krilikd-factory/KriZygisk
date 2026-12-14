@@ -199,6 +199,7 @@ const I18N = {
     integrity_badge: "Файл модуля изменён без обновления",
     allow: "Разрешить",
     cost: "+{n} мс",
+    mod_mem: "~{n} КБ",
     scope_all: "Все приложения",
     scope_only: "Только выбранные",
     scope_except: "Все, кроме выбранных",
@@ -378,6 +379,7 @@ const I18N = {
     integrity_badge: "Module file changed without an update",
     allow: "Allow",
     cost: "+{n} ms",
+    mod_mem: "~{n} KB",
     scope_all: "All apps",
     scope_only: "Only selected",
     scope_except: "All except selected",
@@ -935,15 +937,19 @@ function mergeModules(scanned, reported) {
 // never registered, NULL impl or callback).
 const MODULE_STATES = new Set(["loaded", "dlopen_failed", "no_entry", "rejected", "rejected_api",
   "rejected_unregistered", "rejected_incomplete", "suspended", "skipped"]);
-// cost.<id>=<µs> (load + specialize, averaged by the daemon) goes to out.cost.
+// cost.<id>=<µs> (load + specialize, averaged by the daemon) goes to out.cost, mem.<id>=<KB>
+// (its writable pages, the daemon's estimate) to out.mem.
 function parseModuleStatus(statusText, crashText) {
   const out = new Map();
   out.cost = new Map();
+  out.mem = new Map();
   String(statusText || "").split("\n").forEach((line) => {
     const m = /^module=([A-Za-z0-9._+@-]{1,128})\|([a-z_]+)$/.exec(line.trim());
     if (m && MODULE_STATES.has(m[2])) out.set(m[1], m[2]);
     const c = /^cost\.([A-Za-z0-9._+@-]{1,128})=(\d{1,9})$/.exec(line.trim());
     if (c) out.cost.set(c[1], c[2] / 1000);
+    const k = /^mem\.([A-Za-z0-9._+@-]{1,128})=(\d{1,9})$/.exec(line.trim());
+    if (k) out.mem.set(k[1], k[2]);
   });
   String(crashText || "").split("\n").forEach((line) => {
     const m = /^suspended=([A-Za-z0-9._+@-]{1,128})$/.exec(line.trim());
@@ -998,6 +1004,8 @@ function renderModules(modules) {
     if (auto.includes("+0")) badges.push(`<span class="badge badge-bad">${escapeHtml(t("integrity_badge"))}</span>`);
     const cost = states.cost && states.cost.get(mod.id);
     if (cost) badges.push(`<span class="badge mono">${escapeHtml(t("cost", { n: cost.toFixed(1) }))}</span>`);
+    const mem = states.mem && states.mem.get(mod.id);
+    if (mem) badges.push(`<span class="badge mono">${escapeHtml(t("mod_mem", { n: mem }))}</span>`);
     // The whole row opens the module's scope sheet.
     return `<article class="module" role="button" tabindex="0" data-mod="${escapeHtml(mod.id)}"><h3 class="module-name">${escapeHtml(mod.name)}</h3>${badges.join("")}${mod.version ? `<span class="module-version">${escapeHtml(mod.version)}</span>` : ""}${mod.desc || mod.abi ? `<p class="module-desc">${mod.abi ? `<span class="mono">${mod.abi}</span> ` : ""}${escapeHtml(mod.desc)}</p>` : ""}</article>`;
   }).join("");

@@ -701,11 +701,11 @@ async function open(browser, opt) {
     const D = 'sh /data/adb/modules/zygisksu/diagnostics.sh ';
     const off = MODULES.replace('author=someone\n', 'author=someone\n\nkzabi=\nkzoff=1\n');
     const sc = 'scope.prop:lsposed=+10123\nscope.auto:znmod=+0,-1000\nscope.auto:bad id=+1\nscope.prop:x=+1;rm\n';
-    const ms = 'schema=1\nreporter=system_server\nmodule=lsposed|loaded\nmodule=znmod|skipped\ncost.lsposed=1234\ncost.znmod=x\n';
+    const ms = 'schema=1\nreporter=system_server\nmodule=lsposed|loaded\nmodule=znmod|skipped\ncost.lsposed=1234\ncost.znmod=x\nmem.lsposed=56\nmem.znmod=-1\n';
     const { p, ctx, errs } = await open(browser, { status: { modules: off, sc, ms }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
     const cmds = () => p.evaluate(() => window.__cmds.filter((c) => c.includes('diagnostics.sh')).map((c) => c.replace(/sh \/data\/adb\/modules\/zygisksu\/diagnostics\.sh /g, '')));
     let r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module')].map((m) => [...m.querySelectorAll('.badge')].map((b) => b.textContent).join('|')));
-    ok(r[0] === 'Zygisk|Companion|Loaded|Per app|+1.2 ms', 'scope badge and cost on the first module: ' + r[0]);
+    ok(r[0] === 'Zygisk|Companion|Loaded|Per app|+1.2 ms|~56 KB', 'scope badge, cost and memory estimate on the first module: ' + r[0]);
     ok(r[1] === 'ZN|Skipped by app scope|surfaceflinger|Off (applies at next app launch)|Trial run|Module file changed without an update', 'disabled, trial, integrity and skipped on the second: ' + r[1]);
     r = await p.evaluate(() => window.__cmds.find((c) => /---PROP---/.test(c)));
     ok(!r.includes('[ -f "$d/disable" ] && continue') && r.includes('[ -f "$d/disable" ] && echo kzoff=1') && r.includes('grep -H . scope.prop scope.auto'), 'disabled modules are listed, scope files read');
