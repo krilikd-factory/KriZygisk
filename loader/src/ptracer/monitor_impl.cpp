@@ -79,7 +79,7 @@ void AppMonitor::mark_hyos_spawner_ready() {
 }
 
 // Not std::to_string: it links libc++'s number formatting, about 45 KB more for one line.
-static void append_decimal(std::string &s, long v) {
+static void append_decimal(std::string &s, int64_t v) {
     char b[24];
     int n = 0;
     do b[n++] = static_cast<char>('0' + v % 10); while ((v /= 10) > 0);
@@ -87,10 +87,10 @@ static void append_decimal(std::string &s, long v) {
 }
 
 // Kept once: a Zygote restart later in the boot does not move the boot timeline.
-void AppMonitor::mark_milestone(long &ms) {
+void AppMonitor::mark_milestone(int64_t &ms) {
     if (ms >= 0) return;
     struct timespec ts {};
-    if (clock_gettime(CLOCK_BOOTTIME, &ts) == 0) ms = ts.tv_sec * 1000L + ts.tv_nsec / 1000000;
+    if (clock_gettime(CLOCK_BOOTTIME, &ts) == 0) ms = (int64_t) ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 // A new Zygote (boot or restart): wait for its system_server before letting init go again.

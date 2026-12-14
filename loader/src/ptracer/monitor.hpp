@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <set>
 #include <string>
 #include <vector>
@@ -239,9 +240,9 @@ private:
     void try_idle_gate();
     void mark_system_server_started() { system_server_started_ = true; }
     // The boot timeline: CLOCK_BOOTTIME of the first injection / system_server of this run.
-    void mark_milestone(long &ms);
-    long zygote_injected_ms_ = -1;
-    long system_server_ms_ = -1;
+    void mark_milestone(int64_t &ms);  // int64_t: 32-bit long overflows after ~24.8 days uptime
+    int64_t zygote_injected_ms_ = -1;
+    int64_t system_server_ms_ = -1;
     void mark_hyos_spawner_ready();
     void reset_boot_milestones();
     void on_zygote_exit(pid_t pid);
