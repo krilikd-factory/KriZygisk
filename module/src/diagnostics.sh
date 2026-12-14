@@ -1,8 +1,10 @@
 #!/system/bin/sh
 # KriZygisk diagnostics.
 #
-#   diagnostics.sh capture         post-fs-data: keep evidence of the previous boot when it
-#                                  ended badly (did not complete, or Zygote/system_server crashed)
+#   diagnostics.sh boot            post-fs-data: capture, then guard, in one process; exits as
+#                                  guard does
+#   diagnostics.sh capture         keep evidence of the previous boot when it ended badly (did
+#                                  not complete, or Zygote/system_server crashed)
 #   diagnostics.sh boot-completed  mark this boot as completed
 #   diagnostics.sh guard           post-fs-data, after capture: exit 0 when this boot must run
 #                                  without Zygisk (boot guard / safe mode)
@@ -48,10 +50,44 @@ SAFE="$DIAG_ROOT/safe_mode"
 GUARD_LIMIT=2
 MODULE_PROP="${KZ_MODULE_PROP:-${0%/*}/module.prop}"
 
-boot_id() { cat "$BOOT_ID_FILE" 2>/dev/null; }
+# post-fs-data blocks the boot: the boot path reads files with the shell's own read and case,
+# and leaves external commands to what has to change something.
+nl='
+'
+BID=; { read -r BID < "$BOOT_ID_FILE"; } 2>/dev/null
+boot_id() { printf '%s\n' "$BID"; }
 # The system awk of Android 9 fails on these programs ("illegal jump type"): the root manager's
 # busybox awk when there is one (Magisk runs module scripts with it anyway), else plain awk.
-AWK="$(ls -d /data/adb/*/busybox /data/adb/*/bin/busybox 2>/dev/null | head -1) awk"
+# Only the commands that print something need it (set in the dispatch at the end).
+awk_init() { AWK="$(ls -d /data/adb/*/busybox /data/adb/*/bin/busybox 2>/dev/null | head -1) awk"; }
+# boot.state into S_boot_id, S_completed, S_failed, S_active (write_state keeps them current).
+load_state() {
+  S_boot_id= S_completed= S_failed= S_active=
+  [ -f "$STATE" ] || return 0
+  while IFS== read -r k v; do
+    case "$k" in boot_id) S_boot_id=$v ;; completed) S_completed=$v ;; failed) S_failed=$v ;; active) S_active=$v ;; esac
+  done < "$STATE"
+}
+# The config.prop switches the boot path reads (whole lines, as grep -x matched them).
+load_cfg() {
+  C_guard_off= C_canary= C_gate_off=
+  [ -f "$WD/config.prop" ] || return 0
+  while IFS= read -r l || [ "$l" ]; do
+    case "$l" in boot_guard=0) C_guard_off=1 ;; canary=1) C_canary=1 ;; exec_gate=off|exec_gate=0) C_gate_off=1 ;; esac
+  done < "$WD/config.prop"
+}
+# The first KEY=value of FILE into $V, without a process.
+prop() {
+  V=
+  [ -f "$1" ] || return 0
+  while IFS= read -r l || [ "$l" ]; do case "$l" in "$2="*) V=${l#*=}; return 0 ;; esac; done < "$1"
+}
+# FILE's lines into $F (each ends with a newline).
+slurp() {
+  F=
+  [ -f "$1" ] || return 0
+  while IFS= read -r l || [ "$l" ]; do F="$F$l$nl"; done < "$1"
+}
 
 prepare() {
   mkdir -p "$DIAG" || return 1
@@ -59,7 +95,6 @@ prepare() {
   return 0
 }
 
-state_get() { value "$STATE" "$1"; }
 
 # Tombstones of Zygote / system_server written after the previous boot started.
 zygote_tombstones() {
@@ -73,14 +108,16 @@ zygote_tombstones() {
 }
 
 write_state() {
+  S_boot_id=$1 S_completed=$2 S_failed=$3 S_active=$4
   printf 'boot_id=%s\ncompleted=%s\nfailed=%s\nactive=%s\n' "$@" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
 
 capture() {
   prepare || return 0
-  now_id=$(boot_id)
-  prev_id=$(state_get boot_id)
-  failed=$(state_get failed)
+  load_state
+  now_id=$BID
+  prev_id=$S_boot_id
+  failed=$S_failed
   case "$failed" in ''|*[!0-9]*) failed=0 ;; esac
   if [ "$prev_id" = "$now_id" ]; then
     return 0
@@ -88,12 +125,12 @@ capture() {
   # A new boot: the module status of the last one does not describe it (lkm writes it again).
   rm -f "$WD/exec_gate_lkm"
   if [ "$prev_id" ]; then
-    completed=$(state_get completed)
+    completed=$S_completed
     # Only boots that ran KriZygisk count against it; a safe-mode boot that also failed is
     # not its doing.
     if [ "$completed" = "1" ]; then
       failed=0
-    elif [ "$(state_get active)" != "0" ]; then
+    elif [ "$S_active" != "0" ]; then
       failed=$((failed + 1))
     fi
     tombs=$(zygote_tombstones)
@@ -116,8 +153,9 @@ capture() {
 boot_completed() {
   prepare || return 0
   rm -f "$DIAG_ROOT/exec_gate/pending"
-  [ "$(state_get boot_id)" = "$(boot_id)" ] || return 0
-  write_state "$(boot_id)" 1 0 "$(state_get active)"
+  load_state
+  [ "$S_boot_id" = "$BID" ] || return 0
+  write_state "$BID" 1 0 "$S_active"
 }
 
 guard_status() {
@@ -148,17 +186,25 @@ mark_safe() {
 rivals() {
   for d in "$MODULES_DIR"/*; do
     [ "$d" -ef "${0%/*}" ] || [ -e "$d/disable" ] || [ -e "$d/remove" ] && continue
-    grep -qE '^id=((re|yuki|onyx)zygisk|zygisksu)$' "$d/module.prop" 2>/dev/null \
-      || [ "$(ls "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/zygisk-ptrace* "$d"/lib*/libzygisk.so 2>/dev/null)" ] || continue
+    prop "$d/module.prop" id
+    case "$V" in rezygisk|yukizygisk|onyxzygisk|zygisksu) ;; *)
+      for f in "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/zygisk-ptrace* "$d"/lib*/libzygisk.so; do
+        [ -e "$f" ] && break
+      done
+      [ -e "$f" ] || continue ;;
+    esac
     printf '%s ' "${d##*/}"
   done
-  magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null | grep -q 'value=1' && printf magisk
+  # Only where there is a magisk binary (KernelSU and APatch have none).
+  command -v magisk >/dev/null 2>&1 || return 0
+  case "$(magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null)" in *value=1*) printf magisk ;; esac
 }
 
 guard() {
   prepare || return 1
-  [ "$(state_get boot_id)" = "$(boot_id)" ] || return 1
-  failed=$(state_get failed)
+  load_state; load_cfg
+  [ "$S_boot_id" = "$BID" ] || return 1
+  failed=$S_failed
   case "$failed" in ''|*[!0-9]*) failed=0 ;; esac
   set -- $(rivals); r="$*"
   if [ "$r" ]; then
@@ -166,7 +212,7 @@ guard() {
     mark_safe "⛔ Not started: another Zygisk ($r)"
   else
     if [ ! -f "$SAFE" ]; then
-      if grep -qx 'boot_guard=0' "$WD/config.prop" 2>/dev/null || [ "$failed" -lt "$GUARD_LIMIT" ]; then
+      if [ "$C_guard_off" ] || [ "$failed" -lt "$GUARD_LIMIT" ]; then
         guard_status armed "$failed"
         lkm
         modscan
@@ -174,23 +220,25 @@ guard() {
       fi
       printf 'failed_boots=%s\nsince=%s\n' "$failed" "$(date +%s)" > "$SAFE"
     fi
-    n=$(value "$SAFE" failed_boots)
+    prop "$SAFE" failed_boots; n=$V
     guard_status safe "${n:-$failed}"
     mark_safe "🛟 Safe mode: ${n:-$failed} boots did not complete"
   fi
   # This boot runs without KriZygisk; active=0 keeps it out of the boot guard's count.
-  write_state "$(boot_id)" 0 "$failed" 0
+  write_state "$BID" 0 "$failed" 0
   return 0
 }
 
 safe_now() {
-  [ "$(state_get boot_id)" = "$(boot_id)" ] && [ "$(state_get active)" = "0" ]
+  load_state
+  [ "$S_boot_id" = "$BID" ] && [ "$S_active" = "0" ]
 }
 
 guard_clear() {
   prepare || return 1
   rm -f "$SAFE"
-  [ -f "$STATE" ] && write_state "$(state_get boot_id)" "$(state_get completed)" 0 "$(state_get active)"
+  load_state
+  [ -f "$STATE" ] && write_state "$S_boot_id" "$S_completed" 0 "$S_active"
   guard_status armed 0
   echo "Safe mode cleared: KriZygisk starts again after the next reboot."
 }
@@ -210,10 +258,10 @@ lkm() {
   p=$d/pending g=${KZ_GATE_DEV:-/dev/krilikd_exec_gate}
   # 6.1.99-android14-11-g... -> android14-6.1 (the KMI generation the module is built for).
   k=$(uname -r | sed -n 's/^\([0-9]*\.[0-9]*\)\.[0-9]*-\(android[0-9]*\)-.*/\2-\1/p')
-  if grep -qxE 'exec_gate=(off|0)' "$WD/config.prop" 2>/dev/null; then r=off
+  if [ "$C_gate_off" ]; then r=off
   elif [ -d "${KZ_SYS_MODULE:-/sys/module}/krilikd_exec_gate" ]; then r="loaded $k"
   elif [ -e "$g" ]; then r=builtin
-  elif [ -f "$p" ] && [ "$(cat "$p")" != "$(boot_id)" ] && mv -f "$p" "$d/blocked" || [ -f "$d/blocked" ]; then r=blocked
+  elif [ -f "$p" ] && { pb=; read -r pb < "$p"; [ "$pb" != "$BID" ]; } && mv -f "$p" "$d/blocked" || [ -f "$d/blocked" ]; then r=blocked
   elif [ -z "$k" ]; then r=unknown_kmi
   elif [ ! -f "$d/krilikd_exec_gate-$k.ko" ]; then r="missing $k"
   elif boot_id > "$p"; e=$(insmod "$d/krilikd_exec_gate-$k.ko" 2>&1); then
@@ -536,26 +584,44 @@ ev() {
 # crash protection suspended it (then it stays system_server-free until "allow"). A new Zygisk
 # module is trial-run without system_server when canary=1. The device ABI's .so is hashed: the
 # same versionCode with another hash blocks the module (+0) until "allow".
+# module_hashes: "id versionCode sha256 ctime size", ctime as stat %z prints it (nanoseconds).
+# One stat call covers every .so; sha256sum runs only for a module that is new, changed its
+# versionCode, or whose .so has another ctime or size (user code cannot set ctime: a copy with
+# its mtime set back still gets a new one). A line from before v4.0 (no ctime) is hashed once
+# more; without a working stat every module is hashed, as before.
 modscan() {
   [ -d "$WD" ] || return
   a=$(getprop ro.product.cpu.abi) K=$WD/known_modules H=$WD/module_hashes C=$WD/canary
-  for i in $(cat "$C" 2>/dev/null); do
-    if grep -qx "suspended=$i" "$WD/crash_protection.status" 2>/dev/null; then ev canary_hold "$i"
-    else scope scope.auto "$i" del -1000; ev canary_pass "$i"; fi
-  done
-  rm -f "$C"; [ -f "$K" ] && n=1 || n=; c=$(grep -cx canary=1 "$WD/config.prop" 2>/dev/null)
-  for d in "$MODULES_DIR"/*; do
-    s=$d/zygisk/$a.so; [ -f "$s" ] || continue
-    i=${d##*/} v=$(value "$d/module.prop" versionCode) h=$(sha256sum "$s" | cut -c1-64)
-    set -- $(awk -v k="$i" '$1==k' "$H" 2>/dev/null)
-    if [ "$1" ] && [ "$2" = "${v:-0}" ] && [ "$3" != "$h" ]; then
+  if [ -f "$C" ]; then
+    while read -r i; do
+      [ "$i" ] || continue
+      if grep -qx "suspended=$i" "$WD/crash_protection.status" 2>/dev/null; then ev canary_hold "$i"
+      else scope scope.auto "$i" del -1000; ev canary_pass "$i"; fi
+    done < "$C"
+    rm -f "$C"
+  fi
+  [ -f "$K" ] && n=1 || n=; [ "$C_canary" ] && c=1 || c=0
+  slurp "$K"; KN=$nl$F; slurp "$H"; HS=$nl$F
+  set --
+  for s in "$MODULES_DIR"/*/zygisk/"$a".so; do [ -f "$s" ] && set -- "$@" "$s"; done
+  ST=; [ $# -gt 0 ] && ST=$nl$(stat -c '%z %s %n' "$@" 2>/dev/null)$nl
+  for s in "$@"; do
+    d=${s%/zygisk/*}; i=${d##*/}
+    prop "$d/module.prop" versionCode; v=${V:-0}
+    cs=; case "$ST" in *" $s$nl"*) cs=${ST%%" $s$nl"*}; cs=${cs##*"$nl"} ;; esac
+    o=; case "$HS" in *"$nl$i "*) o=${HS#*"$nl$i "}; o=${o%%"$nl"*} ;; esac
+    ov=${o%% *} r=${o#* }; oh=${r%% *}
+    case "$r" in *" "*) oc=${r#* } ;; *) oc= ;; esac
+    if [ "$o" ] && [ "$ov" = "$v" ] && [ "$cs" ] && [ "$oc" = "$cs" ]; then h=$oh
+    else h=$(sha256sum "$s"); h=${h%% *}; fi
+    if [ "$o" ] && [ "$ov" = "$v" ] && [ "$oh" != "$h" ]; then
       grep -q "^$i=.*+0" "$WD/scope.auto" 2>/dev/null || { scope scope.auto "$i" add +0; ev integrity_block "$i"; }
-      echo "$i $2 $3"
+      echo "$i $ov $oh"
     else
-      [ "$1" ] && [ "$2" != "${v:-0}" ] && scope scope.auto "$i" del +0
-      echo "$i ${v:-0} $h"
+      [ "$o" ] && [ "$ov" != "$v" ] && scope scope.auto "$i" del +0
+      echo "$i $v $h${cs:+ $cs}"
     fi
-    grep -qx "$i" "$K" 2>/dev/null || { [ "$n$c" = 11 ] && scope scope.auto "$i" add -1000 && echo "$i" >> "$C" && ev canary_start "$i"; }
+    case "$KN" in *"$nl$i$nl"*) ;; *) [ "$n$c" = 11 ] && scope scope.auto "$i" add -1000 && echo "$i" >> "$C" && ev canary_start "$i" ;; esac
     echo "$i" >&3
   done > "$H.tmp" 3> "$K.tmp"
   mv "$H.tmp" "$H"; mv "$K.tmp" "$K"
@@ -571,7 +637,9 @@ selftest() {
   echo "verdict=$v"; echo "reason=$(printf '%s\n' "$NOTES" | sed -n '2s/^- //p')"
 }
 
+case "$1" in status|export|sigs|json|selftest) awk_init ;; esac
 case "$1" in
+  boot) capture >/dev/null 2>&1; guard ;;
   capture) capture ;;
   boot-completed) boot_completed ;;
   status) status; exit $? ;;
@@ -584,5 +652,5 @@ case "$1" in
   scope|ev) c=$1; shift; $c "$@" ;;
   allow) allow "$2" ;;
   selftest) selftest "$2" ;;
-  *) echo "usage: diagnostics.sh capture|boot-completed|guard|safe-now|guard-clear|status|export" >&2; exit 2 ;;
+  *) echo "usage: diagnostics.sh boot|capture|boot-completed|guard|safe-now|guard-clear|status|export" >&2; exit 2 ;;
 esac

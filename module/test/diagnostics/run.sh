@@ -344,7 +344,7 @@ echo "missing android14-6.1" > "$T/work/exec_gate_lkm"; run capture
 ok "lkm: the same boot keeps it" '[ -e "$T/work/exec_gate_lkm" ]'
 ok "lkm: diagnostics export carries the module status" 'p=$(run export) && tar -tzf "$p" | grep -q "/exec_gate_lkm$"'
 pf="$HERE/../../src/post-fs-data.sh"
-ok "lkm: post-fs-data runs the guard before the monitor" '[ "$(grep -n "diagnostics.sh\" guard" "$pf" | cut -d: -f1)" -lt "$(grep -n "stage post-fs-data" "$pf" | cut -d: -f1)" ]'
+ok "lkm: post-fs-data runs the guard before the monitor" '[ "$(grep -n "diagnostics.sh\" boot" "$pf" | cut -d: -f1)" -lt "$(grep -n "stage post-fs-data" "$pf" | cut -d: -f1)" ]'
 # Not in a boot that runs without KriZygisk: safe mode, or another Zygisk.
 reset_lkm; mkdir -p "$L"; : > "$L/krilikd_exec_gate-android14-6.1.ko"
 echo k7 > "$T/boot_id"; echo "failed_boots=2" > "$T/kz/safe_mode"; run capture; run guard
@@ -436,7 +436,7 @@ evn() { grep -c " $1$" "$W/events.log"; }
 rm -f "$W/scope.auto" "$W/known_modules" "$W/module_hashes" "$W/events.log" "$T/kz/safe_mode"
 printf 'boot_guard=0\ncanary=1\n' > "$W/config.prop"; printf 'schema=1\nenabled=1\n' > "$W/crash_protection.status"
 zm mz 1 one; mboot
-ok "MS1 first run: known, hashed, no trial" 'grep -qx mz "$W/known_modules" && grep -q "^mz 1 [0-9a-f]\{64\}$" "$W/module_hashes" && [ ! -e "$W/scope.auto" ] && [ ! -e "$W/canary" ]'
+ok "MS1 first run: known, hashed (with ctime and size), no trial" 'grep -qx mz "$W/known_modules" && grep -q "^mz 1 [0-9a-f]\{64\} .* 3$" "$W/module_hashes" && [ ! -e "$W/scope.auto" ] && [ ! -e "$W/canary" ]'
 zm nw 3 new; mboot
 ok "MS2 a new module runs without system_server once" 'grep -qx "nw=-1000" "$W/scope.auto" && grep -qx nw "$W/canary" && [ "$(evn "canary_start nw")" = 1 ] && grep -qx nw "$W/known_modules"'
 mboot
@@ -454,7 +454,40 @@ run allow mz; mboot
 ok "MS8 allow: unblocked, new hash recorded, no new block" '! grep -q "^mz=" "$W/scope.auto" && [ "$(grep "^mz " "$W/module_hashes" | cut -d" " -f3)" = "$(printf two | sha256sum | cut -c1-64)" ] && [ "$(evn "integrity_block mz")" = 1 ]'
 zm mz 2 three; mboot
 ok "MS9 a new versionCode updates silently" '! grep -q "^mz=" "$W/scope.auto" && grep -q "^mz 2 " "$W/module_hashes" && [ "$(evn "integrity_block mz")" = 1 ]'
-rm -rf "$T/mods/mz" "$T/mods/nw" "$T/mods/n2" "$T/mods/n3"; rm -f "$T/props/ro.product.cpu.abi" "$W/config.prop"
+rm -rf "$T/mods/mz" "$T/mods/nw" "$T/mods/n2" "$T/mods/n3"
+# KZ40-1: the blocking post-fs-data path ("boot") runs few external commands; sha256sum only for
+# a .so whose ctime or size changed. Every command below is a logging wrapper on PATH.
+J="$T/journal"; PB="$T/pbin"; mkdir -p "$PB"
+for c in ls grep sed awk cat cut sha256sum stat head tr wc mkdir chmod rm mv cp date find getprop; do
+  r=$(PATH="$T/bin:$PATH" command -v "$c")
+  printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$c" "$J" "$r" > "$PB/$c"; chmod +x "$PB/$c"
+done
+rm -f "$W/module_hashes" "$W/known_modules" "$W/scope.auto" "$W/events.log"
+i=1; while [ $i -le 20 ]; do
+  mkdir -p "$T/mods/q$i"; printf 'id=q%s\nversionCode=1\nname=Q %s\n' $i $i > "$T/mods/q$i/module.prop"
+  [ $i -le 5 ] && { mkdir -p "$T/mods/q$i/zygisk"; printf 'lib%02d' $i > "$T/mods/q$i/zygisk/arm64-v8a.so"; }
+  i=$((i+1))
+done
+pboot() { echo "$1" > "$T/boot_id"; : > "$J"; PATH="$PB:$PATH" run boot && r=0 || r=$?; echo $r > "$T/boot_rc"; PATH="$PB:$PATH" run boot-completed; }
+nj() { grep -cx "$1" "$J"; }
+pboot p1
+ok "PB1 first boot hashes the 5 Zygisk modules, guard says normal" '[ "$(nj sha256sum)" = 5 ] && [ "$(cat "$T/boot_rc")" = 1 ] && [ "$(grep -c "^q[1-5] 1 [0-9a-f]\{64\} 20.* 5$" "$W/module_hashes")" = 5 ]'
+pboot p2
+ok "PB2 second boot: no sha256sum, at most 20 external commands" '[ "$(nj sha256sum)" = 0 ] && [ "$(wc -l < "$J")" -le 20 ]'
+ok "PB2 no magisk on a KernelSU-like PATH: never asked" '! grep -qx magisk "$J"'
+cp -p "$T/mods/q3/zygisk/arm64-v8a.so" "$T/ref.so"; sleep 1
+printf 'LIB03' > "$T/mods/q3/zygisk/arm64-v8a.so"; touch -r "$T/ref.so" "$T/mods/q3/zygisk/arm64-v8a.so"
+pboot p3
+ok "PB3 a copy with its mtime set back: exactly one sha256sum, blocked at the same versionCode" '[ "$(nj sha256sum)" = 1 ] && grep -qx "q3=+0" "$W/scope.auto" && [ "$(evn "integrity_block q3")" = 1 ]'
+run allow q3; sed -i 's/^\(q[12] 1 [0-9a-f]*\) .*/\1/' "$W/module_hashes"; pboot p4
+ok "PB4 lines without ctime (before v4.0) are hashed once, then cached" '[ "$(nj sha256sum)" = 3 ] && ! grep -q "^q3=" "$W/scope.auto" && [ "$(grep -c "^q[1-5] 1 [0-9a-f]\{64\} 20.* 5$" "$W/module_hashes")" = 5 ]'
+pboot p5
+ok "PB5 then cached again" '[ "$(nj sha256sum)" = 0 ]'
+printf '#!/bin/sh\necho stat >> "%s"\nexit 1\n' "$J" > "$PB/stat"; pboot p6
+ok "PB6 without a working stat every module is hashed, nothing blocked" '[ "$(nj sha256sum)" = 5 ] && [ "$(evn "integrity_block q3")" = 1 ]'
+rm -f "$PB/stat"; printf '#!/bin/sh\necho magisk >> "%s"\necho value=0\n' "$J" > "$PB/magisk"; chmod +x "$PB/magisk"; pboot p7
+ok "PB7 with a magisk binary it is asked once" '[ "$(nj magisk)" = 1 ] && [ "$(cat "$T/boot_rc")" = 1 ]'
+rm -rf "$PB" "$J" "$T/mods"/q*; rm -f "$T/props/ro.product.cpu.abi" "$W/config.prop"
 
 healthy; printf 'schema=1\nreporter=system_server\nmodule=modA|loaded\nmodule=modS|skipped\ncost.modA=1234\n' > "$T/work/modules.status"; st
 ok "SK1 a module kept out of system_server by scope reads as skipped, still working" 'grep -qx -- "- skipped    modS" <<<"$out" && grep -qx "Modules system_server: 2" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ]'
