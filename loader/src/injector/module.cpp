@@ -339,6 +339,8 @@ void ZygiskContext::sanitize_fds() {
 
         if (jintArray fdsToIgnore = *args.app->fds_to_ignore) {
             int *arr = env->GetIntArrayElements(fdsToIgnore, nullptr);
+            // Out of memory, exception pending: let the platform fail the fork, not a SIGSEGV here.
+            if (arr == nullptr) return;
             int len = env->GetArrayLength(fdsToIgnore);
             for (int i = 0; i < len; ++i) {
                 int fd = arr[i];
