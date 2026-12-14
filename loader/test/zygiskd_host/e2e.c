@@ -299,6 +299,44 @@ static void read_modules_memfd_sealed(void) {
     stop(&w);
 }
 
+// No memfd_create (kernel before 3.17): the library is served from an unlinked file in the
+// work directory, byte for byte, and companions can reopen it through /proc/self/fd.
+static void read_modules_no_memfd_fallback(void) {
+    struct world w = world();
+    setenv("ZD_HOST_NO_MEMFD", "1", 1);
+    start(&w);
+    unsetenv("ZD_HOST_NO_MEMFD");
+    struct zkd_module *m;
+    size_t n = zkd_read_modules(10123, &m);
+    CHECK(n == 2, "n=%zu", n);
+    size_t a = strcmp(m[0].name, "modA") == 0 ? 0 : 1;
+    CHECK(strcmp(m[a].name, "modA") == 0 && m[a].memfd >= 0, "modA not served");
+    char p[64], l[512];
+    snprintf(p, sizeof(p), "/proc/self/fd/%d", m[a].memfd);
+    ssize_t r = readlink(p, l, sizeof(l) - 1);
+    CHECK(r > 0);
+    l[r] = '\0';
+    char *want = xasprintf("%s/.runtime-ext.", w.work);
+    const char *tail = " (deleted)";
+    CHECK(strncmp(l, want, strlen(want)) == 0 && (size_t) r > strlen(tail) && strcmp(l + r - strlen(tail), tail) == 0,
+          "%s", l);
+    size_t ln;
+    char *lib = read_file(w.lib, &ln, 0, NULL);
+    struct stat st;
+    CHECK(fstat(m[a].memfd, &st) == 0 && (size_t) st.st_size == ln);
+    char *mem = malloc(ln);
+    CHECK(pread(m[a].memfd, mem, ln, 0) == (ssize_t) ln && memcmp(mem, lib, ln) == 0, "file differs from the library");
+    int re = open(p, O_RDONLY | O_CLOEXEC); // as a companion opens it
+    CHECK(re >= 0, "reopen %s: %s", p, strerror(errno));
+    memset(mem, 0, ln);
+    CHECK(pread(re, mem, ln, 0) == (ssize_t) ln && memcmp(mem, lib, ln) == 0, "reopened file differs");
+    close(re);
+    CHECK(has_log(&w, "Failed to add seals"), "an unsealed file is not reported");
+    free(mem), free(lib), free(want);
+    zkd_free_modules(m, n, true);
+    stop(&w);
+}
+
 static uint32_t shm_flags(int fd, uint32_t uid, bool *found) {
     void *p = mmap(NULL, 4 + 8192 * 8, PROT_READ, MAP_SHARED, fd, 0);
     CHECK(p != MAP_FAILED);
@@ -1002,6 +1040,7 @@ static void clean_namespace_unmount_stays_inside(void) {
 const struct test_case tests_e2e[] = {
         {"e2e::startup_reports_and_status_files", startup_reports_and_status_files},
         {"e2e::read_modules_memfd_sealed", read_modules_memfd_sealed},
+        {"e2e::read_modules_no_memfd_fallback", read_modules_no_memfd_fallback},
         {"e2e::process_flags_and_shared_cache", process_flags_and_shared_cache},
         {"e2e::magisk_db_change_clears_cached_flags", magisk_db_change_clears_cached_flags},
         {"e2e::unread_magisk_db_is_not_cached", unread_magisk_db_is_not_cached},

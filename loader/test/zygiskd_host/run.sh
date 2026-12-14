@@ -45,7 +45,7 @@ build() { # name extra-flags...
     # The whole daemon for the e2e cases; named as installed, so arg0 and log tags match.
     mkdir -p "$OUT/$name.bin"
     "$CC" "${FLAGS[@]}" "$@" -Wl,--build-id=sha1 "${dobjs[@]}" "$OUT/$name.host_shim.o" "$OUT/$name.host_paths.o" \
-        -o "$OUT/$name.bin/zygiskd64" -ldl
+        -Wl,--wrap=syscall -o "$OUT/$name.bin/zygiskd64" -ldl
 }
 
 # Test modules: one build id each.

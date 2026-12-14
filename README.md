@@ -137,6 +137,7 @@ Not covered yet: arm64 in CI, KernelSU, APatch and SUSFS outside a phone. A repo
 | Requirement | Minimum |
 |:---|:---|
 | Android | 7.1 (API 25) |
+| Linux kernel | 3.8 (`PTRACE_O_EXITKILL`); below 4.4 not tested. Without `memfd_create` (before 3.17) modules are served from an unlinked file in the work directory |
 | KernelSU and forks (Next, SukiSU, ReSukiSU, YukiSU…) | kernel 10940, ksud 11425; forks on their own version scale are supported |
 | APatch, FolkPatch | 10762 |
 | Magisk, Kitsune Mask, Magisk Alpha | 26402, built-in Zygisk disabled |

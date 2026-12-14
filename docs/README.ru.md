@@ -137,6 +137,7 @@ MeowZygisk по релизу v4 (2026-11-09; прочитан исходный �
 | Требование | Минимум |
 |:---|:---|
 | Android | 7.1 (API 25) |
+| Ядро Linux | 3.8 (`PTRACE_O_EXITKILL`); ниже 4.4 не проверялось. Без `memfd_create` (до 3.17) модули отдаются из удалённого файла в рабочем каталоге |
 | KernelSU и форки (Next, SukiSU, ReSukiSU, YukiSU…) | ядро 10940, ksud 11425; форки со своей шкалой версий поддерживаются |
 | APatch, FolkPatch | 10762 |
 | Magisk, Kitsune Mask, Magisk Alpha | 26402, встроенный Zygisk выключен |

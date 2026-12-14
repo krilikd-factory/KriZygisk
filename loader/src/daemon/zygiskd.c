@@ -484,9 +484,20 @@ static const char *get_arch(void) {
     return NULL;
 }
 
+// Kernels before 3.17 (no memfd_create) or with a partial backport: an unlinked file in the
+// work directory instead. It cannot be sealed; the seal warning below covers that.
+static int library_tmpfile(const char *name) {
+    char *p = xasprintf("%s/.%s.XXXXXX", g_tmp, name);
+    int fd = mkostemp(p, O_CLOEXEC);
+    if (fd >= 0) unlink(p);
+    free(p);
+    return fd;
+}
+
 // A sealed, read-only memfd holding the library, so it cannot be changed after loading.
 static int create_library_fd(const char *path, const char *name) {
     int mfd = memfd(name);
+    if (mfd < 0 && (errno == ENOSYS || errno == EINVAL)) mfd = library_tmpfile(name);
     if (mfd < 0) return -1;
     int in = open(path, O_RDONLY | O_CLOEXEC);
     if (in < 0) {

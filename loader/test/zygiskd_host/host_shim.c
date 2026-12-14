@@ -1,12 +1,15 @@
 // Bionic pieces for the host build of the whole daemon (e2e cases): logcat goes to $ZD_LOG,
 // system properties come from the environment, android_dlopen_ext is a plain dlopen.
+// syscall() is wrapped (-Wl,--wrap=syscall): ZD_HOST_NO_MEMFD=1 plays a kernel before 3.17.
 #include <android/dlext.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include "zd.h"
@@ -41,4 +44,18 @@ int __system_property_get(const char *name, char *value) {
 void *android_dlopen_ext(const char *filename, int flags, const android_dlextinfo *extinfo) {
     (void) extinfo;
     return dlopen(filename, flags);
+}
+
+long __real_syscall(long n, ...);
+long __wrap_syscall(long n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    long a[6];
+    for (int i = 0; i < 6; i++) a[i] = va_arg(ap, long);
+    va_end(ap);
+    if (n == __NR_memfd_create && getenv("ZD_HOST_NO_MEMFD")) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return __real_syscall(n, a[0], a[1], a[2], a[3], a[4], a[5]);
 }
