@@ -79,6 +79,7 @@ const I18N = {
     ms_rejected_unregistered: "Отклонён: не зарегистрирован",
     ms_rejected_incomplete: "Отклонён: неполный",
     ms_suspended: "Отключён до перезагрузки",
+    ms_dormant: "Спит по просьбе модуля",
     suspended_banner: "{names}: уронил Zygote или system_server, отключён до перезагрузки",
     rejected_banner: "{names}: не зарегистрировался в Zygisk API как надо. Вероятно, модуль для другого Zygisk (например, только ReZygisk) или другой версии API: обновите его или спросите автора",
     report_button: "Отчёт в «Загрузки»",
@@ -259,6 +260,7 @@ const I18N = {
     ms_rejected_unregistered: "Rejected: not registered",
     ms_rejected_incomplete: "Rejected: incomplete",
     ms_suspended: "Off until reboot",
+    ms_dormant: "Sleeping at its own request",
     suspended_banner: "{names}: crashed Zygote or system_server, off until reboot",
     rejected_banner: "{names}: did not register with the Zygisk API correctly. Probably made for another Zygisk (e.g. ReZygisk only) or another API version: update it or ask its author",
     report_button: "Save report to Downloads",
@@ -938,11 +940,13 @@ function mergeModules(scanned, reported) {
 const MODULE_STATES = new Set(["loaded", "dlopen_failed", "no_entry", "rejected", "rejected_api",
   "rejected_unregistered", "rejected_incomplete", "suspended", "skipped"]);
 // cost.<id>=<µs> (load + specialize, averaged by the daemon) goes to out.cost, mem.<id>=<KB>
-// (its writable pages, the daemon's estimate) to out.mem.
+// (its writable pages, the daemon's estimate) to out.mem. dormant.<id>=1 (the module's own
+// zygisk/dormant: not loaded into apps) replaces its last verdict.
 function parseModuleStatus(statusText, crashText) {
   const out = new Map();
   out.cost = new Map();
   out.mem = new Map();
+  out.dormant = [];
   String(statusText || "").split("\n").forEach((line) => {
     const m = /^module=([A-Za-z0-9._+@-]{1,128})\|([a-z_]+)$/.exec(line.trim());
     if (m && MODULE_STATES.has(m[2])) out.set(m[1], m[2]);
@@ -950,7 +954,10 @@ function parseModuleStatus(statusText, crashText) {
     if (c) out.cost.set(c[1], c[2] / 1000);
     const k = /^mem\.([A-Za-z0-9._+@-]{1,128})=(\d{1,9})$/.exec(line.trim());
     if (k) out.mem.set(k[1], k[2]);
+    const z = /^dormant\.([A-Za-z0-9._+@-]{1,128})=1$/.exec(line.trim());
+    if (z) out.dormant.push(z[1]);
   });
+  out.dormant.forEach((id) => out.set(id, "dormant"));
   String(crashText || "").split("\n").forEach((line) => {
     const m = /^suspended=([A-Za-z0-9._+@-]{1,128})$/.exec(line.trim());
     if (m) out.set(m[1], "suspended");
@@ -960,7 +967,7 @@ function parseModuleStatus(statusText, crashText) {
 
 function moduleStateBadge(state) {
   if (!state) return "";
-  const cls = state === "loaded" ? "badge-next" : state === "suspended" ? "badge-warn" : state === "skipped" ? "badge-zygisk" : "badge-bad";
+  const cls = state === "loaded" ? "badge-next" : state === "suspended" ? "badge-warn" : state === "skipped" || state === "dormant" ? "badge-zygisk" : "badge-bad";
   return `<span class="badge ${cls}" data-state="${state}">${escapeHtml(t(`ms_${state}`))}</span>`;
 }
 

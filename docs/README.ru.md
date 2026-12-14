@@ -256,7 +256,7 @@ KriZygisk — Zygisk-провайдер, которого [AutoSystemBoost](http
 | `exec_gate_lkm` | защита загрузки | одна строка, без `schema`, только при наличии `/data/adb/krizygisk/exec_gate`: `loaded <kmi>`, `builtin`, `off`, `blocked`, `unknown_kmi`, `missing <kmi>`, `failed <kmi>: <ошибка insmod>`, `no_device <kmi>` |
 | `kernel_hiding.status` | демон | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | демон | `enabled`, `boot_id`, `suspended=` (строка на модуль) |
-| `modules.status` | демон | `reporter`, `module=<имя>\|<результат>` (строка на модуль) |
+| `modules.status` | демон | `reporter`, `module=<имя>\|<результат>` (строка на модуль); `dormant.<id>=1` у модуля, создавшего `/data/adb/modules/<id>/zygisk/dormant`: со следующего запуска приложения он в приложения не загружается, спит по своей просьбе (не сбой; удаление файла будит его) |
 | `watcher.status` | демон | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `magisk_db_watch` (только Magisk), `last_result`, `last_error`, счётчики |
 | `safe-resetprop.status` | безопасный resetprop | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
 | `launch.status` | демон | время KriZygisk на один запуск приложения до его специализации, в мкс, по последним `window` (не больше 64) замеренным запускам (замеряется каждый четвёртый): `samples` (всего за загрузку), `window`, `median_us`, `p90_us`, `max_us` |

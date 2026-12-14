@@ -87,7 +87,7 @@ static void clean_name(struct sb *b, const char *s) {
 }
 
 char *zd_modules_status_text(const char *process, const struct zd_load_entry *r, size_t nr,
-                             const struct strv *suspended) {
+                             const struct strv *suspended, const struct strv *dormant) {
     struct sb b = {0};
     sb_adds(&b, "schema=1\nreporter=");
     clean_name(&b, process);
@@ -117,6 +117,11 @@ char *zd_modules_status_text(const char *process, const struct zd_load_entry *r,
         sb_adds(&b, "mem.");
         clean_name(&b, r[i].name);
         sb_addf(&b, "=%u\n", r[i].kb);
+    }
+    for (size_t i = 0; dormant && i < dormant->n; i++) {
+        sb_adds(&b, "dormant.");
+        clean_name(&b, dormant->v[i]);
+        sb_adds(&b, "=1\n");
     }
     return sb_take(&b);
 }

@@ -681,6 +681,15 @@ async function open(browser, opt) {
     await n.ctx.close();
   }
 
+  // ---- contract C-A: a module sleeping at its own request (dormant.<id>=1) is not shown as failed
+  {
+    const ms = 'schema=1\nreporter=app\nmodule=lsposed|dlopen_failed\ndormant.lsposed=1\n';
+    const { p, ctx } = await open(browser, { status: { ms }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+    const r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module[data-mod="lsposed"] .badge')].map((b) => b.textContent + '/' + b.className).join('|'));
+    ok(r.includes('Sleeping at its own request/badge badge-zygisk') && !r.includes('Failed to load'), 'dormant module reads as sleeping: ' + r);
+    await ctx.close();
+  }
+
   // ---- field 03.12: "Restart app" shows only on an app whose exclusion changed since the page opened
   {
     const { p, ctx } = await open(browser, { wait: 400 });

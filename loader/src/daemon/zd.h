@@ -262,8 +262,9 @@ static inline uint32_t zd_ema(uint32_t old, uint32_t sample) {
 bool zd_scope_allows(const char *text, size_t n, const char *id, uint32_t app);
 /// Appends "<now> <line>" to dir/events.log, trimmed to its last ~16 KB past 32 KB.
 void zd_event_append(const char *dir, const char *line, uint64_t now);
+/// `dormant`: modules that asked, with zygisk/dormant, not to be loaded into apps (dormant.<id>=1).
 char *zd_modules_status_text(const char *process, const struct zd_load_entry *r, size_t nr,
-                             const struct strv *suspended);
+                             const struct strv *suspended, const struct strv *dormant);
 void zd_json_str(struct sb *b, const char *s);
 void zd_module_json(struct sb *b, const char *name, const char *kind, const char *target,
                     bool companion);

@@ -130,6 +130,12 @@ out=$(KZ_LANG=ru-RU run status) && rc=0 || rc=$?
 ok "M-reject note in Russian" 'flat "$out" | grep -q "Модуль не зарегистрировался в Zygisk API как надо" && flat "$out" | grep -q "Обновите его или спросите автора."'
 printf 'schema=1\nreporter=app\nmodule=s1|suspended\nmodule=modA|loaded\n' > "$T/work/modules.status"; st
 ok "M-suspended alone gets no register note" 'grep -q "^! not loaded s1 (suspended)$" <<<"$out" && ! flat "$out" | grep -q "did not register"'
+# Contract C-A: a module sleeping at its own request is neither failed nor a warning, listed once.
+healthy
+printf 'schema=1\nreporter=app\nmodule=modA|loaded\nmodule=zz|dlopen_failed\ndormant.zz=1\ndormant.solo=1\n' > "$T/work/modules.status"; st
+ok "DZ1 dormant modules read as sleeping, each once, no warning" 'grep -qx -- "- sleeping   zz" <<<"$out" && grep -qx -- "- sleeping   solo" <<<"$out" && ! grep -q "^x " <<<"$out" && grep -qx "Modules app: 3" <<<"$out" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ] && flat "$out" | grep -q "sleeping at its own request"'
+out=$(KZ_LANG=ru-RU run status) && rc=0 || rc=$?
+ok "DZ2 dormant note in Russian" 'flat "$out" | grep -q "Модуль спит по своей просьбе"'
 healthy
 # Missing evidence is unknown, never success.
 rm -f "$T/work/module.prop" "$T/work/monitor_mode"; st

@@ -94,6 +94,7 @@ struct module {
     int companion; // socket to a live companion, or -1
     uint32_t kb;   // zd_elf_dirty_kb: what it costs a process that loads it (estimate)
     bool off;      // disabled when the snapshot was taken: kept for a later enable, not listed
+    atomic_bool dormant; // zygisk/dormant seen at the last app request (dormant.<id> in modules.status)
 };
 
 // The live module snapshot, replaced wholesale by a refresh. Each request takes a reference,
@@ -250,15 +251,19 @@ static void kmsg_note(const char *msg) {
 
 static void write_modules_status(void) {
     pthread_mutex_lock(&g_suspended_lock);
-    struct strv sus = {0};
+    struct strv sus = {0}, dormant = {0};
     for (size_t i = 0; i < g_suspended.n; i++) strv_push(&sus, g_suspended.v[i]);
     pthread_mutex_unlock(&g_suspended_lock);
     pthread_mutex_lock(&g_results_lock);
-    char *text = zd_modules_status_text(g_reporter ? g_reporter : "", g_results, g_nresults, &sus);
+    pthread_mutex_lock(&g_snap_lock); // g_snap is NULL only before the first scan
+    for (size_t i = 0; g_snap && i < g_snap->n; i++)
+        if (atomic_load(&g_snap->m[i].dormant)) strv_push(&dormant, g_snap->m[i].name);
+    pthread_mutex_unlock(&g_snap_lock);
+    char *text = zd_modules_status_text(g_reporter ? g_reporter : "", g_results, g_nresults, &sus, &dormant);
     write_replace(ZD_CONFIG_DIR, "modules.status", text, strlen(text));
     pthread_mutex_unlock(&g_results_lock);
     free(text);
-    strv_free(&sus);
+    strv_free(&sus), strv_free(&dormant);
 }
 
 static bool is_suspended(const char *name) {
@@ -623,6 +628,7 @@ static struct snapshot *load_modules(void) {
                 s->m[n].companion = -1;
                 s->m[n].kb = zd_elf_dirty_kb(fd, (size_t) sysconf(_SC_PAGESIZE), anon);
                 s->m[n].off = off;
+                atomic_init(&s->m[n].dormant, false);
                 n++;
             }
         }
@@ -1282,14 +1288,24 @@ static bool handle_update_mount_namespace(int fd) {
     return true;
 }
 
-// The live decision: the module is not disabled/removed now and both scope files allow it.
-// sc[] holds scope.prop and scope.auto, read once per request (NULL: missing, allows).
-static bool module_allowed(const char *id, uint32_t uid, char *const sc[2], const size_t scn[2]) {
-    char *d = path_join(ZD_MODULES_DIR, id), *x = path_join(d, "disable"), *r = path_join(d, "remove");
+// The live decision: the module is not disabled/removed/dormant now and both scope files allow
+// it. sc[] holds scope.prop and scope.auto, read once per request (NULL: missing, allows).
+// *flipped: the module's zygisk/dormant marker appeared or went away since the last request.
+static bool module_allowed(struct module *m, uint32_t uid, char *const sc[2], const size_t scn[2], bool *flipped) {
+    char *d = path_join(ZD_MODULES_DIR, m->name), *x = path_join(d, "disable"), *r = path_join(d, "remove");
     bool ok = !path_exists(x) && !path_exists(r);
-    free(d), free(x), free(r);
+    free(x), free(r);
+    if (ok) {
+        // Contract C-A: the module asked not to be loaded into apps; live, no reboot.
+        x = path_join(d, "zygisk/dormant");
+        bool z = path_exists(x);
+        free(x);
+        if (atomic_exchange(&m->dormant, z) != z) *flipped = true;
+        ok = !z;
+    }
+    free(d);
     for (int i = 0; ok && i < 2; i++)
-        if (sc[i]) ok = zd_scope_allows(sc[i], scn[i], id, uid % 100000);
+        if (sc[i]) ok = zd_scope_allows(sc[i], scn[i], m->name, uid % 100000);
     return ok;
 }
 
@@ -1314,15 +1330,16 @@ static bool handle_read_modules(int fd, bool by_uid) {
     struct snapshot *s = snap_get();
     size_t n = s->n;
     while (!by_uid && n && s->m[n - 1].off) n--;
-    bool ok = zd_write_usize(fd, n);
+    bool ok = zd_write_usize(fd, n), flipped = false;
     for (size_t i = 0; ok && i < n; i++) {
-        bool allow = !by_uid || module_allowed(s->m[i].name, uid, sc, scn);
+        bool allow = !by_uid || module_allowed(&s->m[i], uid, sc, scn, &flipped);
         ok = zd_write_string(fd, s->m[i].name, strlen(s->m[i].name)) && (!by_uid || zd_write_u8(fd, allow)) &&
              (!allow || zd_send_fd(fd, s->m[i].lib_fd));
     }
     int e = errno;
     snap_put(s);
     free(sc[0]), free(sc[1]);
+    if (flipped) write_modules_status();
     if (!ok) return fail("write: %s", strerror(e));
     return true;
 }

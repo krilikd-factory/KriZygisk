@@ -47,7 +47,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             for (char *p = buf; p < buf + n && nr < 8; p += strlen(p) + 1) r[nr++] = (struct zd_load_entry){p, (uint8_t) (nr % 4 + 1)};  // the daemon stores only known codes
             struct strv s = {0};
             if (nr) strv_push(&s, r[0].name);
-            free(zd_modules_status_text(nr ? r[nr - 1].name : "", r, nr, &s));
+            free(zd_modules_status_text(nr ? r[nr - 1].name : "", r, nr, &s, &s));
             strv_free(&s);
             free(buf);
             break;

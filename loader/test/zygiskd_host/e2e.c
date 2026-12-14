@@ -189,6 +189,13 @@ static bool file_has(void *p) {
     return r;
 }
 
+static bool file_lacks(void *p) {
+    char *t = get(((struct fcheck *) p)->path);
+    bool r = t && !strstr(t, ((struct fcheck *) p)->needle);
+    free(t);
+    return r;
+}
+
 static void wait_file_has(const char *path, const char *needle, int ms) {
     struct fcheck c = {path, needle};
     CHECK(wait_for(ms, file_has, &c), "%s never contained %s:\n%s", path, needle, get(path) ? get(path) : "(missing)");
@@ -541,9 +548,18 @@ static void module_scope_and_hot_enable(void) {
     CHECK(served(99910999, "modA") == 1 && served(99910123, "modA") == 0, "dual app (user 999) scope");
     put(sa, "modB=-10123\n");
     CHECK(served(10123, "modB") == 0 && served(10124, "modB") == 0, "scope.auto alone decided");
+    // Contract C-A: zygisk/dormant in the module's own directory, live in both directions.
+    char *dz = xasprintf("%s/modA/zygisk/dormant", w.modules), *ms = join(w.cfgdir, "modules.status");
+    put(dz, "");
+    CHECK(served(1010999, "modA") == 0, "a dormant module is served");
+    wait_file_has(ms, "\ndormant.modA=1\n", 3000);
+    CHECK(unlink(dz) == 0);
+    CHECK(served(1010999, "modA") == 1, "a woken module is not served");
+    struct fcheck still = {ms, "dormant."};
+    CHECK(wait_for(3000, file_lacks, &still), "dormant line stayed:\n%s", get(ms));
     put(rem, "");
     CHECK(served(1010999, "modA") == 0, "a module marked for removal is served");
-    free(dis), free(rem), free(sp), free(sa);
+    free(dis), free(rem), free(sp), free(sa), free(dz), free(ms);
     stop(&w);
 }
 

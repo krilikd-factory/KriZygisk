@@ -256,7 +256,7 @@ Status contract 1 (read-only, fixed codes only), in the work directory `/data/sy
 | `exec_gate_lkm` | boot guard | one line, no `schema`, only with `/data/adb/krizygisk/exec_gate`: `loaded <kmi>`, `builtin`, `off`, `blocked`, `unknown_kmi`, `missing <kmi>`, `failed <kmi>: <insmod error>`, `no_device <kmi>` |
 | `kernel_hiding.status` | daemon | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | daemon | `enabled`, `boot_id`, `suspended=` (one line per module) |
-| `modules.status` | daemon | `reporter`, `module=<name>\|<result>` (one line per module) |
+| `modules.status` | daemon | `reporter`, `module=<name>\|<result>` (one line per module); `dormant.<id>=1` for a module that created `/data/adb/modules/<id>/zygisk/dormant`: not loaded into apps from the next app launch, sleeping at its own request (not a failure; deleting the file wakes it) |
 | `watcher.status` | daemon | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `magisk_db_watch` (Magisk only), `last_result`, `last_error`, counters |
 | `safe-resetprop.status` | safe resetprop | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
 | `launch.status` | daemon | time KriZygisk spends per app start before the app is specialized, in µs, over the last `window` (at most 64) sampled starts (one start in four reports): `samples` (total this boot), `window`, `median_us`, `p90_us`, `max_us` |

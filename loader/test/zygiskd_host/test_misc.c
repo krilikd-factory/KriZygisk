@@ -85,7 +85,7 @@ static void load_result_codes(void) {
 static void modules_status_text_names_the_reject_cause(void) {
     struct zd_load_entry r[] = {{"a", LOAD_REJECTED_API}, {"u", LOAD_REJECTED_UNREGISTERED},
                                 {"i", LOAD_REJECTED_INCOMPLETE}, {"old", LOAD_REJECTED}};
-    char *t = zd_modules_status_text("system_server", r, 4, NULL);
+    char *t = zd_modules_status_text("system_server", r, 4, NULL, NULL);
     CHECK(strcmp(t, "schema=1\nreporter=system_server\nmodule=a|rejected_api\nmodule=u|rejected_unregistered\n"
                     "module=i|rejected_incomplete\nmodule=old|rejected\n") == 0, "%s", t);
     free(t);
@@ -107,7 +107,7 @@ static void module_cost_ema_and_status(void) {
     CHECK(zd_ema(0, 400) == 400 && zd_ema(400, 0) == 300 && zd_ema(100, 200) == 125);
     CHECK(zd_ema(4000000000u, 4000000000u) == 4000000000u, "no overflow");
     struct zd_load_entry r[] = {{"modA", LOAD_LOADED, 125, 48}, {"modB", LOAD_SKIPPED, 0, 0}};
-    char *t = zd_modules_status_text("app", r, 2, NULL);
+    char *t = zd_modules_status_text("app", r, 2, NULL, NULL);
     CHECK(strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=modB|skipped\ncost.modA=125\nmem.modA=48\n") == 0, "%s", t);
     free(t);
 }
@@ -161,11 +161,14 @@ static void events_log_is_capped(void) {
 static void modules_status_text_is_sanitized(void) {
     struct zd_load_entry r[] = {{"modA", LOAD_LOADED}, {"bad\nmodule=x|loaded", LOAD_NO_ENTRY}, {"", LOAD_LOADED}};
     struct strv s = {0};
+    struct strv z = {0};
     strv_push(&s, "crashy");
-    char *t = zd_modules_status_text("app", r, 3, &s);
-    CHECK(strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=badmodulexloaded|no_entry\nmodule=crashy|suspended\n") == 0, "%s", t);
+    strv_push(&z, "sleepy\nmodule=x|loaded");
+    char *t = zd_modules_status_text("app", r, 3, &s, &z);
+    CHECK(strcmp(t, "schema=1\nreporter=app\nmodule=modA|loaded\nmodule=badmodulexloaded|no_entry\nmodule=crashy|suspended\n"
+                    "dormant.sleepymodulexloaded=1\n") == 0, "%s", t);
     free(t);
-    strv_free(&s);
+    strv_free(&s), strv_free(&z);
 }
 
 static void module_json_matches_the_old_serde_output(void) {
