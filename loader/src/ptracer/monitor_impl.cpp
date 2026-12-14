@@ -19,6 +19,7 @@
 #include "files.hpp"
 #include "gate_idle.hpp"
 #include "gate_proto.hpp"
+#include "krilikd_caps.hpp"
 #include "logging.hpp"
 #include "monitor.hpp"
 #include "utils.hpp"
@@ -788,6 +789,10 @@ bool AppMonitor::ExecGateHandler::Init() {
         if (errno != ENOENT) {
             PLOGE("open exec gate");
             monitor_.gate_fallback_ = "open";
+        } else if (krilikd_caps::load().execgate) {
+            // The kernel says it was built with the gate, yet there is no node: say so.
+            LOGW("exec gate: kernel caps list EXECGATE, /dev/krilikd_exec_gate is missing");
+            monitor_.gate_fallback_ = "no_node";
         }
         return false;
     }

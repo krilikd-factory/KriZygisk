@@ -10,7 +10,8 @@
 # Scenarios: normal start, a process that is not Zygote, Zygote restart, Zygote through an
 # intermediate process, a Zygote crash loop, releasing init after boot and taking it back, and
 # a rearm that races the spawn path's injection, the exec gate: accepted (protocol 1 and the older EINVAL gate), refused (other protocol, an
-# unknown error, arm refused, open refused) and switched off in config.prop.
+# unknown error, arm refused, open refused) and switched off in config.prop, and a kernel whose
+# KRILIKD caps list EXECGATE without the gate node (no_node).
 #
 #   sudo run.sh            (needs root: PID and mount namespaces, chroot, ptrace of PID 1)
 #   KEEP=1 sudo run.sh     keep the build and the test roots
@@ -280,11 +281,12 @@ if want rearm-race; then
     end
 fi
 
-gate_case() { # scenario, KZT_GATE, expected mode, expected fallback (or -), config line
-    local name=$1 gate=$2 want_mode=$3 want_fb=$4 cfg=${5:-}
+gate_case() { # scenario, KZT_GATE, expected mode, expected fallback (or -), config line, caps file
+    local name=$1 gate=$2 want_mode=$3 want_fb=$4 cfg=${5:-} caps=${6:-}
     want "$name" || return 0
     begin "$name"
     setup "$name" "$cfg"
+    if [ -n "$caps" ]; then mkdir -p "$R/sys/kernel/krilikd"; printf '%s\n' "$caps" > "$R/sys/kernel/krilikd/caps"; fi
     start KZT_GATE="$gate"
     check "monitor starts" start_monitor
     check "monitor_mode is $want_mode" bash -c "for i in \$(seq 40); do [ \"\$(head -n1 '$R$WORK/monitor_mode' 2>/dev/null)\" = $want_mode ] && exit 0; sleep 0.1; done; exit 1"
@@ -310,6 +312,12 @@ gate_case gate-eio eio ptrace_init protocol
 gate_case gate-armfail armfail ptrace_init refused
 gate_case gate-busy busy ptrace_init open
 gate_case gate-off new ptrace_init - exec_gate=off
+# KRILIKD caps (contract C-B): the kernel lists EXECGATE but has no gate node -> no_node; a
+# kernel without the token, or with the gate switched off in config.prop, gives no reason.
+CAPS_GATE=$'contract=1\ntokens=BORE ADIOS EXECGATE SUSFS\nstack_id=k-0123456789ab'
+gate_case gate-nonode "" ptrace_init no_node "" "$CAPS_GATE"
+gate_case gate-nonode-notoken "" ptrace_init - "" $'contract=1\ntokens=BORE ADIOS SUSFS\nstack_id=k-0123456789ab'
+gate_case gate-nonode-off "" ptrace_init - exec_gate=off "$CAPS_GATE"
 if want gate-future; then
     # The gate was left after the handshake: nothing after "version" was written to it.
     check "gate-future: only the handshake was written" test "$(wc -l < "$OUT/root-gate-future/results/gate.log")" = 1

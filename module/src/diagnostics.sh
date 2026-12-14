@@ -47,6 +47,7 @@ MAX_PSTORE_BYTES=2097152
 SAFE="$DIAG_ROOT/safe_mode"
 GUARD_LIMIT=2
 MODULE_PROP="${KZ_MODULE_PROP:-${0%/*}/module.prop}"
+CAPS="${KZ_CAPS:-/sys/kernel/krilikd/caps}"
 
 # post-fs-data blocks the boot: the boot path reads files with the shell's own read and case,
 # and leaves external commands to what has to change something.
@@ -70,6 +71,15 @@ prop() {
   V=
   [ -f "$1" ] || return 0
   while IFS= read -r l || [ "$l" ]; do case "$l" in "$2="*) V=${l#*=}; return 0 ;; esac; done < "$1"
+}
+# The KRILIKD kernel's capability file (KRILIKD-kernel docs/krilikd-caps.md) as one line; false
+# when the kernel has none (stock or older kernel).
+kcaps() {
+  [ -f "$CAPS" ] || return 1
+  prop "$CAPS" contract; c=$V; prop "$CAPS" tokens
+  case "$c" in ''|*[!0-9]*) c='?' ;; esac
+  case " $V " in *" EXECGATE "*) g=yes ;; *) g=no ;; esac
+  echo "KRILIKD caps contract $c, EXECGATE $g"
 }
 # FILE's lines into $F (each ends with a newline).
 slurp() {
@@ -347,6 +357,7 @@ status() {
   if [ "$mm" ]; then cm='+'; cv="$mm"; else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
   # A KRILIKD exec gate is there but was not taken (open / protocol / refused): still works, by ptrace.
   gf=$(value "$rp" monitor_gate_fallback)
+  [ "$gf" = no_node ] && gf="no_node ($(L 'ядро со шлюзом, но нет узла устройства' 'kernel built with the gate, no device node'))"
   [ "$gf" ] && cv="$cv, exec gate: $gf"
   lm=$(cat "$WD/exec_gate_lkm" 2>/dev/null) && cv="$cv, LKM: $lm"
   kh="$WD/kernel_hiding.status"
@@ -438,6 +449,7 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
     row "$pm" "$(L 'Защита от сбоев' 'Crash protection')" "$pv"
     row "$srm" "$(L 'Свойства OnePlus' 'OnePlus props')" "$srv"
     [ "$tv" ] && row - "$(L 'Загрузка' 'Boot')" "$tv"
+    kc=$(kcaps) && row - "$(L 'Ядро' 'Kernel')" "$kc"
     echo
     if [ -f "$msf" ]; then
       echo "$(L 'Модули' 'Modules') ${reporter:-system_server}: $mcount"
@@ -516,6 +528,7 @@ export_report() {
     echo "android=$(getprop ro.build.version.release) sdk=$(getprop ro.build.version.sdk)"
     echo "kernel=$(uname -r)"
     echo "abi=$(getprop ro.product.cpu.abi)"
+    kc=$(kcaps) && echo "kernel: $kc"
   } > "$tmp/system.txt"
   sigs > "$tmp/zygote-sigs.txt" 2>&1
   status_json > "$tmp/status.json" 2>/dev/null

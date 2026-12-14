@@ -650,6 +650,11 @@ async function open(browser, opt) {
     const g = await open(browser, { storage: { 'krizygisk.lang': 'en' }, status: { mm: 'exec_gate\n', prop: PROP.replace('monitor_status=running', 'monitor_status=tracing') } });
     ok(await g.p.evaluate(() => document.getElementById('v-monitor').textContent === 'Exec gate' && document.getElementById('v-monitor').classList.contains('value-good')), 'exec gate shown instead of tracing');
     await g.ctx.close();
+    // KRILIKD caps list EXECGATE but the gate node is missing (contract C-B): the reason follows the mode.
+    const nn = await open(browser, { storage: { 'krizygisk.lang': 'en' }, status: { mm: 'ptrace_init\n', prop: PROP.replace('monitor_status=running', 'monitor_status=tracing\nmonitor_gate_fallback=no_node') } });
+    r = await nn.p.evaluate(() => document.getElementById('v-monitor').textContent);
+    ok(r === 'Tracing · kernel has the gate, no node', 'no_node reason next to the monitor state: ' + r);
+    await nn.ctx.close();
     const dt = await open(browser, { storage: { 'krizygisk.lang': 'en' }, status: { mm: 'ptrace_init_detached\n', prop: PROP.replace('monitor_status=running', 'monitor_status=detached') } });
     let dq = await dt.p.evaluate(() => ({ v: document.getElementById('v-monitor').textContent, good: document.getElementById('v-monitor').classList.contains('value-good'), hero: document.getElementById('hero').className }));
     ok(dq.v === 'Init released' && dq.good && /tone-ok/.test(dq.hero), 'init released after boot reads as working: ' + JSON.stringify(dq));

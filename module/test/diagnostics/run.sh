@@ -286,6 +286,22 @@ rm -f "$T/bin/magisk"
 # A present gate the monitor did not take: the mode row says why (K8 handshake).
 healthy; rt tracing zygote_64_status=injected daemon_64_status=running monitor_gate_fallback=protocol; printf "ptrace_init\n" > "$T/work/monitor_mode"; st
 ok "gate fallback shown next to the mode" 'grep -q "+ Zygote caught by ptrace_init, exec gate: protocol" <<<"$(flat "$out")"'
+# KRILIKD caps (contract C-B): no_node is explained; the kernel row only with a caps file (the
+# kernel's shared samples, loader/test/krilikd_caps_host/fixtures).
+CF="$HERE/../../../loader/test/krilikd_caps_host/fixtures/caps"
+healthy; rt tracing zygote_64_status=injected daemon_64_status=running monitor_gate_fallback=no_node; printf "ptrace_init\n" > "$T/work/monitor_mode"
+KZ_CAPS="$CF/current.txt" st
+ok "CAPS1 no_node explained next to the mode" 'grep -q "+ Zygote caught by ptrace_init, exec gate: no_node (kernel built with the gate, no device node)" <<<"$(flat "$out")"'
+ok "CAPS2 kernel row: contract and EXECGATE yes" 'grep -q -- "- Kernel KRILIKD caps contract 1, EXECGATE yes" <<<"$(flat "$out")"'
+KZ_CAPS="$CF/older.txt" st
+ok "CAPS3 a kernel without the gate: EXECGATE no" 'grep -q -- "- Kernel KRILIKD caps contract 1, EXECGATE no" <<<"$(flat "$out")"'
+KZ_CAPS="$CF/broken.txt" st
+ok "CAPS4 a broken contract is not repeated" 'grep -q -- "- Kernel KRILIKD caps contract ?, EXECGATE no" <<<"$(flat "$out")"'
+KZ_CAPS="$T/no-caps" st
+ok "CAPS5 no caps file: no kernel row" '! grep -q "KRILIKD caps" <<<"$out"'
+rm -rf "$T/x"; arc=$(KZ_CAPS="$CF/current.txt" run export); mkdir -p "$T/x" && tar -xzf "$arc" -C "$T/x"
+ok "CAPS6 report export: the kernel line in system.txt" 'grep -qx "kernel: KRILIKD caps contract 1, EXECGATE yes" "$T/x"/report-*/system.txt'
+rm -rf "$T/x" "$arc"
 
 # Exec gate kernel module (K6, KRILIKD-kernel docs/EXEC_GATE_LKM.md): loaded only from a file
 # the user put in place, once per boot, never next to an existing gate, never after a boot

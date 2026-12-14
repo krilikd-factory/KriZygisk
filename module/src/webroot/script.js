@@ -100,6 +100,7 @@ const I18N = {
     running: "Работает",
     tracing: "Отслеживается",
     exec_gate: "Шлюз exec",
+    gate_no_node: "ядро со шлюзом, нет узла",
     detached: "Отпущен после загрузки",
     stopped: "Остановлен",
     exited: "Завершён",
@@ -281,6 +282,7 @@ const I18N = {
     running: "Running",
     tracing: "Tracing",
     exec_gate: "Exec gate",
+    gate_no_node: "kernel has the gate, no node",
     detached: "Init released",
     stopped: "Stopped",
     exited: "Exited",
@@ -1456,6 +1458,10 @@ function renderOverview() {
   // for compatibility, the label says what actually happens.
   if (monitor === "tracing" && snapshot.monitorMode === "exec_gate") {
     $("v-monitor").textContent = t("exec_gate");
+  }
+  // KRILIKD caps list EXECGATE, yet /dev/krilikd_exec_gate is missing: ptrace works, say why.
+  if (data.monitor_gate_fallback === "no_node") {
+    $("v-monitor").textContent += ` · ${t("gate_no_node")}`;
   }
   renderStatus("v-zygote", zygote.status);
   renderStatus("v-daemon", daemon.status);

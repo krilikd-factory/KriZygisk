@@ -322,6 +322,8 @@ jobs:
         run: python3 -I tools/framework_sigs/selftest/ota_test.py
       - name: Exec gate idle after injection, version handshake
         run: bash loader/test/gate_idle_host/run.sh
+      - name: KRILIKD caps reader against the kernel's shared samples
+        run: bash loader/test/krilikd_caps_host/run.sh
       # The real monitor, built for the host, traces a fake init (PID 1 of its own PID namespace)
       # in a chroot laid out like Android: normal start, restart, stub chain, crash loop, init
       # release, exec gate accepted/refused. Root for the namespaces, chroot and ptrace of PID 1.
