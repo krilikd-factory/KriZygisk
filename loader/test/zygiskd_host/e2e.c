@@ -459,6 +459,14 @@ static void unread_magisk_db_is_not_cached(void) {
     stop(&w);
 }
 
+// The daemon's memory estimate of a module library (mem.<id> in modules.status).
+static uint32_t lib_kb(const char *lib, bool whole) {
+    int fd = open(lib, O_RDONLY | O_CLOEXEC);
+    uint32_t kb = zd_elf_dirty_kb(fd, (size_t) sysconf(_SC_PAGESIZE), whole);
+    close(fd);
+    return kb;
+}
+
 static void report_module_loads_writes_status(void) {
     struct world w = world();
     start(&w);
@@ -466,9 +474,9 @@ static void report_module_loads_writes_status(void) {
     const uint8_t codes[] = {2, 1, 9};
     CHECK(zkd_report_module_loads("app", names, codes, NULL, 3));
     char *ms = join(w.cfgdir, "modules.status");
-    char *t = get(ms);
-    CHECK(t && strcmp(t, "schema=1\nreporter=app\nmodule=modA|dlopen_failed\n") == 0, "%s", t);
-    free(t);
+    char *t = get(ms), *want = xasprintf("schema=1\nreporter=app\nmodule=modA|dlopen_failed\nmem.modA=%u\n", lib_kb(w.lib, false));
+    CHECK(t && strcmp(t, want) == 0, "%s", t);
+    free(t), free(want);
     CHECK(has_log(&w, "W zygiskd64: Module `modA` did not load in app: dlopen_failed"));
     uint32_t f = zkd_get_process_flags(10050);
     CHECK(!(f & F_WANT_REPORT), "still asking for a report: %#x", f);
@@ -488,7 +496,7 @@ static void report_module_loads_names_the_reject_cause(void) {
         const char *names[] = {"modA"};
         const uint8_t codes[] = {causes[i]};
         CHECK(zkd_report_module_loads("app", names, codes, NULL, 1));
-        char *want = xasprintf("schema=1\nreporter=app\nmodule=modA|%s\n", words[i]);
+        char *want = xasprintf("schema=1\nreporter=app\nmodule=modA|%s\nmem.modA=%u\n", words[i], lib_kb(w.lib, false));
         char *line = xasprintf("W zygiskd64: Module `modA` did not load in app: %s", words[i]);
         char *t = get(ms);
         CHECK(t && strcmp(t, want) == 0, "%s", t);
@@ -538,13 +546,6 @@ static void module_scope_and_hot_enable(void) {
 }
 
 // A skipped entry keeps the last real verdict; costs are averaged; failures land in events.log.
-static uint32_t lib_kb(const char *lib, bool whole) {
-    int fd = open(lib, O_RDONLY | O_CLOEXEC);
-    uint32_t kb = zd_elf_dirty_kb(fd, (size_t) sysconf(_SC_PAGESIZE), whole);
-    close(fd);
-    return kb;
-}
-
 static void module_cost_and_events(void) {
     struct world w = world();
     start(&w);
