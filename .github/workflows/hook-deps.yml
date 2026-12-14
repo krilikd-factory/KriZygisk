@@ -43,7 +43,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: master
           submodules: recursive
@@ -103,14 +103,14 @@ jobs:
 
       - name: Setup Java
         if: steps.apply.outputs.release == 'true'
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "21"
 
       - name: Setup Node
         if: steps.apply.outputs.release == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
