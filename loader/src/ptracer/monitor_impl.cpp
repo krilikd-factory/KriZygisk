@@ -78,6 +78,14 @@ void AppMonitor::mark_hyos_spawner_ready() {
     detach_timer_.Disarm();
 }
 
+// Not std::to_string: it links libc++'s number formatting, about 45 KB more for one line.
+static void append_decimal(std::string &s, long v) {
+    char b[24];
+    int n = 0;
+    do b[n++] = static_cast<char>('0' + v % 10); while ((v /= 10) > 0);
+    while (n > 0) s += b[--n];
+}
+
 // Kept once: a Zygote restart later in the boot does not move the boot timeline.
 void AppMonitor::mark_milestone(long &ms) {
     if (ms >= 0) return;
@@ -407,10 +415,12 @@ void AppMonitor::update_status() {
         installed_status += gate_fallback_;
     }
     if (zygote_injected_ms_ >= 0) {
-        installed_status += "\nmonitor_zygote_injected_ms=" + std::to_string(zygote_injected_ms_);
+        installed_status += "\nmonitor_zygote_injected_ms=";
+        append_decimal(installed_status, zygote_injected_ms_);
     }
     if (system_server_ms_ >= 0) {
-        installed_status += "\nmonitor_system_server_ms=" + std::to_string(system_server_ms_);
+        installed_status += "\nmonitor_system_server_ms=";
+        append_decimal(installed_status, system_server_ms_);
     }
     installed_status += '\n';
     write_abi_status_section(installed_status, d_status);
