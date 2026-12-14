@@ -7,6 +7,21 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.0
+
+**A shorter blocking boot step, less private memory in every app, modules on kernels without memfd, and two things only KriZygisk shows: a boot timeline and the memory cost of each module.**
+
+- ⚡ A shorter blocking boot step
+- 🍃 Less private memory and fewer exceptions in every app
+- 🧰 Kernels without memfd_create
+- ⏱ Boot timeline
+- 📊 Memory cost of each module
+- 🔭 Upstream
+- 🍃 Size
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v4.0.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.0)
+
 ## 🧬 KriZygisk v3.9
 
 **A module that throws a C++ exception out of its code no longer crashes Zygote or the app, and Zygote waits a little less for the injector at every start.**
