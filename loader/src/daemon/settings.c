@@ -113,7 +113,7 @@ char *zd_modules_status_text(const char *process, const struct zd_load_entry *r,
         sb_addf(&b, "=%u\n", r[i].us);
     }
     for (size_t i = 0; i < nr; i++) {
-        if (!r[i].kb) continue;
+        if (!r[i].kb || r[i].code != LOAD_LOADED) continue; // no badge for a module that costs nothing
         sb_adds(&b, "mem.");
         clean_name(&b, r[i].name);
         sb_addf(&b, "=%u\n", r[i].kb);
