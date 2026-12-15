@@ -2,8 +2,8 @@
   "_doc": "Upstreams watched weekly by .github/workflows/upstream-watch.yml. 'reviewed' is the last commit already compared with KriZygisk (UPSTREAM.md says what was taken and why); move it forward after a review and the issue closes itself once nothing is left. An upstream with \"track\": \"releases\" (closed source) is followed by its published releases instead: 'reviewed' is then the last release tag read.",
   "YukiZygisk": {
     "repo": "Rouyashiki/YukiZygisk",
-    "reviewed": "d80f608",
-    "reviewed_on": "2026-12-14",
+    "reviewed": "2646a0b",
+    "reviewed_on": "2026-12-15",
     "why": "Standalone Zygisk with its own LKM (KernelSU, YukiSU, APatch): inline engine (BTI, W^X), ZN chains, mount namespace order, pure-Zygisk switch, kernel injection; module exception boundary (8e8ad33) taken as an idea in v3.9."
   },
   "YukiSU": {
@@ -39,8 +39,8 @@
   },
   "ZNNext": {
     "repo": "VeryBaaad/ZNNext",
-    "reviewed": "65fbc29",
-    "reviewed_on": "2026-12-14",
+    "reviewed": "2a3ab86",
+    "reviewed_on": "2026-12-15",
     "why": "Zygisk Next-compatible loader (id zygisknextsu) that loads ZN modules itself; hook API fixes (pltHook alignment, inlineUnhook ownership) ported in v3.8; its custom linker backends (3d3ea73) not needed; the no-memfd fallback (65fbc29) taken as an idea in v4.0."
   }
 }
