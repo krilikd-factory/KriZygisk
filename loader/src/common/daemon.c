@@ -2,39 +2,40 @@
 #include <limits.h>
 #include <linux/un.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #include "logging.hpp"
 #include "zkd_daemon.h"
+#include "zkd_shm.h"
 #include "zkd_socket.h"
-
-// Shared-memory layout of the daemon's process-flags cache (loader/src/daemon/zygiskd.c).
-#define SHM_HASH_MAP_SIZE 8192
-
-struct shm_entry {
-    _Atomic uint32_t uid;
-    _Atomic uint32_t flags;
-};
-
-struct shm_layout {
-    _Atomic uint32_t version;
-    struct shm_entry entries[SHM_HASH_MAP_SIZE];
-};
 
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "uint32_t atomics must be lock free");
 _Static_assert(_Alignof(_Atomic uint32_t) == _Alignof(uint32_t), "atomic alignment");
-_Static_assert(sizeof(struct shm_entry) == sizeof(uint32_t) * 2, "shm entry size");
-_Static_assert(sizeof(struct shm_layout) == sizeof(uint32_t) * (1 + SHM_HASH_MAP_SIZE * 2),
-               "shm layout size");
+
+#ifdef ZD_HOST_TEST // the e2e cases run the daemon on a temporary tree
+#define SCOPE_DIR (getenv("KZ_SCOPE_DIR") ? getenv("KZ_SCOPE_DIR") : "")
+#elif defined(WORK_DIRECTORY) // passed bare by the build, as for config_prop.hpp
+#define SCOPE_STR_(x) #x
+#define SCOPE_STR(x) SCOPE_STR_(x)
+#define SCOPE_DIR SCOPE_STR(WORK_DIRECTORY)
+#else
+#define SCOPE_DIR "/data/system_de/nyazygisk"
+#endif
 
 static char *g_tmp_path = NULL;
-static struct shm_layout *g_shm_base = NULL;
+static struct zkd_shm_flags *g_shm_base = NULL;
+static size_t g_shm_size;
 static bool g_shm_init_attempted = false;
+// The daemon socket file the mapping came from. A restarted daemon unlinks it and binds a new
+// one (and has a new memfd); /data may hand out the freed inode number again, but not the ctime.
+static struct zkd_scope_key g_sock_key;
 
 // Bounds how long a request can block on the daemon once connected. Without this,
 // a stalled or overloaded daemon leaves the caller (potentially a zygote/app
@@ -61,9 +62,15 @@ const char *zkd_tmp_path(void) { return g_tmp_path ? g_tmp_path : ""; }
 
 void zkd_unmap_shared_memory(void) {
     if (g_shm_base) {
-        munmap(g_shm_base, sizeof(struct shm_layout));
+        munmap(g_shm_base, g_shm_size);
         g_shm_base = NULL;
     }
+}
+
+static bool sock_key(struct zkd_scope_key *k) {
+    char p[PATH_MAX];
+    snprintf(p, sizeof(p), "%s%s", zkd_tmp_path(), ZKD_CP_SOCKET_NAME);
+    return zkd_scope_key_of(p, k) && k->ino != 0;
 }
 
 static void set_socket_timeout(int fd, int timeout_ms) {
@@ -129,7 +136,7 @@ static bool shm_lookup(uid_t uid, uint32_t *out) {
     uint32_t version_before = atomic_load_explicit(&g_shm_base->version, memory_order_acquire);
     if ((version_before & 1U) != 0) return false;
 
-    const size_t mask = SHM_HASH_MAP_SIZE - 1;
+    const size_t mask = ZKD_SHM_SLOTS - 1;
     size_t index = (size_t) uid & mask;
     const size_t start = index;
     do {
@@ -152,22 +159,63 @@ static bool shm_lookup(uid_t uid, uint32_t *out) {
     return false;
 }
 
-uint32_t zkd_get_process_flags(uid_t uid) {
-    if (!g_shm_init_attempted) {
-        g_shm_init_attempted = true;
-        int shm_fd = zkd_get_shared_memory_fd();
-        if (shm_fd >= 0) {
-            void *mapped =
-                mmap(NULL, sizeof(struct shm_layout), PROT_READ, MAP_SHARED, shm_fd, 0);
-            if (mapped != MAP_FAILED) {
-                g_shm_base = (struct shm_layout *) mapped;
-                LOGV("zygiskd: mapped shared memory cache for ProcessFlags");
-            } else {
-                PLOGE("mmap shared memory cache");
-            }
-            close_keep_errno(shm_fd);
-        }
+static void map_shared_memory(void) {
+    g_shm_init_attempted = true;
+    struct stat st;
+    // Before the descriptor: a restart in between is seen (and remapped) at the next check.
+    if (!sock_key(&g_sock_key)) memset(&g_sock_key, 0, sizeof(g_sock_key));
+    int shm_fd = zkd_get_shared_memory_fd();
+    if (shm_fd < 0) return;
+    // A daemon from before v4.2 has the flag cache only: no skip map is read then.
+    size_t size = fstat(shm_fd, &st) == 0 && st.st_size >= (off_t) ZKD_SHM_SIZE ? ZKD_SHM_SIZE : sizeof(struct zkd_shm_flags);
+    void *mapped = mmap(NULL, size, PROT_READ, MAP_SHARED, shm_fd, 0);
+    if (mapped != MAP_FAILED) {
+        g_shm_base = (struct zkd_shm_flags *) mapped;
+        g_shm_size = size;
+        LOGV("zygiskd: mapped shared memory cache for ProcessFlags");
+    } else {
+        PLOGE("mmap shared memory cache");
     }
+    close_keep_errno(shm_fd);
+}
+
+void zkd_shm_revalidate(void) {
+    struct zkd_scope_key k;
+    if (!sock_key(&k)) return; // no daemon: requests fail closed anyway
+    if (g_shm_init_attempted && memcmp(&k, &g_sock_key, sizeof(k)) == 0) return;
+    zkd_unmap_shared_memory();
+    map_shared_memory();
+}
+
+bool zkd_skip_lookup(const void *map, size_t size, uint32_t uid, bool (*now)(void *, struct zkd_scope_key *), void *ctx) {
+    if (map == NULL || size < ZKD_SHM_SIZE) return false;
+    const struct zkd_skip_region *r = (const void *) ((const char *) map + ZKD_SKIP_OFFSET);
+    uint32_t s0 = atomic_load_explicit(&r->seq, memory_order_acquire);
+    if ((s0 & 1) != 0 || r->magic != ZKD_SKIP_MAGIC || !r->valid) return false;
+    uint32_t app = uid % ZKD_APP_IDS;
+    if (!(r->bits[app >> 3] >> (app & 7) & 1)) return false; // the common path: no syscall
+    struct zkd_scope_key key[2], cur[2];
+    memcpy(key, r->key, sizeof(key));
+    bool ok = now(ctx, cur);
+    atomic_thread_fence(memory_order_acquire);
+    return ok && atomic_load_explicit(&r->seq, memory_order_relaxed) == s0 && memcmp(cur, key, sizeof(key)) == 0;
+}
+
+// The scope files now, and only while the daemon that published the map still owns the socket.
+static bool keys_now(void *ctx, struct zkd_scope_key *k) {
+    (void) ctx;
+    char p[PATH_MAX];
+    if (!sock_key(&k[0]) || memcmp(&k[0], &g_sock_key, sizeof(k[0])) != 0) return false;
+    snprintf(p, sizeof(p), "%s/scope.prop", SCOPE_DIR);
+    if (!zkd_scope_key_of(p, &k[0])) return false;
+    snprintf(p, sizeof(p), "%s/scope.auto", SCOPE_DIR);
+    return zkd_scope_key_of(p, &k[1]);
+}
+
+bool zkd_no_module_for(uint32_t uid) { return zkd_skip_lookup(g_shm_base, g_shm_size, uid, keys_now, NULL); }
+
+uint32_t zkd_get_process_flags(uid_t uid) {
+    if (!g_shm_init_attempted) map_shared_memory();
 
     uint32_t cached = 0;
     if (g_shm_base && shm_lookup(uid, &cached)) return cached;

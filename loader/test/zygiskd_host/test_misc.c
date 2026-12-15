@@ -13,6 +13,7 @@
 #include "test.h"
 #include "zd.h"
 #include "zkd_daemon.h"
+#include "../../src/include/zkd_shm.h"
 
 // ------------------------------------------------------------------------------ settings
 
@@ -101,6 +102,149 @@ static void module_scope_rules(void) {
     CHECK(zd_scope_allows(t, n, "mod", 10052) && zd_scope_allows(t, n, "modA", 0) == false);
     CHECK(zd_scope_allows(t, n, "other", 10050) && zd_scope_allows("", 0, "modA", 1), "no rule allows");
     CHECK(zd_scope_allows("m=-99999999999", 14, "m", 1215752191), "an over-long number is ignored, not wrapped");
+}
+
+// The skip map against the answer READ_MODULES_UID gives (module_allowed: both files must pass).
+static bool served_by_scope(const char *const *names, size_t n, char *const sc[2], const size_t scn[2], uint32_t app) {
+    for (size_t m = 0; m < n; m++) {
+        bool ok = true;
+        for (int i = 0; i < 2; i++)
+            if (sc[i] && !zd_scope_allows(sc[i], scn[i], names[m], app)) ok = false;
+        if (ok) return true;
+    }
+    return false;
+}
+#define BIT(b, a) (((b)[(a) >> 3] >> ((a) & 7)) & 1)
+static uint8_t g_bits[12500];
+static void skip(const char *const *names, size_t n, const char *prop, const char *autos) {
+    char *sc[2] = {(char *) prop, (char *) autos};
+    size_t scn[2] = {prop ? strlen(prop) : 0, autos ? strlen(autos) : 0};
+    CHECK(zd_scope_skip_bits(names, n, sc, scn, g_bits));
+}
+
+static void scope_skip_bits_cases(void) {
+    const char *ab[] = {"modA", "modB"}, *a[] = {"modA"};
+    skip(NULL, 0, "modA=+1\n", NULL); // no module: ReadModules serves nothing anywhere
+    for (size_t i = 0; i < sizeof(g_bits); i++) CHECK(g_bits[i] == 0xFF, "byte %zu", i);
+    skip(a, 1, NULL, NULL);
+    for (size_t i = 0; i < sizeof(g_bits); i++) CHECK(g_bits[i] == 0, "an unscoped module skips byte %zu", i);
+    skip(a, 1, "modA=+10999\n", NULL);
+    CHECK(!BIT(g_bits, 10999) && BIT(g_bits, 10123) && BIT(g_bits, 0) && BIT(g_bits, 99999), "+ only");
+    skip(a, 1, "modA=-10123\n", NULL);
+    CHECK(BIT(g_bits, 10123) && !BIT(g_bits, 10124) && !BIT(g_bits, 1000), "- only");
+    skip(a, 1, "modA=+10999,+10123\n", "modA=-10123\n");
+    CHECK(BIT(g_bits, 10123) && !BIT(g_bits, 10999) && BIT(g_bits, 10500), "both files must pass");
+    skip(ab, 2, "modA=+10999\n", NULL);
+    CHECK(!BIT(g_bits, 10123) && !BIT(g_bits, 10999), "modB has no line: loads everywhere");
+    skip(ab, 2, "modA=+10999\nmodB=+10998\n", NULL);
+    CHECK(BIT(g_bits, 10123) && !BIT(g_bits, 10999) && !BIT(g_bits, 10998), "either module");
+    skip(a, 1, "modA=+abc,+,++5,+1a,-0x\n", NULL);
+    CHECK(!BIT(g_bits, 5) && !BIT(g_bits, 1) && !BIT(g_bits, 0) && !BIT(g_bits, 10123), "malformed tokens decide nothing");
+    skip(a, 1, "modA=+abc,+10999\n", NULL);
+    CHECK(BIT(g_bits, 10123) && !BIT(g_bits, 10999), "malformed beside a valid +");
+    skip(a, 1, "modA=+100123\n", NULL);
+    CHECK(BIT(g_bits, 123) && BIT(g_bits, 100123 % 100000) && BIT(g_bits, 10123), "an id past 99999 never matches an app id");
+    skip(a, 1, "modA=+0\n", NULL);
+    CHECK(!BIT(g_bits, 0) && BIT(g_bits, 1) && BIT(g_bits, 10123), "+0 (integrity block)");
+    skip(a, 1, NULL, "modA=-1000\n");
+    CHECK(BIT(g_bits, 1000) && !BIT(g_bits, 10123), "-1000 (trial run)");
+    skip(a, 1, "modAx=+10999\nmodA=+000010123\n", NULL);
+    CHECK(!BIT(g_bits, 10123) && BIT(g_bits, 10999), "another module's line, leading zeros");
+    // Too much to evaluate: no map at all (the daemon is asked, as without it).
+    struct sb big = {0};
+    sb_adds(&big, "modA=");
+    for (int i = 0; i < 9000; i++) sb_addf(&big, "%s-%d", i ? "," : "", 10000 + i);
+    char *sc[2] = {(char *) sb_str(&big), NULL};
+    size_t scn[2] = {strlen(sb_str(&big)), 0};
+    const char *many[64];
+    for (int i = 0; i < 64; i++) many[i] = "modA";
+    CHECK(!zd_scope_skip_bits(many, 64, sc, scn, g_bits), "a huge scope file is not mapped");
+    sb_free(&big);
+}
+
+// 2000 random scope.prop / scope.auto pairs: every bit equals the READ_MODULES_UID answer.
+static void scope_skip_bits_match_read_modules(void) {
+    const char *mods[] = {"m0", "m1", "m2", "m01"};
+    const char *toks[] = {"+10000", "-10000", "+10001", "-10001", "+10002", "-10002", "+0", "-0", "+1000", "-1000",
+                          "+99999", "-99999", "+100000", "+x", "+", "-1a", "++10001", "+000010002", "+1234567890"};
+    uint32_t seed = 12345;
+#define RND(n) ((seed = seed * 1103515245u + 12345u) >> 16) % (n)
+    for (int it = 0; it < 2000; it++) {
+        char text[2][512];
+        for (int f = 0; f < 2; f++) {
+            size_t o = 0;
+            int lines = (int) RND(4);
+            for (int l = 0; l < lines; l++) {
+                o += (size_t) snprintf(text[f] + o, sizeof(text[f]) - o, "%s=", mods[RND(4)]);
+                int nt = (int) RND(4);
+                for (int t = 0; t < nt; t++) o += (size_t) snprintf(text[f] + o, sizeof(text[f]) - o, "%s%s", t ? "," : "", toks[RND(19)]);
+                o += (size_t) snprintf(text[f] + o, sizeof(text[f]) - o, "\n");
+            }
+            text[f][o] = 0;
+        }
+        size_t n = 1 + RND(3);
+        bool missing0 = RND(5) == 0, missing1 = RND(3) == 0;
+        char *sc[2] = {missing0 ? NULL : text[0], missing1 ? NULL : text[1]};
+        size_t scn[2] = {sc[0] ? strlen(sc[0]) : 0, sc[1] ? strlen(sc[1]) : 0};
+        CHECK(zd_scope_skip_bits(mods, n, sc, scn, g_bits));
+        uint32_t r1 = RND(100000), r2 = RND(100000);
+        const uint32_t probe[] = {0, 1, 999, 1000, 1001, 9999, 10000, 10001, 10002, 10003, 12345, 99998, 99999, r1, r2};
+        for (size_t k = 0; k < sizeof(probe) / sizeof(*probe); k++) {
+            uint32_t app = probe[k];
+            CHECK(BIT(g_bits, app) == !served_by_scope(mods, n, sc, scn, app), "it %d app %u n %zu\nprop:\n%s\nauto:\n%s", it, app, n,
+                  sc[0] ? sc[0] : "(none)", sc[1] ? sc[1] : "(none)");
+        }
+    }
+#undef RND
+}
+
+// The injector's reading of the map (zkd_skip_lookup): anything incomplete, torn or stale is "ask".
+static struct zkd_scope_key g_now[2];
+static bool g_now_ok = true;
+static _Atomic uint32_t *g_bump; // when set, the keys callback moves the seqlock (a writer arrived)
+static bool keys_cb(void *ctx, struct zkd_scope_key *k) {
+    (void) ctx;
+    if (g_bump) atomic_fetch_add(g_bump, 2);
+    memcpy(k, g_now, sizeof(g_now));
+    return g_now_ok;
+}
+
+static void skip_lookup_asks_when_unsure(void) {
+    static _Alignas(8) uint8_t map[ZKD_SHM_SIZE];
+    struct zkd_skip_region *r = (struct zkd_skip_region *) (map + ZKD_SKIP_OFFSET);
+    struct zkd_scope_key k[2] = {{1, 2, 3, 4, 5}, {0, 0, 0, 0, 0}};
+    r->magic = ZKD_SKIP_MAGIC, r->valid = 1;
+    memcpy(r->key, k, sizeof(k)), memcpy(g_now, k, sizeof(k));
+    r->bits[10123 >> 3] |= 1u << (10123 & 7);
+    CHECK(zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "a complete map with matching keys");
+    CHECK(zkd_skip_lookup(map, sizeof(map), 99910123, keys_cb, NULL), "user 999 dual app: the same app id");
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10124, keys_cb, NULL), "bit clear");
+    CHECK(!zkd_skip_lookup(map, sizeof(struct zkd_shm_flags), 10123, keys_cb, NULL), "a v4.1 daemon's mapping (65540 bytes)");
+    CHECK(!zkd_skip_lookup(NULL, 0, 10123, keys_cb, NULL), "no mapping");
+    r->magic = 0;
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "bad magic");
+    r->magic = ZKD_SKIP_MAGIC, r->valid = 0;
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "valid = 0 (after a refresh)");
+    r->valid = 1;
+    atomic_store(&r->seq, 3);
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "odd seq: a writer is inside");
+    atomic_store(&r->seq, 4);
+    g_bump = &r->seq;
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "seq moved during the read");
+    g_bump = NULL;
+    CHECK(zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL));
+    g_now[0].ctime_ns++;
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "scope.prop changed by 1 ns of ctime");
+    g_now[0].ctime_ns--, g_now[1].ino = 7;
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "scope.auto appeared");
+    g_now[1].ino = 0, g_now_ok = false;
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "keys unknown (stat refused)");
+    g_now_ok = true;
+    memset(r->bits, 0, sizeof(r->bits));
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 10123, keys_cb, NULL), "an all-zero map skips nothing");
+    memset(map, 0, sizeof(map));
+    memset(g_now, 0, sizeof(g_now));
+    CHECK(!zkd_skip_lookup(map, sizeof(map), 0, keys_cb, NULL), "a zero region (fresh daemon) skips nothing");
 }
 
 static void module_cost_ema_and_status(void) {
@@ -597,6 +741,9 @@ const struct test_case tests_misc[] = {
         {"settings_tests::load_result_codes", load_result_codes},
         {"settings_tests::elf_dirty_kb_estimate", elf_dirty_kb_estimate},
         {"settings_tests::module_scope_rules", module_scope_rules},
+        {"settings_tests::scope_skip_bits_cases", scope_skip_bits_cases},
+        {"settings_tests::scope_skip_bits_match_read_modules", scope_skip_bits_match_read_modules},
+        {"skip_map_tests::skip_lookup_asks_when_unsure", skip_lookup_asks_when_unsure},
         {"settings_tests::module_cost_ema_and_status", module_cost_ema_and_status},
         {"settings_tests::events_log_is_capped", events_log_is_capped},
         {"settings_tests::modules_status_text_is_sanitized", modules_status_text_is_sanitized},

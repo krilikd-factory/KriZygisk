@@ -149,6 +149,10 @@ inline int GetSharedMemoryFd() { return zkd_get_shared_memory_fd(); }
 
 inline void UnmapSharedMemory() { zkd_unmap_shared_memory(); }
 
+inline void ShmRevalidate() { zkd_shm_revalidate(); }
+
+inline bool NoModuleFor(uid_t uid) { return zkd_no_module_for(uid); }
+
 inline bool ReportModuleLoads(const char* reporter, const std::vector<const char*>& names,
                               const std::vector<uint8_t>& codes, const std::vector<uint32_t>& costs) {
     size_t n = names.size() < codes.size() ? names.size() : codes.size();
