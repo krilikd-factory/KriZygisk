@@ -1606,12 +1606,6 @@ static bool handle_report_module_loads(int fd, bool cost) {
             if ((served = strlen(s->m[k].name) == nl && memcmp(s->m[k].name, name, nl) == 0)) kb = s->m[k].kb;
         const char *what = zd_load_result_str(code);
         if (what && served) {
-            if (code != LOAD_LOADED && code != LOAD_SKIPPED) {
-                LOGW("Module `%s` did not load in %s: %s", name, reporter, what);
-                char *note = xasprintf("module %s did not load in %s: %s", name, reporter, what);
-                kmsg_note(note);
-                free(note);
-            }
             results = realloc(results, (nr + 1) * sizeof(*results));
             if (results == NULL) abort();
             results[nr++] = (struct zd_load_entry){name, code, code == LOAD_SKIPPED ? 0 : us, kb};
@@ -1626,7 +1620,23 @@ static bool handle_report_module_loads(int fd, bool cost) {
         free(reporter);
         return false;
     }
+    // A failure is noted once, when it first appears or its cause changes: not on every app launch.
+    char **notes = NULL;
+    size_t nn = 0;
     pthread_mutex_lock(&g_results_lock);
+    for (size_t i = 0; i < nr; i++) {
+        uint8_t code = results[i].code; // raw, before SKIPPED takes the last verdict
+        if (code == LOAD_LOADED || code == LOAD_SKIPPED) continue;
+        size_t k = 0;
+        while (k < g_nresults && strcmp(results[i].name, g_results[k].name) != 0) k++;
+        if (k < g_nresults && g_results[k].code == code) continue;
+        notes = realloc(notes, (nn + 2) * sizeof(*notes));
+        if (notes == NULL) abort();
+        // reporter belongs to g_reporter after the unlock: format both lines here
+        const char *what = zd_load_result_str(code);
+        notes[nn++] = xasprintf("Module `%s` did not load in %s: %s", results[i].name, reporter, what);
+        notes[nn++] = xasprintf("module %s did not load in %s: %s", results[i].name, reporter, what);
+    }
     // A process outside a module's scope says nothing new about it: keep the last real verdict and cost.
     for (size_t i = 0; i < nr; i++)
         for (size_t k = 0; k < g_nresults; k++) {
@@ -1643,6 +1653,12 @@ static bool handle_report_module_loads(int fd, bool cost) {
     g_results = results;
     g_nresults = nr;
     pthread_mutex_unlock(&g_results_lock);
+    for (size_t i = 0; i < nn; i += 2) {
+        LOGW("%s", notes[i]);
+        kmsg_note(notes[i + 1]);
+        free(notes[i]), free(notes[i + 1]);
+    }
+    free(notes);
     write_modules_status();
     if (atomic_exchange(&g_want_report, false)) invalidate_process_flag_cache();
     WR(zd_write_u8(fd, 1));
