@@ -192,7 +192,7 @@ bool zd_scope_skip_bits(const char *const *names, size_t n, char *const sc[2], c
         }
     // shortcut: each answer rescans both files per module; past this the daemon keeps asking
     // (no map), which only costs the IPC it costs today. Parse each module's lines once if needed.
-    if ((ids + 1) * (n ? n : 1) * (scn[0] + scn[1] + 1) > (64u << 20)) return false;
+    if ((uint64_t) (ids + 1) * (n ? n : 1) * (scn[0] + scn[1] + 1) > (64u << 20)) return false; // 64-bit: size_t is 32 on v7a
     memset(bits, any_module_allows(names, n, sc, scn, UINT32_MAX) ? 0 : 0xFF, 12500);
     for (uint32_t v = 0; v < 100000; v++) {
         if (!(seen[v >> 3] & 1u << (v & 7))) continue;

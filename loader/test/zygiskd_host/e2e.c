@@ -7,6 +7,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -777,10 +779,14 @@ static void publish(void) {
     zkd_free_modules(m, n, true);
 }
 
+// Past the racy timestamp window: a scope file changed just now publishes no map.
+static void aged(void) { usleep(ZD_SCOPE_RACY_NS / 1000 + 10000); }
+
 static void scope_both(struct world *w, const char *text) {
     char *sp = join(w->cfgdir, "scope.prop");
     put(sp, text);
     free(sp);
+    aged();
 }
 
 static void skip_happens_without_ipc(void) {
@@ -826,10 +832,12 @@ static void scope_edit_reaches_the_next_launch(void) {
     put(tmp, "modA=+10999\nmodB=+10999\n");
     CHECK(rename(tmp, sp) == 0);
     CHECK(!zkd_no_module_for(10123) && !zkd_no_module_for(10500), "renamed file");
+    aged();
     publish();
     CHECK(zkd_no_module_for(10123));
     put(sa, "modA=-10999\n");
     CHECK(!zkd_no_module_for(10123), "scope.auto created");
+    aged();
     publish();
     CHECK(zkd_no_module_for(10123) && !zkd_no_module_for(10999));
     CHECK(unlink(sa) == 0);
@@ -937,6 +945,73 @@ static void daemon_restart_remaps(void) {
     publish();
     CHECK(zkd_no_module_for(10123), "the new daemon's map");
     free(ws);
+    stop(&w);
+}
+
+// The racy timestamp rule: a scope file changed within a coarse clock tick could change again
+// with the same inode, size and ctime, so no map is published for it until it is older.
+static void fresh_scope_publishes_later(void) {
+    struct world w = world();
+    start(&w);
+    zkd_shm_revalidate();
+    char *sp = join(w.cfgdir, "scope.prop");
+    put(sp, "modA=+10999\nmodB=+10999\n");
+    publish();
+    CHECK(!zkd_no_module_for(10123), "a map for a file written just now");
+    aged();
+    publish();
+    CHECK(zkd_no_module_for(10123), "an aged file publishes");
+    free(sp);
+    stop(&w);
+}
+
+// Skipped starts never reach ReadModulesUid; the sampled launch report keeps dormant.<id> current.
+static void dormant_seen_without_read_modules(void) {
+    struct world w = world();
+    start(&w);
+    zkd_shm_revalidate();
+    scope_both(&w, "modA=+10999\nmodB=+10999\n");
+    publish();
+    CHECK(zkd_no_module_for(10123));
+    char *dz = xasprintf("%s/modA/zygisk/dormant", w.modules), *ms = join(w.cfgdir, "modules.status");
+    put(dz, "");
+    zkd_report_launch_time(100 | 1u << 31);
+    wait_file_has(ms, "\ndormant.modA=1\n", 3000);
+    CHECK(unlink(dz) == 0);
+    zkd_report_launch_time(100 | 1u << 31);
+    struct fcheck gone = {ms, "dormant."};
+    CHECK(wait_for(3000, file_lacks, &gone), "dormant line stayed:\n%s", get(ms));
+    free(dz), free(ms);
+    stop(&w);
+}
+
+struct acceptor {
+    int fd;
+    _Atomic int n;
+};
+static void *accept_and_close(void *p) {
+    struct acceptor *a = p;
+    for (int c; (c = accept(a->fd, NULL, NULL)) >= 0; close(c)) atomic_fetch_add(&a->n, 1);
+    return NULL;
+}
+
+// A failed descriptor fetch (daemon still starting) is retried at the next fork, not taken as
+// done for that socket: the flag cache and the skip map would stay off until Zygote restarts.
+static void shm_fetch_failure_retried(void) {
+    struct world w = world();
+    struct acceptor a = {socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0), 0};
+    struct sockaddr_un addr = {.sun_family = AF_UNIX};
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/cp64.sock", w.work);
+    CHECK(bind(a.fd, (struct sockaddr *) &addr, sizeof(addr)) == 0 && listen(a.fd, 8) == 0);
+    pthread_t t;
+    CHECK(pthread_create(&t, NULL, accept_and_close, &a) == 0);
+    zkd_shm_revalidate();
+    zkd_shm_revalidate();
+    shutdown(a.fd, SHUT_RDWR);
+    pthread_join(t, NULL);
+    close(a.fd);
+    CHECK(atomic_load(&a.n) == 2, "fetches for one socket: %d", atomic_load(&a.n));
+    unlink(addr.sun_path);
     stop(&w);
 }
 
@@ -1348,6 +1423,9 @@ const struct test_case tests_e2e[] = {
         {"e2e::refresh_invalidates_the_map", refresh_invalidates_the_map},
         {"e2e::denylisted_app_unchanged", denylisted_app_unchanged},
         {"e2e::daemon_restart_remaps", daemon_restart_remaps},
+        {"e2e::fresh_scope_publishes_later", fresh_scope_publishes_later},
+        {"e2e::dormant_seen_without_read_modules", dormant_seen_without_read_modules},
+        {"e2e::shm_fetch_failure_retried", shm_fetch_failure_retried},
         {"e2e::companion_roundtrip", companion_roundtrip},
         {"e2e::zn_companion_and_broker", zn_companion_and_broker},
         {"e2e::refresh_and_zygote_restart", refresh_and_zygote_restart},

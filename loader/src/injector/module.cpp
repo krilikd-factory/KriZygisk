@@ -708,6 +708,9 @@ void ZygiskContext::nativeSpecializeAppProcess_pre() {
     zn::initHookEngine();
     // App specialize does not check FD
     flags |= SKIP_CLOSE_LOG_PIPE;
+    // USAP and app-zygote children are forked without nativeForkAndSpecialize_pre: a daemon
+    // restarted since then has new memory (flags, skip map). Unmapped again in _post.
+    zygiskd::ShmRevalidate();
     app_specialize_pre();
 }
 

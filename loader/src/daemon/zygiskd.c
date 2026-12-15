@@ -415,27 +415,35 @@ static void skip_publish(const struct snapshot *s, const struct zkd_scope_key ke
     if (!g_shm.ok) return;
     struct zkd_skip_region *r = g_shm.skip;
     pthread_mutex_lock(&g_shm.write_lock);
-    if ((r->valid && g_shm.skip_snap == s && memcmp(r->key, key, sizeof(r->key)) == 0) || snap_current() != s) goto out;
+    bool done = (r->valid && g_shm.skip_snap == s && memcmp(r->key, key, sizeof(r->key)) == 0) || snap_current() != s;
+    pthread_mutex_unlock(&g_shm.write_lock);
+    if (done) return;
+    // Computed without the lock, which the flag cache's inserts and clears also take.
     const char **names = malloc((s->n + 1) * sizeof(*names));
     uint8_t *bits = malloc(sizeof(r->bits));
     if (names == NULL || bits == NULL) abort();
     // Disabled and dormant modules count as loading: enabling or waking one needs no refresh.
     for (size_t i = 0; i < s->n; i++) names[i] = s->m[i].name;
     if (zd_scope_skip_bits(names, s->n, sc, scn, bits)) {
-        uint32_t base = atomic_load_explicit(&r->seq, memory_order_relaxed);
-        atomic_store_explicit(&r->seq, base + 1, memory_order_relaxed);
-        atomic_thread_fence(memory_order_release);
-        r->magic = ZKD_SKIP_MAGIC;
-        memcpy(r->key, key, sizeof(r->key));
-        memcpy(r->bits, bits, sizeof(r->bits));
-        r->valid = 1;
-        atomic_store_explicit(&r->seq, base + 2, memory_order_release);
-        g_shm.skip_snap = s;
-        atomic_fetch_add_explicit(&g_skip_publish_total, 1, memory_order_relaxed);
+        pthread_mutex_lock(&g_shm.write_lock);
+        // Rechecked: a refresh while computing invalidated already (or will, after us). Another
+        // request may have published other keys meanwhile; the last one wins and a key that is no
+        // longer the files' makes the injector ask, which publishes again.
+        if (snap_current() == s) {
+            uint32_t base = atomic_load_explicit(&r->seq, memory_order_relaxed);
+            atomic_store_explicit(&r->seq, base + 1, memory_order_relaxed);
+            atomic_thread_fence(memory_order_release);
+            r->magic = ZKD_SKIP_MAGIC;
+            memcpy(r->key, key, sizeof(r->key));
+            memcpy(r->bits, bits, sizeof(r->bits));
+            r->valid = 1;
+            atomic_store_explicit(&r->seq, base + 2, memory_order_release);
+            g_shm.skip_snap = s;
+            atomic_fetch_add_explicit(&g_skip_publish_total, 1, memory_order_relaxed);
+        }
+        pthread_mutex_unlock(&g_shm.write_lock);
     }
     free(names), free(bits);
-out:
-    pthread_mutex_unlock(&g_shm.write_lock);
 }
 
 static void request_module_report(void) {
@@ -1341,10 +1349,9 @@ static bool handle_update_mount_namespace(int fd) {
     return true;
 }
 
-// The live decision: the module is not disabled/removed/dormant now and both scope files allow
-// it. sc[] holds scope.prop and scope.auto, read once per request (NULL: missing, allows).
-// *flipped: the module's zygisk/dormant marker appeared or went away since the last request.
-static bool module_allowed(struct module *m, uint32_t uid, char *const sc[2], const size_t scn[2], bool *flipped) {
+// The module is not disabled/removed/dormant now. *flipped: its zygisk/dormant marker appeared or
+// went away since the last look.
+static bool module_live(struct module *m, bool *flipped) {
     char *d = path_join(ZD_MODULES_DIR, m->name), *x = path_join(d, "disable"), *r = path_join(d, "remove");
     bool ok = !path_exists(x) && !path_exists(r);
     free(x), free(r);
@@ -1359,9 +1366,25 @@ static bool module_allowed(struct module *m, uint32_t uid, char *const sc[2], co
         *flipped = true; // disabled/removed while dormant: drop the stale dormant.<id> line
     }
     free(d);
+    return ok;
+}
+
+// The live decision: module_live and both scope files allow it. sc[] holds scope.prop and
+// scope.auto, read once per request (NULL: missing, allows).
+static bool module_allowed(struct module *m, uint32_t uid, char *const sc[2], const size_t scn[2], bool *flipped) {
+    bool ok = module_live(m, flipped);
     for (int i = 0; ok && i < 2; i++)
         if (sc[i]) ok = zd_scope_allows(sc[i], scn[i], m->name, uid % 100000);
     return ok;
+}
+
+// dormant.<id> in modules.status for starts that skipped ReadModules (none of them looks).
+static void refresh_dormant(void) {
+    struct snapshot *s = snap_get();
+    bool flipped = false;
+    for (size_t i = 0; i < s->n; i++) module_live(&s->m[i], &flipped);
+    snap_put(s);
+    if (flipped) write_modules_status();
 }
 
 static bool handle_read_modules(int fd, bool by_uid) {
@@ -1386,6 +1409,13 @@ static bool handle_read_modules(int fd, bool by_uid) {
         sc[i] = read_file(p, &scn[i], 65536, NULL);
         free(p);
     }
+    // git's racy timestamp rule: a file changed within a coarse clock tick (up to 10 ms) of now
+    // can change again, after this read, keeping inode, size and ctime: its key would not show it.
+    // Such a file publishes nothing (the injector keeps asking) until it is older.
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    const int64_t now_ns = (int64_t) ts.tv_sec * 1000000000 + ts.tv_nsec;
+    for (int i = 0; by_uid && i < 2; i++) keyed &= key[i].ctime_ns <= now_ns - ZD_SCOPE_RACY_NS;
     struct snapshot *s = snap_get();
     // Before the reply: once a ReadModulesUid returns, the map for these files is published.
     if (by_uid && keyed) skip_publish(s, key, sc, scn);
@@ -1852,8 +1882,10 @@ static bool handle(int fd) {
             // the app process while it is still Zygote's root child, without waiting).
             uint32_t us;
             RD(zd_read_u32(fd, &us), "read launch time");
-            // Fewer app starts come through ReadModules now (skip map): keep companions reaped.
+            // Fewer app starts come through ReadModules now (skip map): keep companions reaped
+            // and dormant.<id> current.
             reap_companions();
+            refresh_dormant();
             pthread_mutex_lock(&g_launch_lock);
             // Bit 31: this start found no module for its app id in the skip map and did not ask.
             g_launch_skipped += us >> 31;
