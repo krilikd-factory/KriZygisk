@@ -468,6 +468,9 @@ let appFilter = "all";
 let excludedApps = new Set();
 let savedExcluded = new Set();
 let initialExcluded = null;
+// Set once config.prop has been read: until then excludedApps is empty, not the saved list, so
+// the app rows are not shown and a toggle cannot overwrite exclude_apps with it.
+let configLoaded = false;
 
 // Every config.prop write goes through this chain so concurrent toggles cannot clobber the
 // shared temp file or each other's keys.
@@ -1034,13 +1037,13 @@ function renderModules(modules) {
     return;
   }
 
-  // Owner 15.12: two quiet lines a module. The name with one state badge; under it, in a fixed
-  // order, the flags, ZN target, short version, ABIs, cost and memory; the description on one
-  // line. The row opens the scope sheet, which shows all of it in full (moduleInfo).
+  // Owner 15.12: two quiet lines a module. The name with one state badge; the flags, if any, on
+  // their own wrapping line so none is cut; then ZN target, short version, ABIs, cost and memory;
+  // the description on one line. The row opens the scope sheet, which shows all of it in full (moduleInfo).
   list.innerHTML = modules.map((mod) => {
     const i = moduleInfo(mod, states, sc);
     const meta = [mod.type === "next" ? i.type : "", mod.version.split(" ")[0], (mod.abi || "").replace(" · arm32", "/32").replace(/ · /g, "/"), i.cost, i.mem];
-    return `<article class="module" role="button" tabindex="0" data-mod="${escapeHtml(mod.id)}"><h3 class="module-name">${escapeHtml(mod.name.replace(/^[-.\s]+(?=\S)/, ""))}</h3>${i.state}<p class="module-meta">${i.flags}${escapeHtml(meta.filter(Boolean).join(" · "))}</p>${mod.desc ? `<p class="module-desc">${escapeHtml(mod.desc)}</p>` : ""}</article>`;
+    return `<article class="module" role="button" tabindex="0" data-mod="${escapeHtml(mod.id)}"><h3 class="module-name">${escapeHtml(mod.name.replace(/^[-.\s]+(?=\S)/, ""))}</h3>${i.state}${i.flags && `<p class="module-flags">${i.flags}</p>`}<p class="module-meta">${escapeHtml(meta.filter(Boolean).join(" · "))}</p>${mod.desc ? `<p class="module-desc">${escapeHtml(mod.desc)}</p>` : ""}</article>`;
   }).join("");
 }
 
@@ -1052,8 +1055,9 @@ function moduleInfo(mod, states, sc) {
   const cost = states.cost.get(mod.id), mem = states.mem.get(mod.id);
   return {
     state: moduleStateBadge(states.get(mod.id)),
-    flags: [mod.companion && b("warn", "companion"), mod.off && b("warn", "mod_off"), sc.prop.has(mod.id) && b("zygisk", "scope_badge"),
-      auto.includes("-1000") && b("warn", "canary_badge"), auto.includes("+0") && b("bad", "integrity_badge")].filter(Boolean).join(""),
+    // Most severe first: a hold or a trial run, then off, then the informational ones.
+    flags: [auto.includes("+0") && b("bad", "integrity_badge"), auto.includes("-1000") && b("warn", "canary_badge"), mod.off && b("warn", "mod_off"),
+      sc.prop.has(mod.id) && b("zygisk", "scope_badge"), mod.companion && b("warn", "companion")].filter(Boolean).join(""),
     type: mod.type === "next" ? "ZN" + (mod.target && mod.target !== "zygote" ? " → " + mod.target : "") : "Zygisk",
     cost: cost ? t("cost", { n: cost.toFixed(1) }) : "",
     mem: mem ? t("mod_mem", { n: mem }) : "",
@@ -1435,8 +1439,8 @@ async function refresh(showSuccessToast) {
 
     // A toggle queued while the status command ran is newer than what it read, so keep
     // the UI state instead of overwriting it with the stale config.prop snapshot.
+    const config = parseProp(sections.config);
     if (configWrite === writeBeforeRead) {
-      const config = parseProp(sections.config);
       TOGGLES.forEach(([name, key, on]) => {
         const v = config[key || name];
         $(toggleId(name)).checked = on ? v !== "0" : v === "1";
@@ -1447,6 +1451,11 @@ async function refresh(showSuccessToast) {
         ? config.plt_engine
         : "yukiplt";
       updatePltEngineButtons();
+    }
+    // No app toggle can run before the first read, so a write of another key queued meanwhile
+    // leaves the exclude_apps just read current.
+    if (configWrite === writeBeforeRead || !configLoaded) {
+      configLoaded = true;
       savedExcluded = new Set(
         (config.exclude_apps || "").split(",").map((p) => p.trim()).filter(Boolean),
       );
@@ -1847,7 +1856,7 @@ function renderApps() {
   const list = $("app-list");
   renderAppCounts();
 
-  if (appsState !== "ready") {
+  if (appsState !== "ready" || !configLoaded) {
     const key = appsState === "failed" ? "apps_failed" : "apps_loading";
     list.innerHTML = `<p class="empty">${escapeHtml(t(key))}</p>`;
     return;
@@ -1914,7 +1923,7 @@ function syncAppRows(packages) {
 
 async function toggleApp(pkg, excluded) {
   const app = userApps.find((item) => item.pkg === pkg) || { pkg, appId: null };
-  if (isLocked(app)) {
+  if (isLocked(app) || !configLoaded) {
     return;
   }
   const group = groupOf(app);
