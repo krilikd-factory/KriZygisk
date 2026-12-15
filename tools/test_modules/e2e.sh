@@ -207,12 +207,12 @@ else
 fi
 
 say "Launch time (K13): KriZygisk's own work per app start, against a generous budget"
-# One app start in four reports (pid & 3 == 0); the boot and the starts above usually give a
-# few samples, otherwise the test app is started again (at most 16 times) until one arrives.
+# One app start in sixteen reports (pid & 15 == 0); the boot and the starts above usually give a
+# few samples, otherwise the test app is started again (at most 64 times) until one arrives.
 launch() { sh_ cat "$WORK/launch.status" | tr -d '\r'; }
 lv() { sed -n "s/^$1=//p" <<<"$LS"; }
 LS=$(launch)
-for _ in $(seq 1 16); do
+for _ in $(seq 1 64); do
   [ "$(lv samples)" -ge 1 ] 2>/dev/null && break
   sh_ am start -S -W -n "$ACT" >/dev/null; LS=$(launch)
 done

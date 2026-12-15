@@ -539,7 +539,7 @@ void ZygiskContext::run_modules_pre(uid_t uid) {
     // until a report arrives. system_server has no app flags of its own here, so it asks
     // (from the shared-memory cache). Besides that, one app start in 64 (by pid) reports on
     // its own to keep the per-module cost current; a daemon that did not ask takes it without
-    // clearing its flag cache. pid & 63 == 1 never meets the launch sample (pid & 3 == 0),
+    // clearing its flag cache. pid & 63 == 1 never meets the launch sample (pid & 15 == 0),
     // so this round trip and its status write stay out of launch.status.
     if (size > 0) {
         const bool server = (flags & SERVER_FORK_AND_SPECIALIZE) != 0;
@@ -660,10 +660,10 @@ void ZygiskContext::app_specialize_pre() {
     flags |= APP_SPECIALIZE;
     if (!excluded) {
         run_modules_pre(uid);
-        // One app start in four reports (pids are sequential enough to sample evenly), so
-        // three in four make no extra connection. Still Zygote's root child here; after
+        // One app start in sixteen reports (pids are sequential enough to sample evenly), so
+        // fifteen in sixteen make no extra connection. Still Zygote's root child here; after
         // specializing the app could not reach the daemon.
-        if ((getpid() & 3) == 0) {
+        if ((getpid() & 15) == 0) {
             timespec t1;
             clock_gettime(CLOCK_MONOTONIC, &t1);
             zygiskd::ReportLaunchTime(static_cast<uint32_t>((t1.tv_sec - t0.tv_sec) * 1000000 +
