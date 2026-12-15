@@ -48,6 +48,7 @@ val releaseFlags = arrayOf(
     "-fvisibility=hidden", "-fvisibility-inlines-hidden",
     "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
     "-ffunction-sections", "-fdata-sections",
+    "-g0", // after the NDK's -g; yukiplt_static keeps -g so libzygisk's unwind info stays (external/CMakeLists.txt)
 )
 
 val releaseLinkerFlags = listOf(
