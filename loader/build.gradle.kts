@@ -38,8 +38,12 @@ val defaultCFlags = arrayOf(
     "-DWORK_DIRECTORY=\"${workDirectory}\""
 )
 
+// -fno-plt: calls to libc and friends load their address from the GOT instead of going through a
+// PLT stub. Every binary is linked with BIND_NOW, so nothing is resolved lazily either way. Only
+// the x86_64 code generator acts on it (about 5.4 KB less there); arm, arm64 and riscv64 code
+// is unchanged (zygiskd differs only in its build id).
 val releaseFlags = arrayOf(
-    "-Oz", "-flto",
+    "-Oz", "-flto", "-fno-plt",
     "-Wno-unused", "-Wno-unused-parameter",
     "-fvisibility=hidden", "-fvisibility-inlines-hidden",
     "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
@@ -47,7 +51,7 @@ val releaseFlags = arrayOf(
 )
 
 val releaseLinkerFlags = listOf(
-    "-Oz", "-flto",
+    "-Oz", "-flto", "-fno-plt",
     "-Wl,--exclude-libs,ALL",
     "-Wl,--gc-sections",
     "-Wl,--icf=safe",

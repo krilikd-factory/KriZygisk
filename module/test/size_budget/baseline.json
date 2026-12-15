@@ -8,9 +8,9 @@
   "emulated-soft-reboot.sh": 225,
   "hotinstall.sh": 519,
   "late-load.sh": 234,
-  "lib/arm64-v8a/libzygisk.so": 311560,
+  "lib/arm64-v8a/libzygisk.so": 311544,
   "lib/arm64-v8a/libzygisk_ptrace.so": 83016,
-  "module.prop": 358,
+  "module.prop": 356,
   "post-fs-data.sh": 288,
   "post-mount.sh": 235,
   "safe-resetprop.sh": 4195,
@@ -20,12 +20,12 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 10809,
-  "webroot/script.js": 49107,
-  "webroot/style.css": 24547
+  "webroot/script.js": 49125,
+  "webroot/style.css": 24455
  },
  "armeabi-v7a": {
   "action.sh": 75,
-  "bin/armeabi-v7a/zygiskd": 67040,
+  "bin/armeabi-v7a/zygiskd": 67024,
   "boot-completed.sh": 170,
   "bootlib.sh": 1251,
   "diagnostics.sh": 24409,
@@ -34,7 +34,7 @@
   "late-load.sh": 234,
   "lib/armeabi-v7a/libzygisk.so": 202428,
   "lib/armeabi-v7a/libzygisk_ptrace.so": 59496,
-  "module.prop": 358,
+  "module.prop": 356,
   "post-fs-data.sh": 288,
   "post-mount.sh": 235,
   "safe-resetprop.sh": 4195,
@@ -44,8 +44,8 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 10809,
-  "webroot/script.js": 49107,
-  "webroot/style.css": 24547
+  "webroot/script.js": 49125,
+  "webroot/style.css": 24455
  },
  "riscv64": {
   "action.sh": 75,
@@ -58,7 +58,7 @@
   "late-load.sh": 234,
   "lib/riscv64/libzygisk.so": 192696,
   "lib/riscv64/libzygisk_ptrace.so": 74208,
-  "module.prop": 358,
+  "module.prop": 356,
   "post-fs-data.sh": 288,
   "post-mount.sh": 235,
   "safe-resetprop.sh": 4195,
@@ -68,21 +68,21 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 10809,
-  "webroot/script.js": 49107,
-  "webroot/style.css": 24547
+  "webroot/script.js": 49125,
+  "webroot/style.css": 24455
  },
  "x86_64": {
   "action.sh": 75,
-  "bin/x86_64/zygiskd": 85856,
+  "bin/x86_64/zygiskd": 83424,
   "boot-completed.sh": 170,
   "bootlib.sh": 1251,
   "diagnostics.sh": 24409,
   "emulated-soft-reboot.sh": 225,
   "hotinstall.sh": 519,
   "late-load.sh": 234,
-  "lib/x86_64/libzygisk.so": 349616,
-  "lib/x86_64/libzygisk_ptrace.so": 89536,
-  "module.prop": 358,
+  "lib/x86_64/libzygisk.so": 348680,
+  "lib/x86_64/libzygisk_ptrace.so": 87488,
+  "module.prop": 356,
   "post-fs-data.sh": 288,
   "post-mount.sh": 235,
   "safe-resetprop.sh": 4195,
@@ -92,7 +92,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 10809,
-  "webroot/script.js": 49107,
-  "webroot/style.css": 24547
+  "webroot/script.js": 49125,
+  "webroot/style.css": 24455
  }
 }
