@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "zd.h"
+#include "../include/zkd_shm.h" // shared-memory layout (loader/src/common/daemon.c reads it)
 
 #define AID_SYSTEM 1000
 #define WORKER_POOL_MIN 1
@@ -75,14 +76,6 @@ enum action {
 #define PROCESS_ROOT_IS_KSU (1u << 29)
 #define PROCESS_ROOT_IS_MAGISK (1u << 30)
 
-// Shared-memory layout of the process-flag cache (loader/src/common/daemon.c reads it).
-#define SHM_HASH_MAP_SIZE 8192
-struct shm_layout {
-    _Atomic uint32_t version;
-    struct {
-        _Atomic uint32_t uid, flags;
-    } entries[SHM_HASH_MAP_SIZE];
-};
 
 // ---------------------------------------------------------------------------------------------
 // State
@@ -154,10 +147,13 @@ static int g_kmsg = -1;
 
 static struct {
     int rw_fd, ro_fd;
-    struct shm_layout *layout;
+    struct zkd_shm_flags *layout;
     pthread_mutex_t write_lock;
     bool ok;
-} g_shm = {-1, -1, NULL, PTHREAD_MUTEX_INITIALIZER, false};
+    struct zkd_skip_region *skip;     // after the flag cache in the same memfd
+    const struct snapshot *skip_snap; // the snapshot the map was computed from (under write_lock)
+} g_shm = {-1, -1, NULL, PTHREAD_MUTEX_INITIALIZER, false, NULL, NULL};
+static atomic_uint g_skip_publish_total; // skip_publish_total in launch.status
 
 // Answers go into the shared cache only while the config watcher runs: zygote reads the cache
 // without asking the daemon, and nothing else would clear it.
@@ -285,11 +281,11 @@ static void set_suspended(const struct strv *s) {
 
 static void shm_clear(void *ctx) {
     (void) ctx;
-    struct shm_layout *l = g_shm.layout;
+    struct zkd_shm_flags *l = g_shm.layout;
     uint32_t base = atomic_load_explicit(&l->version, memory_order_relaxed);
     atomic_store_explicit(&l->version, base + 1, memory_order_relaxed);
     atomic_thread_fence(memory_order_release);
-    for (size_t i = 0; i < SHM_HASH_MAP_SIZE; i++) {
+    for (size_t i = 0; i < ZKD_SHM_SLOTS; i++) {
         atomic_store_explicit(&l->entries[i].uid, UINT32_MAX, memory_order_relaxed);
         atomic_store_explicit(&l->entries[i].flags, 0, memory_order_relaxed);
     }
@@ -321,12 +317,12 @@ static bool cache_allowed(void *ctx) {
 
 static void shm_insert(void *ctx) {
     struct shm_insert *x = ctx;
-    struct shm_layout *l = g_shm.layout;
+    struct zkd_shm_flags *l = g_shm.layout;
     uint32_t base = atomic_load_explicit(&l->version, memory_order_relaxed);
     atomic_store_explicit(&l->version, base + 1, memory_order_relaxed);
     // Publish the odd version before any entry update becomes visible.
     atomic_thread_fence(memory_order_release);
-    const size_t mask = SHM_HASH_MAP_SIZE - 1;
+    const size_t mask = ZKD_SHM_SLOTS - 1;
     size_t index = x->uid & mask, start = index;
     bool inserted = false;
     do {
@@ -355,7 +351,7 @@ static int memfd(const char *name) {
 }
 
 static bool initialize_shared_memory(void) {
-    size_t size = sizeof(struct shm_layout);
+    size_t size = ZKD_SHM_SIZE; // the skip map starts zero: valid = 0, ask the daemon
     int fd = memfd(SHM_MEMFD_NAME);
     if (fd < 0) return fail("memfd_create: %s", strerror(errno));
     if (ftruncate(fd, (off_t) size) != 0) {
@@ -381,17 +377,65 @@ static bool initialize_shared_memory(void) {
         close(fd);
         return fail("Failed to open read-only handle for shared memory: %s", strerror(errno));
     }
-    struct shm_layout *l = p;
+    struct zkd_shm_flags *l = p;
     atomic_store_explicit(&l->version, 0, memory_order_relaxed);
-    for (size_t i = 0; i < SHM_HASH_MAP_SIZE; i++) {
+    for (size_t i = 0; i < ZKD_SHM_SLOTS; i++) {
         atomic_store_explicit(&l->entries[i].uid, UINT32_MAX, memory_order_relaxed);
         atomic_store_explicit(&l->entries[i].flags, 0, memory_order_relaxed);
     }
     g_shm.rw_fd = fd;
     g_shm.ro_fd = ro;
     g_shm.layout = l;
+    g_shm.skip = (struct zkd_skip_region *) ((char *) p + ZKD_SKIP_OFFSET);
     g_shm.ok = true;
     return true;
+}
+
+// The skip map, seqlocked apart from the flag cache. Taken back on every new module snapshot
+// (refresh, Zygote restart, a crash-guard suspension): until the next ReadModulesUid publishes
+// again, every app start asks the daemon.
+static void skip_invalidate(void) {
+    if (!g_shm.ok) return;
+    pthread_mutex_lock(&g_shm.write_lock);
+    struct zkd_skip_region *r = g_shm.skip;
+    uint32_t base = atomic_load_explicit(&r->seq, memory_order_relaxed);
+    atomic_store_explicit(&r->seq, base + 1, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    r->valid = 0;
+    atomic_store_explicit(&r->seq, base + 2, memory_order_release);
+    pthread_mutex_unlock(&g_shm.write_lock);
+}
+
+static struct snapshot *snap_current(void);
+
+// After a ReadModulesUid of snapshot `s` with the scope texts sc[] read after their keys were
+// taken (a file replaced in between leaves an old key with new text, which the injector rejects).
+// Only for the live snapshot: a refresh that swapped it already invalidated, or will after us.
+static void skip_publish(const struct snapshot *s, const struct zkd_scope_key key[2], char *const sc[2], const size_t scn[2]) {
+    if (!g_shm.ok) return;
+    struct zkd_skip_region *r = g_shm.skip;
+    pthread_mutex_lock(&g_shm.write_lock);
+    if ((r->valid && g_shm.skip_snap == s && memcmp(r->key, key, sizeof(r->key)) == 0) || snap_current() != s) goto out;
+    const char **names = malloc((s->n + 1) * sizeof(*names));
+    uint8_t *bits = malloc(sizeof(r->bits));
+    if (names == NULL || bits == NULL) abort();
+    // Disabled and dormant modules count as loading: enabling or waking one needs no refresh.
+    for (size_t i = 0; i < s->n; i++) names[i] = s->m[i].name;
+    if (zd_scope_skip_bits(names, s->n, sc, scn, bits)) {
+        uint32_t base = atomic_load_explicit(&r->seq, memory_order_relaxed);
+        atomic_store_explicit(&r->seq, base + 1, memory_order_relaxed);
+        atomic_thread_fence(memory_order_release);
+        r->magic = ZKD_SKIP_MAGIC;
+        memcpy(r->key, key, sizeof(r->key));
+        memcpy(r->bits, bits, sizeof(r->bits));
+        r->valid = 1;
+        atomic_store_explicit(&r->seq, base + 2, memory_order_release);
+        g_shm.skip_snap = s;
+        atomic_fetch_add_explicit(&g_skip_publish_total, 1, memory_order_relaxed);
+    }
+    free(names), free(bits);
+out:
+    pthread_mutex_unlock(&g_shm.write_lock);
 }
 
 static void request_module_report(void) {
@@ -565,6 +609,14 @@ static void snap_put(struct snapshot *s) {
         pthread_mutex_destroy(&s->m[i].lock);
     }
     free(s);
+}
+
+// The live snapshot pointer, for comparison only (no reference taken).
+static struct snapshot *snap_current(void) {
+    pthread_mutex_lock(&g_snap_lock);
+    struct snapshot *s = g_snap;
+    pthread_mutex_unlock(&g_snap_lock);
+    return s;
 }
 
 static struct snapshot *snap_get(void) {
@@ -834,6 +886,7 @@ static bool refresh_modules(void) {
     g_snap = s;
     pthread_mutex_unlock(&g_snap_lock);
     snap_put(old);
+    skip_invalidate();
     request_module_report();
     zn_companions_clear();
     reap_companions();
@@ -1325,12 +1378,17 @@ static bool handle_read_modules(int fd, bool by_uid) {
     // entry is still sent (its index names it in companion requests), the fd only if allowed.
     char *sc[2] = {NULL, NULL};
     size_t scn[2] = {0, 0};
+    struct zkd_scope_key key[2];
+    bool keyed = true;
     for (int i = 0; by_uid && i < 2; i++) {
         char *p = path_join(ZD_CONFIG_DIR, i ? "scope.auto" : "scope.prop");
+        keyed &= zkd_scope_key_of(p, &key[i]); // before the text, never after (skip_publish)
         sc[i] = read_file(p, &scn[i], 65536, NULL);
         free(p);
     }
     struct snapshot *s = snap_get();
+    // Before the reply: once a ReadModulesUid returns, the map for these files is published.
+    if (by_uid && keyed) skip_publish(s, key, sc, scn);
     size_t n = s->n;
     while (!by_uid && n && s->m[n - 1].off) n--;
     bool ok = zd_write_usize(fd, n), flipped = false;
@@ -1667,6 +1725,7 @@ static bool handle_report_module_loads(int fd, bool cost) {
 
 static pthread_mutex_t g_launch_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_launch_us[ZD_LAUNCH_WINDOW], g_launch_total;
+static uint32_t g_launch_skipped; // samples of starts that loaded no module without asking (bit 31)
 static atomic_uint g_ipc_total; // requests handled since start (ipc_total in launch.status)
 
 static bool notify_controller(int32_t value) {
@@ -1793,15 +1852,20 @@ static bool handle(int fd) {
             // the app process while it is still Zygote's root child, without waiting).
             uint32_t us;
             RD(zd_read_u32(fd, &us), "read launch time");
+            // Fewer app starts come through ReadModules now (skip map): keep companions reaped.
+            reap_companions();
             pthread_mutex_lock(&g_launch_lock);
-            g_launch_us[g_launch_total++ % ZD_LAUNCH_WINDOW] = us;
+            // Bit 31: this start found no module for its app id in the skip map and did not ask.
+            g_launch_skipped += us >> 31;
+            g_launch_us[g_launch_total++ % ZD_LAUNCH_WINDOW] = us & ~(1u << 31);
             // shortcut: the file lags the ring by up to 3 samples after the first 4 (one write per
             // 4 instead of one per sample); write on every sample again if readers need it live.
             if (g_launch_total <= 4 || g_launch_total % 4 == 0) {
                 char *base = zd_launch_status_text(g_launch_us, g_launch_total);
-                char *text = xasprintf("%sipc_total=%u\nstatus_writes=%u\n", base,
+                char *text = xasprintf("%sipc_total=%u\nstatus_writes=%u\nskipped_samples=%u\nskip_publish_total=%u\n", base,
                                        atomic_load_explicit(&g_ipc_total, memory_order_relaxed),
-                                       atomic_load_explicit(&zd_status_writes, memory_order_relaxed));
+                                       atomic_load_explicit(&zd_status_writes, memory_order_relaxed), g_launch_skipped,
+                                       atomic_load_explicit(&g_skip_publish_total, memory_order_relaxed));
                 write_replace(ZD_CONFIG_DIR, "launch.status", text, strlen(text));
                 free(base), free(text);
             }

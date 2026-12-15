@@ -119,6 +119,19 @@ void zkd_system_server_started(void);
 int zkd_get_shared_memory_fd(void);
 void zkd_unmap_shared_memory(void);
 
+/// Zygote, before each fork: when the daemon's socket file is not the one the shared memory came
+/// from (the daemon restarted), maps the new daemon's memory instead of reading a dead one's.
+void zkd_shm_revalidate(void);
+
+struct zkd_scope_key;
+/// The skip map in a mapping of `size` bytes: true only when it is complete and consistent, says
+/// no module is served to `uid`'s app id, and `now` (the scope files' keys at this moment; false:
+/// unknown) matches the keys it was computed for. Anything else: false, ask the daemon.
+bool zkd_skip_lookup(const void *map, size_t size, uint32_t uid, bool (*now)(void *, struct zkd_scope_key *), void *ctx);
+/// zkd_skip_lookup on this process's mapping, with the scope files of the work directory, and only
+/// while the daemon that published it still owns the socket.
+bool zkd_no_module_for(uint32_t uid);
+
 /// Reports what each module did in this process (`reporter` is "app" or "system_server").
 /// Sent only when the daemon asked for it (PROCESS_WANT_MODULE_REPORT); waits for the ack.
 /// `costs` (µs per module, may be NULL) selects ReportModuleLoads2.

@@ -262,6 +262,11 @@ static inline uint32_t zd_ema(uint32_t old, uint32_t sample) {
 /// scope.prop / scope.auto text: may module `id` load in app id `app`? Lines `<id>=<tokens>`,
 /// tokens `+N` (only the listed app ids may load it) and `-N` (never in app id N).
 bool zd_scope_allows(const char *text, size_t n, const char *id, uint32_t app);
+/// The "no module loads here" map for the injector (zkd_shm.h): bit app (0..99999) of `bits`
+/// (12500 bytes) is set when no module of `names` passes both scope texts there (sc[i] NULL: that
+/// file is missing), the same answer zd_scope_allows gives READ_MODULES_UID. false (bits
+/// unspecified) when the files mention so many app ids that it would take too long.
+bool zd_scope_skip_bits(const char *const *names, size_t n, char *const sc[2], const size_t scn[2], uint8_t *bits);
 /// Appends "<now> <line>" to dir/events.log, trimmed to its last ~16 KB past 32 KB.
 void zd_event_append(const char *dir, const char *line, uint64_t now);
 /// `dormant`: modules that asked, with zygisk/dormant, not to be loaded into apps (dormant.<id>=1).
