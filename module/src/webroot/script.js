@@ -85,6 +85,7 @@ const I18N = {
     report_button: "Отчёт в «Загрузки»",
     report_saved: "Отчёт сохранён в «Загрузки»",
     report_failed: "Не удалось собрать отчёт",
+    report_slow: "Отчёт ещё собирается — проверьте папку «Загрузки» через минуту",
     copy_info: "Скопировать сведения",
     copied: "Скопировано",
     copy_failed: "Не удалось скопировать",
@@ -267,6 +268,7 @@ const I18N = {
     report_button: "Save report to Downloads",
     report_saved: "Report saved to Downloads",
     report_failed: "Could not create the report",
+    report_slow: "The report is still being built — check Download in a minute",
     copy_info: "Copy information",
     copied: "Copied",
     copy_failed: "Could not copy",
@@ -676,7 +678,9 @@ const createReport = () => diagTap("btn-report", "export", (result) => {
   const path = String(result.stdout || "").trim().split("\n").pop();
   const good = result.code === 0 && /^\/[A-Za-z0-9_./-]+\.tar\.gz$/.test(path);
   $("v-report").textContent = good ? path : "";
-  showToast(good ? "report_saved" : "report_failed", !good);
+  // 124: the bridge stopped waiting, the shell still writes the archive; not a failure.
+  const slow = result.code === 124;
+  showToast(good ? "report_saved" : slow ? "report_slow" : "report_failed", !good && !slow);
 });
 
 // Copies the Action button's text (diagnostics.sh status: states, versions and module ids; it
@@ -1023,9 +1027,14 @@ function parseScope(text) {
 const scopeOf = (file, id, sc = snapshot.scope) => (sc[file].get(id) || "").split(",");
 
 // diagnostics.sh lines (scope, allow, ev) as one shell call that stops at the first failure.
+// Calls run one after another: two edits of the same scope file never interleave.
+let diagChain = Promise.resolve();
 function diagRun(lines) {
   const exec = getExec();
-  return exec ? exec(lines.map((l) => `sh ${MODULE_DIR}/diagnostics.sh ${l}`).join(" && ")) : Promise.resolve({ code: 1 });
+  if (!exec) return Promise.resolve({ code: 1 });
+  const run = diagChain.then(() => exec(lines.map((l) => `sh ${MODULE_DIR}/diagnostics.sh ${l}`).join(" && ")));
+  diagChain = run.catch(() => {});
+  return run;
 }
 
 async function diagSave(lines) {
@@ -1316,7 +1325,7 @@ function showToast(key, isError = false) {
   }
   toastTimer = setTimeout(() => {
     toast.className = "toast hidden";
-  }, isError ? 2600 : 1200);
+  }, isError || toast.textContent.length > 40 ? 2600 : 1200);
 }
 
 function setLoading(loading) {

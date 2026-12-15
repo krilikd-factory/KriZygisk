@@ -577,12 +577,12 @@ scope() {
   case "$4" in *[!0-9,+-]*) return 2 ;; esac
   f=$WD/$1 l=$4
   [ "$3" = set ] || { l=$(awk -F= -v k="$2" '$1==k{print substr($0,length(k)+2)}' "$f" 2>/dev/null | tr , '\n' | grep -vx -e "$4" -e '' | tr '\n' ,); [ "$3" = add ] && l=$l$4; l=${l%,}; }
-  { awk -F= -v k="$2" '$1!=k' "$f" 2>/dev/null; [ -z "$l" ] || echo "$2=$l"; } > "$f.tmp" && mv "$f.tmp" "$f"
+  { awk -F= -v k="$2" '$1!=k' "$f" 2>/dev/null; [ -z "$l" ] || echo "$2=$l"; } > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"
 }
 # events.log: "<unix seconds> <text>", over 32 KB it keeps the last 16 KB.
 ev() {
   e=$WD/events.log; echo "$(date +%s) $*" >> "$e"
-  [ "$(wc -c < "$e")" -le 32768 ] || { tail -c 16384 "$e" | sed 1d > "$e.tmp" && mv "$e.tmp" "$e"; }
+  [ "$(wc -c < "$e")" -le 32768 ] || { tail -c 16384 "$e" | sed 1d > "$e.tmp.$$" && mv "$e.tmp.$$" "$e"; }
 }
 # post-fs-data, before the daemon. A module trial-run last boot (canary) is promoted unless
 # crash protection suspended it (then it stays system_server-free until "allow"). A new Zygisk
