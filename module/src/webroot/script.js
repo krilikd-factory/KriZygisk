@@ -177,6 +177,8 @@ const I18N = {
     watch_last: "Последнее перечитывание",
     watch_reloads: "Перечитываний",
     watch_events: "События",
+    launch: "Запуски приложений",
+    launch_v: "медиана {m} мкс · без модулей {s} из {n}",
     wc_total: "всего",
     wc_applied: "применено",
     wc_unchanged: "без изм.",
@@ -378,6 +380,8 @@ const I18N = {
     watch_last: "Last reload",
     watch_reloads: "Reloads",
     watch_events: "Events",
+    launch: "App starts",
+    launch_v: "median {m} µs · {s} of {n} without modules",
     wc_total: "total",
     wc_applied: "applied",
     wc_unchanged: "unchanged",
@@ -1280,6 +1284,7 @@ function parseSectionOutput(stdout) {
     guard: decodeBase64Utf8(sections.BG),
     apply: decodeBase64Utf8(sections.AP),
     scope: decodeBase64Utf8(sections.SC),
+    launch: decodeBase64Utf8(sections.LS),
   };
 }
 
@@ -1351,6 +1356,8 @@ function unifiedStatusCommand() {
     `{ if [ -f ${MODULE_DIR}/.apply_pending ]; then echo pending=1; command -v ksud >/dev/null 2>&1 && ksud 2>&1 | grep -q soft-reboot && echo soft=1; fi; } | base64`,
     'echo "---SC---"',
     `(cd ${CONFIG_DIR} && grep -H . scope.prop scope.auto) 2>/dev/null | base64`,
+    'echo "---LS---"',
+    `base64 < ${CONFIG_DIR}/launch.status 2>/dev/null`,
     'echo "---MM---"',
     `base64 < ${CONFIG_DIR}/monitor_mode 2>/dev/null`,
     'echo "---MEM---"',
@@ -1433,6 +1440,7 @@ async function refresh(showSuccessToast) {
       guard: parseProp(sections.guard),
       apply: parseProp(sections.apply),
       scope: parseScope(sections.scope),
+      launch: parseProp(sections.launch),
     };
     cleanBisect();
     renderOverview();
@@ -1536,7 +1544,7 @@ function renderOverview() {
   renderApplyPending(snapshot.apply || {});
 
   renderModules(modules);
-  renderWatch(snapshot.watch);
+  renderWatch(snapshot.watch, snapshot.launch);
   renderHiding(snapshot.hiding);
   renderMemory(snapshot.mem);
 }
@@ -1643,7 +1651,7 @@ function renderFailure() {
   $("l-zygote").textContent = t("zygote");
   $("l-daemon").textContent = t("daemon");
   renderModules([]);
-  renderWatch({});
+  renderWatch({}, {});
   renderHiding({});
   renderMemory(null);
   renderSafeMode({});
@@ -1680,7 +1688,10 @@ function code(value) {
   return String(value || "").replace(/[^a-z0-9_]/g, "");
 }
 
-function renderWatch(w) {
+function renderWatch(w, l) {
+  // launch.status: sampled app starts; "without modules" = no module scoped to the app (v4.2).
+  const m = count(l.median_us);
+  $("v-launch").textContent = m === "-" ? "-" : t("launch_v", { m, s: count(l.skipped_samples || "0"), n: count(l.samples) });
   const mode = code(w.watcher_mode);
   $("v-watch-mode").textContent = mode ? t(`wm_${mode}`) : t("wm_missing");
   $("v-watch-mode").dataset.tone = mode === "inotify" ? "good" : (mode ? "warn" : "");

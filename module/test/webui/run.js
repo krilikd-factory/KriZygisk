@@ -21,8 +21,8 @@ const MEM = 'zygisk-ptrace64 1180\nzygiskd64 1720\nzygiskd64-lsposed 650\nnot-ou
 const APPS = 'package:com.example.app\npackage:org.very.long.package.name.that.keeps.going.and.going.forever.app\npackage:com.shared.one\n---UIDS---\ncom.example.app 10123\norg.very.long.package.name.that.keeps.going.and.going.forever.app 10124\ncom.shared.one 10200\ncom.shared.two 10200\nandroid 1000\n';
 
 function statusOut(o) {
-  o = Object.assign({ prop: PROP, root: 'root=KernelSU\nversion_text=ksud 1.0.0\n', rom: 'ro.build.version.oplusrom.display=ColorOS 16.0\n', config: 'exclude_apps=com.example.app\n', modules: MODULES, watch: WATCH_OK, asb: '', kh: '', cp: '', ms: '', bg: '', mm: '', sc: '', mem: MEM }, o || {});
-  return ['PROP', 'ROOT', 'ROM', 'ASB', 'CONFIG', 'MODULES', 'WATCH', 'KH', 'CP', 'MS', 'BG', 'SC', 'MM', 'MEM'].map((k) => `---${k}---\n${o[k.toLowerCase()] ? b64(o[k.toLowerCase()]) : ''}`).join('\n') + '\n';
+  o = Object.assign({ prop: PROP, root: 'root=KernelSU\nversion_text=ksud 1.0.0\n', rom: 'ro.build.version.oplusrom.display=ColorOS 16.0\n', config: 'exclude_apps=com.example.app\n', modules: MODULES, watch: WATCH_OK, ls: '', asb: '', kh: '', cp: '', ms: '', bg: '', mm: '', sc: '', mem: MEM }, o || {});
+  return ['PROP', 'ROOT', 'ROM', 'ASB', 'CONFIG', 'MODULES', 'WATCH', 'KH', 'CP', 'MS', 'BG', 'SC', 'LS', 'MM', 'MEM'].map((k) => `---${k}---\n${o[k.toLowerCase()] ? b64(o[k.toLowerCase()]) : ''}`).join('\n') + '\n';
 }
 
 async function open(browser, opt) {
@@ -365,6 +365,14 @@ async function open(browser, opt) {
     ok(/Отклонено/.test(r.last) && /повреждённая строка/.test(r.last), 'watcher error shown with the kept list ' + r.last);
     await ctx.close();
   }
+  // ---- v4.2: launch.status row (median, starts without modules); missing file shows '-'
+  for (const [ls, want] of [['samples=32\nmedian_us=850\nskipped_samples=3\n', /^медиана 850 мкс · без модулей 3 из 32$/], ['', /^-$/], ['median_us=<b>\nsamples=x\n', /^-$/]]) {
+    const { p, ctx } = await open(browser, { status: { ls }, wait: 500 });
+    const v = await p.evaluate(() => document.getElementById('v-launch').textContent);
+    ok(want.test(v), 'launch row ' + JSON.stringify(v));
+    await ctx.close();
+  }
+  ok(/---LS---/.test(src) && /launch\.status/.test(src), 'status command reads launch.status');
   // ---- v2.8: the safe resetprop card is gone; the pass runs by itself at boot (no UI, no API)
   {
     ok(!/srp|safe-resetprop|safe_resetprop|SRP_/.test(html + src), 'no resetprop card, handler, endpoint, constant or string left in the WebUI');
