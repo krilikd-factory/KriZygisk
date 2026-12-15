@@ -169,7 +169,12 @@ fi
 krz_left=""
 for krz_dir in /data/adb /data/adb/post-fs-data.d /data/adb/service.d /data/adb/post-mount.d /data/adb/boot-completed.d /data/system_de; do
   [ -d "$krz_dir" ] || continue
-  for krz_p in $(ls "$krz_dir" 2>/dev/null | grep -i zygisk); do
+  # A glob, not $(ls | grep): a name with spaces stays one path (word splitting once turned
+  # "modules zygisk old" into /data/adb/modules). krz_left must outlive the loop, so no pipe.
+  for krz_e in "$krz_dir"/*; do
+    [ -e "$krz_e" ] || continue
+    krz_p=${krz_e##*/}
+    case "$krz_p" in *[Zz][Yy][Gg][Ii][Ss][Kk]*) ;; *) continue ;; esac
     krz_q=$(printf '%s' "$krz_p" | krz_low)
     case "$krz_dir/$krz_q" in /data/adb/krizygisk|"@WORK_DIRECTORY@") continue ;; esac
     krz_own=0
@@ -196,10 +201,15 @@ if [ -n "$krz_left" ]; then
     fi
   done
 fi
+krz_self=0
 if [ -f "/data/adb/modules/$MODID/module.prop" ]; then
   krz_prev=$(sed -n 's/^name=//p' "/data/adb/modules/$MODID/module.prop" | head -n 1 | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)
-  case "$krz_prev" in
-    KriZygisk*) ;;
+  # The name is styled (bold Unicode letters since v4.0, nothing left after tr): the update URL
+  # tells an earlier KriZygisk apart from Zygisk Next/NeoZygisk, which share the id.
+  case "$krz_prev" in KriZygisk*) krz_self=1 ;; esac
+  grep -q '^updateJson=.*/KriZygisk/' "/data/adb/modules/$MODID/module.prop" && krz_self=1
+  case "$krz_self" in
+    1) ;;
     *) krz_note "replaces the installed ${krz_prev:-Zygisk module} ($MODID) after the reboot" \
          "заменит установленный ${krz_prev:-Zygisk-модуль} ($MODID) после перезагрузки"; krz_said=1 ;;
   esac
@@ -348,7 +358,7 @@ if [ "$KSU" ] && [ "$KSU_LATE_LOAD" = "1" ] && [ ! -d "/data/adb/modules/$MODID"
   krz_done="⚡  $(krz_t "Temp root: applied now, no reboot needed" "Временный root: применено сразу, без перезагрузки")"
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
-elif [ "$KSU" ] && [ -d "/data/adb/modules/$MODID" ]; then
+elif [ "$KSU" ] && [ -d "/data/adb/modules/$MODID" ] && [ "$krz_self" = 1 ]; then
   # Update without a full reboot (KernelSU family with ksud hot install): the new files go live
   # now, the running monitor, daemon and the injector inside Zygote stay the old ones - nothing
   # mixes versions. A userspace restart ("soft reboot", ~20 s, no kernel reboot) then starts
@@ -356,6 +366,9 @@ elif [ "$KSU" ] && [ -d "/data/adb/modules/$MODID" ]; then
   # KernelSU Next's developer settings. A manager without hot install installs as before.
   krz_done="🔄  $(krz_t "Update: a quick userspace restart applies it (no full reboot)" "Обновление: включится быстрым перезапуском системы (без полной перезагрузки)")"
   touch "$MODPATH/.hot_upgrade"
+  # The running (old) monitor leaves a newer module.prop alone, so the card says it here. The
+  # block names Monitor: the new monitor's parser strips it at its first start.
+  sed -i "s/^description=.*/description=[🔄 KriZygisk · 🛰️ Monitor ⏳ · $(krz_t 'update installed, restart Android to apply' 'обновление установлено, перезапустите Android')]/" "$MODPATH/module.prop"
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
 fi
