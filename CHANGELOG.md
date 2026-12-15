@@ -7,6 +7,19 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.1
+
+**Lighter on the system while apps start and while the phone boots, and closer to the rest of the stack: modules can ask to sleep, and KriZygisk understands KRILIKD kernels.**
+
+- 😴 Modules can ask to sleep
+- 🍃 Lighter while apps start
+- ⚡ Lighter boot scripts
+- 🧬 KRILIKD kernels
+- 📦 Size
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v4.1.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.1)
+
 ## 🧬 KriZygisk v4.0.1
 
 **A shorter blocking boot step, less private memory in every app, modules on kernels without memfd, and two things only KriZygisk shows: a boot timeline and the memory cost of each module.**

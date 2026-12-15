@@ -1,5 +1,23 @@
 # KriZygisk
 
+## v4.1
+
+- 😴 Modules can ask to sleep: a module's own `zygisk/dormant` keeps its library out of apps from the next launch (Zygote and system_server unchanged); the WebUI shows "Sleeping at its own request", `modules.status` lists `dormant.<id>=1`. ASB uses it while none of its Zygisk features is on.
+- 🍃 App starts: the shared per-app flag cache is no longer cleared every 64 launches (only on daemon start or a module change); `launch.status` is written for the first 4 samples, then once per 16, instead of every sample; new counters `ipc_total`, `status_writes` (launch.status) and `wakeups`, `ignored` (watcher.status).
+- ⚡ Boot: post-mount, late-load, service and boot-completed load a small `bootlib.sh` instead of starting a shell that parses all of diagnostics.sh; the service stage no longer starts safe-resetprop before the boot completes only to write `waiting_boot`.
+- 🧬 KRILIKD kernels: `/sys/kernel/krilikd/caps` is read once; a kernel that offers the exec gate without `/dev/krilikd_exec_gate` now gives `monitor_gate_fallback=no_node`; Kernel row and `kernel:` report line with the caps contract and EXECGATE.
+- 📦 Installed size against v4.0.1: arm64 +3,713 B, armeabi-v7a +3,261, x86_64 +3,913, riscv64 +3,473 (baseline refreshed with KZ_SIZE_ALLOW_GROWTH).
+
+---
+
+- 😴 Модуль может попросить сон: `zygisk/dormant` в его собственной папке со следующего запуска не пускает его библиотеку в приложения (Zygote и system_server без изменений); WebUI показывает «Спит по просьбе модуля», в `modules.status` — `dormant.<id>=1`. ASB пользуется этим, пока ни одна его Zygisk-функция не включена.
+- 🍃 Запуск приложений: общий кэш флагов больше не сбрасывается каждые 64 запуска (только при старте демона и смене модулей); `launch.status` пишется на первых 4 замерах, затем раз в 16, а не на каждом; новые счётчики `ipc_total`, `status_writes` (launch.status) и `wakeups`, `ignored` (watcher.status).
+- ⚡ Загрузка: post-mount, late-load, service и boot-completed подключают маленький `bootlib.sh`, а не запускают оболочку, разбирающую весь diagnostics.sh; этап service не запускает safe-resetprop до конца загрузки ради одной записи `waiting_boot`.
+- 🧬 Ядра KRILIKD: `/sys/kernel/krilikd/caps` читается один раз; ядро с exec gate, но без `/dev/krilikd_exec_gate` даёт `monitor_gate_fallback=no_node`; строка ядра и строка `kernel:` в отчёте с контрактом caps и EXECGATE.
+- 📦 Установленный размер против v4.0.1: arm64 +3 713 Б, armeabi-v7a +3 261, x86_64 +3 913, riscv64 +3 473 (базовая линия обновлена через KZ_SIZE_ALLOW_GROWTH).
+
+---
+
 ## v4.0.1
 
 - ⚡ Boot: the blocking post-fs-data step reads its files with the shell itself and hashes a Zygisk module again only when its version, ctime or size changed: 16 external commands instead of 102 on the second boot of a 20-module test set, no `sha256sum` at all.
