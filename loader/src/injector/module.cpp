@@ -631,15 +631,8 @@ void ZygiskContext::app_specialize_pre() {
         }
     }
 
-    bool skip_zygiskd = false;
-    if (is_isolated_aid && uid == static_cast<uid_t>(args.app->uid)) {
-        UniqueFd fd = zygiskd::Connect(1);
-        if (fd == -1) {
-            skip_zygiskd = true;
-        }
-    }
-
-    if (!skip_zygiskd && (info_flags == 0 || uid != static_cast<uid_t>(args.app->uid))) {
+    // No probe connection first: with the daemon gone both calls fail closed (no flags, no modules).
+    if (info_flags == 0 || uid != static_cast<uid_t>(args.app->uid)) {
         info_flags = zygiskd::GetProcessFlags(uid);
     }
 
@@ -665,7 +658,7 @@ void ZygiskContext::app_specialize_pre() {
     }
 
     flags |= APP_SPECIALIZE;
-    if (!skip_zygiskd && !excluded) {
+    if (!excluded) {
         run_modules_pre(uid);
         // One app start in four reports (pids are sequential enough to sample evenly), so
         // three in four make no extra connection. Still Zygote's root child here; after
