@@ -344,7 +344,9 @@ status() {
       running) : ;;
       crashed) zm='x'; ERR=1; zv="$zv, $(L 'демон упал' 'daemon crashed')"; de=$(value "$rp" "daemon_${b}_error"); note "$(L "Демон ${b}-bit упал" "The ${b}-bit daemon crashed")${de:+: $de}" ;;
       '') ;;
-      *) [ "$zm" = '+' ] && zm='!'; WARN=1; zv="$zv, $(L 'демон' 'daemon'): $ds" ;;
+      *) [ "$zm" = '+' ] && zm='!'; [ "$zm" = x ] || WARN=1
+        case "$ds" in stopped) ds=$(L 'остановлен' stopped) ;; exited) ds=$(L 'завершён' exited) ;; esac
+        zv="$zv, $(L 'демон' 'daemon'): $ds" ;;
     esac
     zrows="$zrows$zm|Zygote ${b}-bit|$zv
 "
@@ -357,7 +359,11 @@ status() {
   [ "$(getprop ro.product.cpu.abilist32)" ] && [ "$(value "$rp" zygote_64_status)" ] && zrows="$zrows-|32-bit $(L приложения apps)|$(L 'без модулей' 'without modules')
 "
   mm=$(head -n1 "$WD/monitor_mode" 2>/dev/null)
-  if [ "$mm" ]; then cm='+'; cv="$mm"; else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
+  if [ "$mm" ]; then cm='+'; cv="$mm"
+    # Russian: the mode in words; English keeps the code (ASB and the report read the file itself).
+    [ "$LRU" = 1 ] && case "$mm" in exec_gate) cv='шлюз exec ядра' ;; ptrace_init) cv='ptrace (init)' ;;
+      ptrace_init_detached) cv='ptrace, init отпущен' ;; ptrace_init_after_gate_safemode) cv='ptrace (шлюз выключен ядром)' ;; esac
+  else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
   # A KRILIKD exec gate is there but was not taken (open / protocol / refused): still works, by ptrace.
   gf=$(value "$rp" monitor_gate_fallback)
   [ "$gf" = no_node ] && gf="no_node ($(L 'ядро со шлюзом, но нет узла устройства' 'kernel built with the gate, no device node'))"
@@ -399,7 +405,8 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
   # ":" separates count and word (mksh reads a bare "|" in a ${var%%pattern} as an alternative).
   for pair in "${sa:-0}:$(L 'изменено' 'changed')" "${so:-0}:$(L 'в норме' 'ok')" "${sk:-0}:$(L 'нет' 'absent')" "${se:-0}:$(L 'ошибок' 'errors')"; do
     n=${pair%%:*}; case "$n" in ''|0|*[!0-9]*) continue ;; esac
-    scounts="${scounts:+$scounts, }${pair#*:} $n"
+    if [ "$LRU" = 1 ]; then w="$n ${pair#*:}"; else w="${pair#*:} $n"; fi
+    scounts="${scounts:+$scounts, }$w"
   done
   [ "$scounts" ] || scounts=$(L 'ничего не проверено' 'nothing checked')
   case "$sst" in
@@ -418,15 +425,18 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
     reporter=$(value "$msf" reporter)
     # dormant.<id>=1: the module asked (zygisk/dormant) not to be loaded into apps; its last verdict is not shown.
     dz=" $(sed -n 's/^dormant\.\(.*\)=1$/\1/p' "$msf" | tr '\n' ' ')"
+    # State words padded inside the strings (printf pads bytes, not characters): one column.
+    if [ "$LRU" = 1 ]; then w1='загружен    ' w2='спит        ' w3='пропущен    ' w4='не загружен ' w5='ошибка      ' w6='неизвестно  ' wi='              '
+    else w1='loaded     ' w2='sleeping   ' w3='skipped    ' w4='not loaded ' w5='error      ' w6='unknown    ' wi='             '; fi
     mrows=$({ sed -n 's/^module=\(.*\)|\(.*\)$/\1|\2/p' "$msf"; for z in $dz; do echo "$z|dormant"; done; } | while IFS='|' read -r id st; do
       case "$dz" in *" $id "*) [ "$st" = dormant ] || continue ;; esac
       case "$st" in
-        loaded) echo "+|loaded|$id" ;;
-        dormant) echo "-|sleeping|$id" ;;
-        skipped) echo "-|skipped|$id" ;;
-        suspended|rejected*) echo "!|not loaded|$id ($st)" ;;
-        dlopen_failed|no_entry) echo "x|error|$id ($st)" ;;
-        *) echo "?|unknown|$id" ;;
+        loaded) echo "+|$w1|$id" ;;
+        dormant) echo "-|$w2|$id" ;;
+        skipped) echo "-|$w3|$id" ;;
+        suspended|rejected*) echo "!|$w4|$id ($st)" ;;
+        dlopen_failed|no_entry) echo "x|$w5|$id ($st)" ;;
+        *) echo "?|$w6|$id" ;;
       esac; done)
     mcount=$(printf '%s' "$mrows" | grep -c . 2>/dev/null)
     printf '%s\n' "$mrows" | grep -q '^x|' && { WARN=1; note "$(L 'Модуль не загрузился (ошибка загрузки): проблема самого модуля, KriZygisk при этом работает.' 'A module failed to load: a problem of that module; KriZygisk itself keeps working.')"; }
@@ -457,14 +467,15 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
     if [ -f "$msf" ]; then
       echo "$(L 'Модули' 'Modules') ${reporter:-system_server}: $mcount"
       if [ "$mcount" -gt 0 ] 2>/dev/null; then
-        printf '%s\n' "$mrows" | while IFS='|' read -r m st id; do [ "$m" ] && printf '%s %-10s %s\n' "$m" "$st" "$id" | wrap '             '; done
+        printf '%s\n' "$mrows" | while IFS='|' read -r m st id; do [ "$m" ] && printf '%s %s%s\n' "$m" "$st" "$id" | wrap "$wi"; done
       else echo "  $(L 'нет загруженных Zygisk-модулей' 'no Zygisk modules loaded')"; fi
     else
       echo "$(L 'Модули system_server: нет данных (ещё не сообщены)' 'Modules system_server: no data (not reported yet)')"
     fi
     if [ -f "$PREV/summary.txt" ]; then
       n=0; for f in "$PREV"/*; do [ -f "$f" ] && [ "${f##*/}" != summary.txt ] && n=$((n + 1)); done
-      echo; echo "$(L "Сохранены данные прошлой загрузки: файлов $n, завершена=$(value "$PREV/summary.txt" completed)" "Previous boot evidence kept: $n file(s), completed=$(value "$PREV/summary.txt" completed)")" | wrap '  '
+      c=$(value "$PREV/summary.txt" completed)
+      echo; echo "$(L "Сохранены данные прошлой загрузки: файлов $n, загрузка завершилась: $([ "$c" = 1 ] && echo да || echo нет)" "Previous boot evidence kept: $n file(s), completed=$c")" | wrap '  '
     fi
     if [ "$NOTES" ]; then
       echo; echo "$(L 'Пояснение' 'Notes'):"
