@@ -91,12 +91,9 @@ slurp() {
 # Tombstones of Zygote / system_server written after the previous boot started.
 zygote_tombstones() {
   [ -f "$STATE" ] || return 0
-  for t in "$TOMBSTONES"/tombstone_[0-9]*; do
-    case "$t" in *.pb) continue ;; esac
-    [ -f "$t" ] || continue
-    [ "$(find "$t" -prune -newer "$STATE" 2>/dev/null)" ] || continue
-    grep -qE '>>> (zygote|zygote64|system_server) <<<' "$t" 2>/dev/null && echo "$t"
-  done
+  # One find and one grep for all of them (find -newer, not [ -nt ]: mksh compares seconds).
+  l=$(find "$TOMBSTONES" -maxdepth 1 -type f -name 'tombstone_[0-9]*' ! -name '*.pb' -newer "$STATE" 2>/dev/null)
+  [ "$l" ] && grep -lE '>>> (zygote|zygote64|system_server) <<<' $l 2>/dev/null
 }
 
 capture() {
@@ -110,7 +107,7 @@ capture() {
     return 0
   fi
   # A new boot: the module status of the last one does not describe it (lkm writes it again).
-  rm -f "$WD/exec_gate_lkm"
+  [ -e "$WD/exec_gate_lkm" ] && rm -f "$WD/exec_gate_lkm"
   if [ "$prev_id" ]; then
     completed=$S_completed
     # Only boots that ran KriZygisk count against it; a safe-mode boot that also failed is
