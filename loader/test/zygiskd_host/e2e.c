@@ -784,11 +784,10 @@ static void launch_status_write_cadence(void) {
     for (int i = 0; i < 4; i++) zkd_report_launch_time(100);
     wait_file_has(ls, "samples=4\n", 3000);
     unsigned w4 = status_key(ls, "\nstatus_writes=");
-    for (int i = 0; i < 11; i++) zkd_report_launch_time(100); // 15 samples: no write after the 4th
-    for (int i = 0; i < 49; i++) zkd_report_launch_time(100); // 64
+    for (int i = 0; i < 60; i++) zkd_report_launch_time(100); // 64
     wait_file_has(ls, "samples=64\n", 3000);
-    // Written at 16, 32, 48, 64; the count in the file is taken before its own write.
-    CHECK(status_key(ls, "\nstatus_writes=") == w4 + 4, "writes %u after %u at sample 4", status_key(ls, "\nstatus_writes="), w4);
+    // Written at 8, 12, ..., 64 (not at 5-7 and so on); the count in the file is taken before its own write.
+    CHECK(status_key(ls, "\nstatus_writes=") == w4 + 15, "writes %u after %u at sample 4", status_key(ls, "\nstatus_writes="), w4);
     CHECK(status_key(ls, "\nipc_total=") >= 64);
     free(ls), free(ws);
     stop(&w);

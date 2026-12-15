@@ -1795,9 +1795,9 @@ static bool handle(int fd) {
             RD(zd_read_u32(fd, &us), "read launch time");
             pthread_mutex_lock(&g_launch_lock);
             g_launch_us[g_launch_total++ % ZD_LAUNCH_WINDOW] = us;
-            // shortcut: the file lags the ring by up to 15 samples after the first 4 (one write per
-            // 16 instead of one per sample); write on every sample again if readers need it live.
-            if (g_launch_total <= 4 || g_launch_total % 16 == 0) {
+            // shortcut: the file lags the ring by up to 3 samples after the first 4 (one write per
+            // 4 instead of one per sample); write on every sample again if readers need it live.
+            if (g_launch_total <= 4 || g_launch_total % 4 == 0) {
                 char *base = zd_launch_status_text(g_launch_us, g_launch_total);
                 char *text = xasprintf("%sipc_total=%u\nstatus_writes=%u\n", base,
                                        atomic_load_explicit(&g_ipc_total, memory_order_relaxed),
