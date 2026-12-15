@@ -89,7 +89,6 @@ androidComponents.onVariants { variant ->
             stripDaemonTask,
         )
         into(moduleDir)
-        from("${rootProject.projectDir}/README.md")
         from("$projectDir/src") {
             exclude("module.prop", "customize.sh", "spoof-props.sh", "safe-resetprop.sh", "uninstall.sh", "diagnostics.sh", "bootlib.sh", "webroot/icon.svg", "webroot/kernelsu.js")
             // Images are copied as they are (below): the line-ending filter reads a file as text
