@@ -163,8 +163,10 @@ rivals() {
   for d in "$MODULES_DIR"/*; do
     [ "$d" -ef "${0%/*}" ] || [ -e "$d/disable" ] || [ -e "$d/remove" ] && continue
     prop "$d/module.prop" id
-    case "$V" in rezygisk|yukizygisk|onyxzygisk|zygisksu) ;; *)
-      for f in "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/zygisk-ptrace* "$d"/lib*/libzygisk.so; do
+    # As customize.sh reads it: CRLF and case do not hide a provider id (a process only then).
+    case "$V" in *[!a-z0-9._-]*) V=$(printf '%s' "$V" | tr -d '\r' | tr '[:upper:]' '[:lower:]') ;; esac
+    case "$V" in rezygisk|yukizygisk|onyxzygisk|zygisksu|zygisknextsu) ;; *)
+      for f in "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/zygisk-ptrace* "$d"/lib*/libzygisk.so "$d"/lib*/*/libzygisk.so; do
         [ -e "$f" ] && break
       done
       [ -e "$f" ] || continue ;;
@@ -200,6 +202,10 @@ guard() {
     guard_status safe "${n:-$failed}"
     mark_safe "🛟 Safe mode: ${n:-$failed} boots did not complete"
   fi
+  # The daemon and the monitor write these every boot and do not start in this one: what is
+  # there describes an earlier boot. crash_protection.status stays: modscan's canary check at
+  # the next KriZygisk boot reads the suspensions of the last boot that ran it.
+  rm -f "$WD/modules.status" "$WD/monitor_mode" "$WD/kernel_hiding.status" "$WD/watcher.status" "$WD/launch.status" 2>/dev/null
   # This boot runs without KriZygisk; active=0 keeps it out of the boot guard's count.
   write_state "$BID" 0 "$failed" 0
   return 0
