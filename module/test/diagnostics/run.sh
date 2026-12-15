@@ -237,13 +237,15 @@ export KZ_MODULE_PROP="$T/mp/module.prop"
 boot() { echo "$1" > "$T/boot_id"; run capture; if run guard; then echo safe; else echo normal; fi; }
 ok "boot 1 normal" '[ "$(boot b1)" = normal ]'
 ok "boot 2 normal (1 failed)" '[ "$(boot b2)" = normal ] && grep -qx "failed=1" "$D/boot.state"'
+for f in modules.status monitor_mode kernel_hiding.status watcher.status launch.status crash_protection.status; do echo stale=1 > "$T/work/$f"; done
 ok "boot 3 safe after 2 failed boots" '[ "$(boot b3)" = safe ] && [ -f "$T/kz/safe_mode" ] && run safe-now'
+ok "KZB-02 safe boot drops the previous boot's status, keeps the canary evidence" '[ -z "$(cd "$T/work" && ls modules.status monitor_mode kernel_hiding.status watcher.status launch.status 2>/dev/null)" ] && grep -qx stale=1 "$T/work/crash_protection.status"'
 ok "guard status says safe" 'grep -qx "state=safe" "$T/work/boot_guard.status" && grep -qx "failed_boots=2" "$T/work/boot_guard.status"'
 ok "card says safe mode and names Monitor" 'grep -q "^description=\[🟠 KriZygisk · 🛰️ Monitor ⏸ · 🛟 Safe mode: 2 boots did not complete\]$" "$T/mp/module.prop" && grep -qx "version=v2.7" "$T/mp/module.prop"'
 ok "runtime status says stopped" 'grep -qx monitor_status=stopped "$T/work/module.prop" && grep -qx zygote_64_status=not_injected "$T/work/module.prop" && grep -qx daemon_64_status=stopped "$T/work/module.prop"'
 ok "failed boots kept as evidence" 'grep -qx "completed=0" "$D/prev_boot/summary.txt"'
 st
-ok "status explains safe mode, as an error" 'flat "$out" | grep -q "Safe mode: Zygisk is off after 2 boots in a row did not complete" && grep -qx "Result: error" <<<"$out" && [ "$rc" = 1 ]'
+ok "status explains safe mode, as an error" 'flat "$out" | grep -q "Safe mode: Zygisk is off after 2 boots in a row did not complete" && grep -qx "Result: error" <<<"$out" && [ "$rc" = 1 ] && ! grep -q "^+ loaded\\|^+ Zygote caught" <<<"$out"'
 run boot-completed
 ok "safe mode is sticky across a completed boot" '[ "$(boot b4)" = safe ]'
 run boot-completed
@@ -275,6 +277,14 @@ rm -rf "$T/mods/rezy"; : > "$T/mods/odd/bin/zygiskd64"
 ok "an unknown module with a Zygisk daemon is a provider" '[ "$(boot r2)" = safe ] && grep -qx "rival=odd" "$T/work/boot_guard.status"'
 rm -rf "$T/mods/odd"
 ok "no rival: back to normal, rival cleared" '[ "$(boot r3)" = normal ] && grep -qx "state=armed" "$T/work/boot_guard.status" && grep -qx "rival=" "$T/work/boot_guard.status"'
+mkdir -p "$T/mods/znsu"; printf 'id=zygisknextsu\n' > "$T/mods/znsu/module.prop"
+ok "KZB-03 zygisknextsu without binaries is a rival" '[ "$(boot r3a)" = safe ] && grep -qx "rival=znsu" "$T/work/boot_guard.status"'
+rm -rf "$T/mods/znsu"; mkdir -p "$T/mods/crlf"; printf 'id=ReZygisk\r\n' > "$T/mods/crlf/module.prop"
+ok "KZB-03 id in capitals with a CRLF line end is a rival" '[ "$(boot r3b)" = safe ] && grep -qx "rival=crlf" "$T/work/boot_guard.status"'
+rm -rf "$T/mods/crlf"; mkdir -p "$T/mods/odd2/lib/arm64-v8a"; echo id=whatever > "$T/mods/odd2/module.prop"; : > "$T/mods/odd2/lib/arm64-v8a/libzygisk.so"
+ok "KZB-03 a module with lib/<abi>/libzygisk.so is a provider" '[ "$(boot r3c)" = safe ] && grep -qx "rival=odd2" "$T/work/boot_guard.status"'
+rm -rf "$T/mods/odd2"
+ok "rival gone: normal again" '[ "$(boot r3d)" = normal ]'
 run boot-completed
 printf '#!/bin/sh\necho value=1\n' > "$T/bin/magisk"; chmod +x "$T/bin/magisk"
 ok "Magisk built-in Zygisk is a rival" '[ "$(boot r4)" = safe ] && grep -qx "rival=magisk" "$T/work/boot_guard.status"'
