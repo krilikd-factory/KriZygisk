@@ -639,7 +639,7 @@ Considered for v4.0 and not done: config.prop flags through shared memory (a dae
 protocol change for 10-40 us per fork, the file is read anyway); scope files held in memory (two
 quick `ENOENT` while there are none, useful only with the next item); starting apps outside every
 module's scope without asking the daemon (needs a scope watcher, cache invalidation by scope and
-ZN modules, and a stale cache would keep a module from loading; next version); two daemon threads
+ZN modules, and a stale cache would keep a module from loading; done in v4.2, see below); two daemon threads
 instead of four (EMFILE back-off, pool rules and config reload order at risk for about 32 KB of
 kernel memory); a RELRO shared between processes (weakens module ASLR, trusts RELRO pages across
 processes, incompatible with `anonymous_memory`).
@@ -672,6 +672,25 @@ or ZNNext.
 | `userspace/zygisk` engine commits (`693eb57`, `afab2be`, `43828bd`, `8eae5d0`, `5879f09`, `175443f`, `4935bf9`, `1deaca2`, `98b485d`, `c430dfa`, `77fc9d0`, `507042c`, `b678366`, `5b09134`, `522f355`, `6dd01cf`, `41c22f9` and the YukiConnector bumps) | - | YukiSU's copy of YukiZygisk. The same changes reached standalone YukiZygisk, reviewed up to `d80f608` for v3.9 and v4.0 (the JNI descriptor `NULL` check is in since v4.0); the rest needs YukiZygisk's LKM (`prctl` text remap, clean mount namespace from the kernel, child policy without IPC), its inline hook chains or C++ exceptions, which KriZygisk does not use. |
 | Kernel commits (`4b5f230`, `2c1cb73`, `a8618d7`, `ec087f4`, `1ca974a`, `24b3669`, `32518ba`) | - | YukiSU's kernel side (supercalls, avc_spoof, UID policy snapshots, fastbootd rescue, YukiZygisk prctl hardening and VMA remap). KriZygisk has no kernel part. |
 | ksud and manager commits (`93a9d2d`, `52db64a`, `db70662`, `cf9d71b`, `1a7baef`, `80211d5`, `5bbfbb9`, `7a9022a`, `85d22a9`, `a653ccc`, `0760679`, `17b12c6`, `b1584b0`, the manager UI and dependency bumps) | - | The root manager's own install, bootloop and UI code. KriZygisk's boot guard covers its own modules; it has no repository installs and no Kotlin app. |
+
+Also in v4.2, not from an upstream:
+- App starts that no module is scoped to skip ReadModulesUid. With each ReadModulesUid the daemon
+  publishes, in the shared memory it already gives Zygote, one bit per app id (0-99999) meaning "no
+  module in the current set would load here" (all modules, `off` and dormant ones included), with
+  the stat keys (dev, inode, size, mtime and ctime in ns) of `scope.prop` and `scope.auto` it was
+  computed from, under its own seqlock. The child skips the request only when the bit is set, the
+  seqlock is even and unchanged, both keys match a fresh `stat` and the daemon socket is the one
+  the map came from; anything else asks the daemon as before. A module refresh, Zygote restart or
+  crash guard suspension clears the map. DenyList, unmount and exclusion still come from the flag
+  cache and are decided before the skip. Ids named in the scope files are computed exactly; a file
+  too big to evaluate (work cap) publishes no map.
+- Daemon identity is a full stat key of its socket, not the inode alone the design proposed: the
+  daemon unlinks and binds the socket anew, and a freed inode number can come back on /data.
+  Zygote checks it before each fork and maps the new daemon's memory after a restart. Before, it
+  kept reading the dead daemon's flag cache until Zygote itself restarted (host test
+  `e2e::daemon_restart_remaps` fails on the old code with the dead daemon's flags).
+- launch.status counts `skipped_samples` and `skip_publish_total`; Action and the WebUI (Device,
+  config.prop watcher) show the median and the skipped share.
 
 ## Updating the hook engines (manual workflow)
 
