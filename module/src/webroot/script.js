@@ -418,6 +418,11 @@ let userApps = [];
 let appIdGroups = new Map();
 let userPackages = new Set();
 let appsState = "loading";
+// The app list (pm list packages and the manager's label lookup for every user app) is read only
+// once a page needs it: the Apps tab, a module's scope sheet or the culprit search. Opening the
+// WebUI on Overview costs one root shell call instead of two.
+let appsWanted = false, appsLoad = null;
+const needApps = () => (appsWanted = true, appsState === "ready" ? Promise.resolve() : appsLoad || (appsLoad = loadApps().finally(() => { appsLoad = null; })));
 let appFilter = "all";
 
 // excludedApps is what the UI shows; savedExcluded is what config.prop holds. initialExcluded
@@ -695,6 +700,7 @@ function updatePltEngineButtons() {
 
 function setTab(tab) {
   currentTab = tab;
+  if (tab === "apps") needApps();
   ["overview", "settings", "device", "apps"].forEach((v) => { $(`view-${v}`).hidden = tab !== v; });
   $$(".tabbar button").forEach((button) => {
     if (button.dataset.tab === tab) {
@@ -718,13 +724,9 @@ function parseProp(text) {
   return data;
 }
 
+// Numeric character references: the same text as &amp; &lt; &gt; &quot; &#39;.
 function escapeHtml(text) {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 function getExec() {
@@ -858,34 +860,20 @@ function formatRomInfo(rom) {
 // Modules
 
 // The daemon reports module ids under "name", with type/target/companion metadata.
+// Older daemons sent a comma-separated list of ids.
 function parseDaemonModules(data) {
-  if (!data.modules_list) {
-    return [];
-  }
+  let list = [];
   try {
-    const parsed = JSON.parse(data.modules_list);
-    if (Array.isArray(parsed)) {
-      return parsed.map((item) => {
-        if (typeof item === "object" && item !== null) {
-          return {
-            id: String(item.name || "").trim(),
-            type: item.type === "next" ? "next" : "zygisk",
-            target: item.target ? String(item.target).trim() : "",
-            companion: Boolean(item.companion),
-          };
-        }
-        return { id: String(item).trim(), type: "zygisk", target: "", companion: false };
-      }).filter((m) => m.id.length > 0);
-    }
+    list = data.modules_list ? JSON.parse(data.modules_list) : [];
   } catch (_) {
-    return data.modules_list.split(",").map((item) => ({
-      id: item.trim(),
-      type: "zygisk",
-      target: "",
-      companion: false,
-    })).filter((m) => m.id.length > 0);
+    list = data.modules_list.split(",");
   }
-  return [];
+  return (Array.isArray(list) ? list : []).map((item) => typeof item === "object" && item !== null ? {
+    id: String(item.name || "").trim(),
+    type: item.type === "next" ? "next" : "zygisk",
+    target: item.target ? String(item.target).trim() : "",
+    companion: Boolean(item.companion),
+  } : { id: String(item).trim(), type: "zygisk", target: "", companion: false }).filter((m) => m.id);
 }
 
 // Splits the module scan into { id, props } blocks. Markers must start a line, so a "###"
@@ -975,8 +963,8 @@ function moduleStateBadge(state) {
 
 function renderModules(modules) {
   const list = $("module-list");
-  const states = (snapshot && snapshot.moduleStatus) || new Map();
-  const sc = (snapshot && snapshot.scope) || parseScope("");
+  // No snapshot (renderFailure) means no modules: neither is read then.
+  const { moduleStatus: states, scope: sc } = snapshot || {};
   // One warning banner, a line per kind: crash-suspended modules, then rejected ones (why and
   // what to do; the badge on each card names the cause).
   const names = (re) => modules.filter((m) => re.test(states.get(m.id))).map((m) => m.name).join(", ");
@@ -991,33 +979,30 @@ function renderModules(modules) {
     return;
   }
 
+  // Owner 15.12: two quiet lines a module. The name with one state badge; under it, in a fixed
+  // order, the flags, ZN target, short version, ABIs, cost and memory; the description on one
+  // line. The row opens the scope sheet, which shows all of it in full (moduleInfo).
   list.innerHTML = modules.map((mod) => {
-    const isNext = mod.type === "next";
-    const badges = [
-      `<span class="badge ${isNext ? "badge-next" : "badge-zygisk"}">${isNext ? "ZN" : "Zygisk"}</span>`,
-    ];
-    if (mod.companion) {
-      badges.push(`<span class="badge badge-companion">${escapeHtml(t("companion"))}</span>`);
-    }
-    const stateBadge = moduleStateBadge(states.get(mod.id));
-    if (stateBadge) badges.push(stateBadge);
-    if (isNext && mod.target && mod.target !== "zygote") {
-      badges.push(`<span class="badge badge-next mono">${escapeHtml(mod.target)}</span>`);
-    }
-    // Per-app scope (scope.prop by the user, scope.auto by KriZygisk: +0 integrity block,
-    // -1000 trial run without system_server) and the manager's hot "disable" switch.
-    const auto = scopeOf("auto", mod.id, sc);
-    if (mod.off) badges.push(`<span class="badge badge-warn">${escapeHtml(t("mod_off"))}</span>`);
-    if (sc.prop.has(mod.id)) badges.push(`<span class="badge badge-zygisk">${escapeHtml(t("scope_badge"))}</span>`);
-    if (auto.includes("-1000")) badges.push(`<span class="badge badge-warn">${escapeHtml(t("canary_badge"))}</span>`);
-    if (auto.includes("+0")) badges.push(`<span class="badge badge-bad">${escapeHtml(t("integrity_badge"))}</span>`);
-    const cost = states.cost && states.cost.get(mod.id);
-    if (cost) badges.push(`<span class="badge mono">${escapeHtml(t("cost", { n: cost.toFixed(1) }))}</span>`);
-    const mem = states.mem && states.mem.get(mod.id);
-    if (mem) badges.push(`<span class="badge mono">${escapeHtml(t("mod_mem", { n: mem }))}</span>`);
-    // The whole row opens the module's scope sheet.
-    return `<article class="module" role="button" tabindex="0" data-mod="${escapeHtml(mod.id)}"><h3 class="module-name">${escapeHtml(mod.name)}</h3>${badges.join("")}${mod.version ? `<span class="module-version">${escapeHtml(mod.version)}</span>` : ""}${mod.desc || mod.abi ? `<p class="module-desc">${mod.abi ? `<span class="mono">${mod.abi}</span> ` : ""}${escapeHtml(mod.desc)}</p>` : ""}</article>`;
+    const i = moduleInfo(mod, states, sc);
+    const meta = [mod.type === "next" ? i.type : "", mod.version.split(" ")[0], (mod.abi || "").replace(" · arm32", "/32").replace(/ · /g, "/"), i.cost, i.mem];
+    return `<article class="module" role="button" tabindex="0" data-mod="${escapeHtml(mod.id)}"><h3 class="module-name">${escapeHtml(mod.name.replace(/^[-.\s]+(?=\S)/, ""))}</h3>${i.state}<p class="module-meta">${i.flags}${escapeHtml(meta.filter(Boolean).join(" · "))}</p>${mod.desc ? `<p class="module-desc">${escapeHtml(mod.desc)}</p>` : ""}</article>`;
   }).join("");
+}
+
+// A module's badges: its state (one), the flags (per-app scope from scope.prop by the user,
+// scope.auto by KriZygisk: +0 integrity block, -1000 trial run without system_server; the
+// manager's hot "disable" switch; a companion), its type and the daemon's cost and memory.
+function moduleInfo(mod, states, sc) {
+  const b = (cls, key) => `<span class="badge badge-${cls}">${escapeHtml(t(key))}</span>`, auto = scopeOf("auto", mod.id, sc);
+  const cost = states.cost.get(mod.id), mem = states.mem.get(mod.id);
+  return {
+    state: moduleStateBadge(states.get(mod.id)),
+    flags: [mod.companion && b("warn", "companion"), mod.off && b("warn", "mod_off"), sc.prop.has(mod.id) && b("zygisk", "scope_badge"),
+      auto.includes("-1000") && b("warn", "canary_badge"), auto.includes("+0") && b("bad", "integrity_badge")].filter(Boolean).join(""),
+    type: mod.type === "next" ? "ZN" + (mod.target && mod.target !== "zygote" ? " → " + mod.target : "") : "Zygisk",
+    cost: cost ? t("cost", { n: cost.toFixed(1) }) : "",
+    mem: mem ? t("mod_mem", { n: mem }) : "",
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1067,12 +1052,14 @@ function scopeApps() {
 }
 
 let scopeMod = "";
-function openScope(id) {
+async function openScope(id) {
+  await needApps();
   const mod = snapshot.modules.find((m) => m.id === id) || { name: id };
   const tk = scopeOf("prop", id), auto = scopeOf("auto", id), held = auto.includes("+0") ? "integrity_badge" : auto.includes("-1000") ? "canary_badge" : "";
   const mode = tk.some((x) => x[0] === "+") ? "+" : tk.some((x) => x[0] === "-") ? "-" : "";
   scopeMod = id;
-  sheet(`<h3>${escapeHtml(mod.name)}</h3>${held ? `<p class="hint">${escapeHtml(t(held))}</p>${sheetActions([["allow", "allow"]])}` : ""}<div class="segmented" id="sc-mode">${["", "+", "-"].map((m, i) =>
+  const i = moduleInfo(mod, snapshot.moduleStatus, snapshot.scope);
+  sheet(`<h3>${escapeHtml(mod.name)}</h3><p class="module-meta"><span class="badge ${mod.type === "next" ? "badge-next" : "badge-zygisk"}">${escapeHtml(i.type)}</span>${i.state}${i.flags}${escapeHtml([mod.version, mod.abi, i.cost, i.mem].filter(Boolean).join(" · "))}</p>${mod.desc ? `<p class="hint">${escapeHtml(mod.desc)}</p>` : ""}${held ? `<p class="hint">${escapeHtml(t(held))}</p>${sheetActions([["allow", "allow"]])}` : ""}<div class="segmented" id="sc-mode">${["", "+", "-"].map((m, i) =>
     `<button type="button" data-m="${m}" aria-pressed="${m === mode}">${escapeHtml(t(["scope_all", "scope_only", "scope_except"][i]))}</button>`).join("")}</div>` +
     `<div class="list sheet-list"${mode ? "" : " hidden"}>${scopeApps().map((a) => `<label class="toggle-row slim"><span class="strong">${escapeHtml(a.label || a.pkg)}</span>` +
     `<input type="checkbox" value="${a.appId}"${tk.includes(mode + a.appId) ? " checked" : ""}><span class="switch" aria-hidden="true"></span></label>`).join("")}</div>` +
@@ -1160,7 +1147,8 @@ function sheetClick(event) {
   }
 }
 
-function openBisect() {
+async function openBisect() {
+  await needApps();
   sheet(`<h3>${escapeHtml(t("bis_pick"))}</h3><div class="list sheet-list">${scopeApps().map((a) =>
     `<button type="button" class="pick" data-app="${a.appId}">${escapeHtml(a.label || a.pkg)}</button>`).join("")}</div>${sheetActions([["close", "cancel"]])}`);
 }
@@ -1408,7 +1396,7 @@ async function refresh(showSuccessToast) {
       }
     }
 
-    if (appsState !== "ready" || showSuccessToast) {
+    if (appsWanted && (appsState !== "ready" || showSuccessToast)) {
       await loadApps();
     } else {
       renderApps();
@@ -1443,7 +1431,8 @@ function renderOverview() {
   tileSub("v-kernel").textContent = dash > 0 ? kernel.slice(dash + 1) : "";
   $("v-sdk").textContent = data.device_sdk || "-";
   $("v-abi").textContent = data.device_abi || "-";
-  $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? shortVersion(rootText) : ""]
+  // The header keeps the root's release ("KSUN 3.4.2"); its build suffix stays on the Device tile.
+  $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? shortVersion(rootText).replace(/[-:].*/, "") : ""]
     .filter(Boolean).join(" · ") || "-";
 
   const monitor = normalizeStatus(data.monitor_status);
