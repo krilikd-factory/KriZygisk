@@ -153,7 +153,7 @@ async function open(browser, opt) {
       const walk = (root) => {
         const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let n = w.nextNode(); n; n = w.nextNode()) {
-          const el = n.parentElement; if (!el || el.closest('[hidden]') || el.closest('#lang-select') || el.closest('script,style') || el.closest('.mono,.module-name,.module-desc,.module-version,.app-pkg,.app-label,.subtitle,.tile-value')) continue;
+          const el = n.parentElement; if (!el || el.closest('[hidden]') || el.closest('#lang-select') || el.closest('script,style') || el.closest('.mono,.module-name,.module-meta,.module-desc,.app-pkg,.app-label,.subtitle,.tile-value')) continue;
           (n.nodeValue.match(/[A-Za-z][A-Za-z0-9_.\-]{2,}/g) || []).map((wd) => wd.replace(/[.\-]+$/, '')).forEach((wd) => { if (!allowRe.test(wd)) out.push(wd); });
         }
         document.querySelectorAll('[aria-label],[placeholder]').forEach((e) => { const v = (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('placeholder') || ''); (v.match(/[A-Za-z]{3,}/g) || []).forEach((wd) => { if (!allowRe.test(wd)) out.push('attr:' + wd); }); });
@@ -495,7 +495,9 @@ async function open(browser, opt) {
     const calls = (p, re) => p.evaluate((src) => window.__calls.filter((c) => new RegExp(src).test(c[0])).map((c) => c[1]), re.source);
     const left = (p) => p.evaluate(() => Object.keys(window).filter((k) => /^exec_callback_/.test(k)).length);
     const k = await open(browser, { bridge: 'callback', delay: 2000, clock: true, storage: { 'krizygisk.lang': 'en' } });
-    await k.p.clock.runFor(2100); await k.p.clock.runFor(2100); await k.p.clock.runFor(500);   // status, then the app list
+    await k.p.clock.runFor(2100); await k.p.clock.runFor(2100);   // status; the app list waits for a page that shows it
+    ok(!(await calls(k.p, /pm list packages/)).length, 'Overview alone reads no app list');
+    await k.p.click('.tabbar button[data-tab="apps"]'); await k.p.clock.runFor(2100); await k.p.clock.runFor(500);
     let r = await k.p.evaluate(() => ({ hero: document.getElementById('hero-title').textContent, n: document.getElementById('v-modules-count').textContent,
       apps: document.getElementById('app-list').textContent.includes('com.example.app'), busy: document.getElementById('btn-reload').disabled }));
     let st = await calls(k.p, /---PROP---/), pm = await calls(k.p, /pm list packages/);
@@ -585,15 +587,17 @@ async function open(browser, opt) {
     ok(await b.p.evaluate(() => /Не найден поддерживаемый мост/.test(document.getElementById('toast').textContent)), 'no bridge: error toast and neutral states');
     await b.ctx.close();
     const c = await open(browser, { apps: '---UIDS---\n', status: { modules: '', prop: PROP.replace(/modules_list=.*\n/, ''), watch: '' }, wait: 400 });
-    const e = await c.p.evaluate(() => { document.querySelector('.tabbar button[data-tab="apps"]').click(); return { apps: document.getElementById('app-list').textContent.trim(), mods: document.getElementById('module-list').textContent.trim(), watch: document.getElementById('v-watch-mode').textContent }; });
+    await c.p.click('.tabbar button[data-tab="apps"]'); await c.p.waitForTimeout(100);
+    const e = await c.p.evaluate(() => { return { apps: document.getElementById('app-list').textContent.trim(), mods: document.getElementById('module-list').textContent.trim(), watch: document.getElementById('v-watch-mode').textContent }; });
     ok(e.apps === 'Нет пользовательских приложений' && e.mods === 'Нет активных модулей Zygisk' && /Статуса пока нет/.test(e.watch), 'empty states ' + JSON.stringify(e));
     await c.ctx.close();
   }
   {
-    // owner 12.12: KernelSU Next is "KSUN" so the header line fits; the uapi note stays on the Device tile.
+    // owner 12.12: KernelSU Next is "KSUN" so the header line fits; 15.12: the header keeps the
+    // release only, the build suffix and the uapi note stay on the Device tile.
     const { p, ctx } = await open(browser, { status: { root: 'root=KSUN\nversion_text=ksud 3.4.2-402-g4db69eac (uapi: 6)\n' }, wait: 400 });
     const r = await p.evaluate(() => [document.getElementById('v-subtitle').textContent, document.getElementById('v-root').textContent]);
-    ok(r[0] === 'v2.7 · KSUN 3.4.2-402-g4db69eac' && r[1] === 'KSUN', 'KernelSU Next header: ' + r);
+    ok(r[0] === 'v2.7 · KSUN 3.4.2' && r[1] === 'KSUN', 'KernelSU Next header: ' + r);
     await ctx.close();
   }
   // ---- v2.7: short version, memory line; pages and details
@@ -616,11 +620,16 @@ async function open(browser, opt) {
       heroes: [...document.querySelectorAll('.page-hero .hero-title')].map((e) => e.id).join(), brand: getComputedStyle(document.querySelector('.brand')).overflow }));
     ok(r.ov === 'hero,h-modules' && r.st === 'settings:h-settings,device:v-rom,device:null' && r.heroes === 'h-settings,v-rom' && r.brand === 'visible' && r.tabs === 'overview,settings,device,apps' && !r.folds && r.mods && r.n === '2' && r.names === 'LSPosed,ZN Module',
       'overview shows status and modules; settings and device open with a hero above their controls; the logo glow is not clipped: ' + JSON.stringify(r));
-    // Owner 03.12: each module has a second line: the ABIs of its zygisk/*.so files (other files
-    // ignored) and its module.prop description; a module with neither has no second line.
+    // Owner 03.12 / 15.12: under the name one line of facts (flags, ZN target, the version's first
+    // word, the ABIs of its zygisk/*.so files, other files ignored) and one of the module.prop
+    // description; a module without a description has no such line. The sheet shows all of it.
     r = await p.evaluate(() => ({ d: [...document.querySelectorAll('#module-list .module')].map((m) => (m.querySelector('.module-desc') || {}).textContent || '-'),
-      abi: (document.querySelector('#module-list .module-desc span') || {}).textContent, cmd: window.__cmds.some((c) => c.includes('echo kzabi=$(ls "$d/zygisk" 2>/dev/null)')) }));
-    ok(r.d.join('|') === 'arm64 · arm32 A Riru/Zygisk module|-' && r.abi === 'arm64 · arm32' && r.cmd, 'module rows show ABIs and description: ' + JSON.stringify(r));
+      meta: [...document.querySelectorAll('#module-list .module-meta')].map((e) => e.textContent), cmd: window.__cmds.some((c) => c.includes('echo kzabi=$(ls "$d/zygisk" 2>/dev/null)')) }));
+    ok(r.d.join('|') === 'A Riru/Zygisk module|-' && r.meta.join('|') === 'Companionv1.10 · arm64/32|ZN → surfaceflinger · 1' && r.cmd, 'module rows show facts and description: ' + JSON.stringify(r));
+    await p.click('#module-list .module[data-mod="lsposed"]'); await p.waitForTimeout(100);
+    r = await p.evaluate(() => [...document.querySelectorAll('#sheet .module-meta, #sheet .hint')].map((e) => e.textContent));
+    ok(r.join('|') === 'ZygiskCompanionv1.10 · arm64 · arm32|A Riru/Zygisk module', 'the scope sheet shows the module in full: ' + JSON.stringify(r));
+    await p.evaluate(() => document.getElementById('sheet').close());
     await p.click('.tabbar button[data-tab="device"]');
     r = await p.evaluate(() => ({ dev: !document.getElementById('view-device').hidden, st: document.getElementById('view-settings').hidden, cur: document.querySelector('.tabbar [aria-current="page"]').dataset.tab,
       dmesg: document.getElementById('dmesg-log').closest('label').getBoundingClientRect().height > 0, kernel: document.getElementById('v-kernel').getBoundingClientRect().height > 0,
@@ -718,9 +727,9 @@ async function open(browser, opt) {
     const ms = 'schema=1\nreporter=system_server\nmodule=lsposed|loaded\nmodule=znmod|skipped\ncost.lsposed=1234\ncost.znmod=x\nmem.lsposed=56\nmem.znmod=-1\n';
     const { p, ctx, errs } = await open(browser, { status: { modules: off, sc, ms }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
     const cmds = () => p.evaluate(() => window.__cmds.filter((c) => c.includes('diagnostics.sh')).map((c) => c.replace(/sh \/data\/adb\/modules\/zygisksu\/diagnostics\.sh /g, '')));
-    let r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module')].map((m) => [...m.querySelectorAll('.badge')].map((b) => b.textContent).join('|')));
-    ok(r[0] === 'Zygisk|Companion|Loaded|Per app|+1.2 ms|~56 KB', 'scope badge, cost and memory estimate on the first module: ' + r[0]);
-    ok(r[1] === 'ZN|Skipped by app scope|surfaceflinger|Off (applies at next app launch)|Trial run|Module file changed without an update', 'disabled, trial, integrity and skipped on the second: ' + r[1]);
+    let r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module')].map((m) => [...m.querySelectorAll('.badge, .module-meta')].map((b) => b.textContent).join('|')));
+    ok(r[0] === 'Loaded|CompanionPer appv1.10 · arm64/32 · +1.2 ms · ~56 KB|Companion|Per app', 'scope badge, cost and memory estimate on the first module: ' + r[0]);
+    ok(r[1] === 'Skipped by app scope|Off (applies at next app launch)Trial runModule file changed without an updateZN → surfaceflinger · 1|Off (applies at next app launch)|Trial run|Module file changed without an update', 'disabled, trial, integrity and skipped on the second: ' + r[1]);
     r = await p.evaluate(() => window.__cmds.find((c) => /---PROP---/.test(c)));
     ok(!r.includes('[ -f "$d/disable" ] && continue') && r.includes('[ -f "$d/disable" ] && echo kzoff=1') && r.includes('grep -H . scope.prop scope.auto'), 'disabled modules are listed, scope files read');
     // Scope sheet: current mode and apps from scope.prop; switch to "all except", add an app, save.
