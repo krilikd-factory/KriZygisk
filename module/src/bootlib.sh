@@ -30,6 +30,7 @@ write_state() {
   printf 'boot_id=%s\ncompleted=%s\nfailed=%s\nactive=%s\n' "$@" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
 prepare() {
+  [ -d "$DIAG" ] && return 0
   mkdir -p "$DIAG" || return 1
   chmod 0700 "$DIAG_ROOT" "$DIAG" 2>/dev/null
   return 0
@@ -42,7 +43,7 @@ safe_now() {
 # Mark this boot as completed (only the boot that boot.state describes).
 boot_completed() {
   prepare || return 0
-  rm -f "$DIAG_ROOT/exec_gate/pending"
+  [ -e "$DIAG_ROOT/exec_gate/pending" ] && rm -f "$DIAG_ROOT/exec_gate/pending"
   load_state
   [ "$S_boot_id" = "$BID" ] || return 0
   tl boot_completed
