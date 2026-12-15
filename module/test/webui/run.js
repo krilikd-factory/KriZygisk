@@ -43,7 +43,7 @@ async function open(browser, opt) {
     if (o.noBridge) return;
     const reply = (cmd) => {
       if (/pm list packages/.test(cmd)) return { code: 0, stdout: o.apps !== undefined ? o.apps : window.__APPS };
-      if (/---PROP---/.test(cmd)) return { code: 0, stdout: window.__STATUS };
+      if (/---PROP---/.test(cmd)) return o.statusFail ? { code: 1, stdout: '' } : { code: 0, stdout: window.__STATUS };
       if (/diagnostics\.sh export/.test(cmd)) return o.report || { code: 0, stdout: '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz\n' };
       if (/diagnostics\.sh selftest/.test(cmd)) return o.selftest || { code: 0, stdout: 'verdict=ok\nreason=\n' };
       if (/diagnostics\.sh status/.test(cmd)) return o.statusText || { code: 0, stdout: 'KriZygisk v2.7\nResult: working\n' };
@@ -65,6 +65,7 @@ async function open(browser, opt) {
       if (o.bridge === 'string') return r.stdout;
       if (o.bridge === 'oneArg') { if (arguments.length > 1) throw new Error('Method not found'); return r.stdout; }
       if (o.hang) return new Promise(() => {});
+      if (o.statusDelay && /---PROP---/.test(cmd)) return new Promise((res) => st(() => res(r), o.statusDelay));
       if (o.diagDelay && /diagnostics\.sh (scope|allow|ev) /.test(cmd)) {   // slow writes: how many run at once
         window.__inflight = (window.__inflight || 0) + 1; window.__maxInflight = Math.max(window.__maxInflight || 0, window.__inflight);
         return new Promise((res) => st(() => { window.__inflight--; res(r); }, o.diagDelay));
@@ -727,8 +728,9 @@ async function open(browser, opt) {
     // word, the ABIs of its zygisk/*.so files, other files ignored) and one of the module.prop
     // description; a module without a description has no such line. The sheet shows all of it.
     r = await p.evaluate(() => ({ d: [...document.querySelectorAll('#module-list .module')].map((m) => (m.querySelector('.module-desc') || {}).textContent || '-'),
+      flags: [...document.querySelectorAll('#module-list .module')].map((m) => (m.querySelector('.module-flags') || {}).textContent || '-'),
       meta: [...document.querySelectorAll('#module-list .module-meta')].map((e) => e.textContent), cmd: window.__cmds.some((c) => c.includes('echo kzabi=$(ls "$d/zygisk" 2>/dev/null)')) }));
-    ok(r.d.join('|') === 'A Riru/Zygisk module|-' && r.meta.join('|') === 'Companionv1.10 · arm64/32|ZN → surfaceflinger · 1' && r.cmd, 'module rows show facts and description: ' + JSON.stringify(r));
+    ok(r.d.join('|') === 'A Riru/Zygisk module|-' && r.flags.join('|') === 'Companion|-' && r.meta.join('|') === 'v1.10 · arm64/32|ZN → surfaceflinger · 1' && r.cmd, 'module rows show facts and description: ' + JSON.stringify(r));
     await p.click('#module-list .module[data-mod="lsposed"]'); await p.waitForTimeout(100);
     r = await p.evaluate(() => [...document.querySelectorAll('#sheet .module-meta, #sheet .hint')].map((e) => e.textContent));
     ok(r.join('|') === 'ZygiskCompanionv1.10 · arm64 · arm32|A Riru/Zygisk module', 'the scope sheet shows the module in full: ' + JSON.stringify(r));
@@ -807,6 +809,37 @@ async function open(browser, opt) {
     await ctx.close();
   }
 
+  // ---- review 15.12: the Apps tab reads the app list on its own, but its switches wait for
+  // config.prop. A failed or slow status command must never let a toggle write exclude_apps from
+  // an empty list (the saved exclusions would be lost).
+  for (const [name, opt] of [['status fails', { statusFail: true }], ['status after the app list', { statusDelay: 1500 }]]) {
+    const { p, ctx, errs } = await open(browser, Object.assign({ storage: { 'krizygisk.lang': 'en' } }, opt));
+    await p.click('.tabbar button[data-tab="apps"]'); await p.waitForTimeout(200);
+    let r = await p.evaluate(() => ({ rows: document.querySelectorAll('#app-list input[data-pkg]').length, list: document.getElementById('app-list').textContent.trim(), pm: window.__cmds.some((c) => /pm list packages/.test(c)) }));
+    ok(r.pm && r.rows === 0 && r.list === 'Loading apps…', `${name}: no app switches before config.prop is read: ${JSON.stringify(r)}`);
+    if (opt.statusDelay) {
+      await p.waitForTimeout(1600);
+      r = await p.evaluate(() => [...document.querySelectorAll('#app-list input:checked')].map((i) => i.dataset.pkg).join());
+      ok(r === 'com.example.app', `${name}: the saved exclusions show once read: ${r}`);
+      await p.click('label.app-row:has(input[data-pkg="org.very.long.package.name.that.keeps.going.and.going.forever.app"]) .switch'); await p.waitForTimeout(200);
+    }
+    r = await p.evaluate(() => window.__cmds.filter((c) => c.includes('exclude_apps=')).join('\n'));
+    ok(opt.statusDelay ? /exclude_apps=com\.example\.app,org\.very/.test(r) : !r, `${name}: exclude_apps keeps the saved list: ${r}`);
+    ok(!errs.length, `${name}: no page errors ${errs}`);
+    await ctx.close();
+  }
+  // ---- review 15.12: every flag of a module stays visible on its row (they wrap onto their own
+  // line, most severe first), at 360 and 412 px in both languages.
+  for (const w of [360, 412]) for (const lang of ['ru', 'en']) {
+    const all = MODULES.replace('author=LSPosed Developers\n', 'author=LSPosed Developers\nkzoff=1\n');
+    const { p, ctx } = await open(browser, { width: w, status: { modules: all, sc: 'scope.prop:lsposed=+10123\nscope.auto:lsposed=+0\n' }, storage: { 'krizygisk.lang': lang }, wait: 400 });
+    const r = await p.evaluate(() => { const m = document.querySelector('#module-list .module[data-mod="lsposed"]'), box = m.getBoundingClientRect();
+      const b = [...m.querySelectorAll('.module-flags .badge')];
+      return { n: b.length, first: b[0] && b[0].className, cut: b.filter((e) => e.getBoundingClientRect().right > box.right + 0.5 || e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent) }; });
+    ok(r.n === 4 && r.first === 'badge badge-bad' && !r.cut.length, `module flags whole, integrity first ${w} ${lang}: ${JSON.stringify(r)}`);
+    await ctx.close();
+  }
+
   // ---- field 03.12: "Restart app" shows only on an app whose exclusion changed since the page opened
   {
     const { p, ctx } = await open(browser, { wait: 400 });
@@ -831,8 +864,8 @@ async function open(browser, opt) {
     const { p, ctx, errs } = await open(browser, { status: { modules: off, sc, ms }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
     const cmds = () => p.evaluate(() => window.__cmds.filter((c) => c.includes('diagnostics.sh')).map((c) => c.replace(/sh \/data\/adb\/modules\/zygisksu\/diagnostics\.sh /g, '')));
     let r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module')].map((m) => [...m.querySelectorAll('.badge, .module-meta')].map((b) => b.textContent).join('|')));
-    ok(r[0] === 'Loaded|CompanionPer appv1.10 · arm64/32 · +1.2 ms · ~56 KB|Companion|Per app', 'scope badge, cost and memory estimate on the first module: ' + r[0]);
-    ok(r[1] === 'Skipped by app scope|Off (applies at next app launch)Trial runModule file changed without an updateZN → surfaceflinger · 1|Off (applies at next app launch)|Trial run|Module file changed without an update', 'disabled, trial, integrity and skipped on the second: ' + r[1]);
+    ok(r[0] === 'Loaded|Per app|Companion|v1.10 · arm64/32 · +1.2 ms · ~56 KB', 'scope badge, cost and memory estimate on the first module: ' + r[0]);
+    ok(r[1] === 'Skipped by app scope|Module file changed without an update|Trial run|Off (applies at next app launch)|ZN → surfaceflinger · 1', 'integrity, trial, disabled (most severe first) and skipped on the second: ' + r[1]);
     r = await p.evaluate(() => window.__cmds.find((c) => /---PROP---/.test(c)));
     ok(!r.includes('[ -f "$d/disable" ] && continue') && r.includes('[ -f "$d/disable" ] && echo kzoff=1') && r.includes('grep -H . scope.prop scope.auto'), 'disabled modules are listed, scope files read');
     // Scope sheet: current mode and apps from scope.prop; switch to "all except", add an app, save.
