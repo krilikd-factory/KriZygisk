@@ -561,11 +561,48 @@ async function open(browser, opt) {
     ok(r === 'All systems working' && st.join() === '3,1', `exec(cmd) only: refused once, then run once: ${st} ${r}`);
     await o.ctx.close();
   }
+  // ---- the status command's shell blocks, run in sh with stand-in getprop / uname / ksud
+  {
+    const { execFileSync } = require('child_process');
+    const c = await open(browser, { wait: 400 });
+    const cmd = await c.p.evaluate(() => window.__cmds.find((x) => /---ROM---/.test(x)));
+    await c.ctx.close();
+    const block = (name) => { const m = new RegExp(`echo "---${name}---"\\n([\\s\\S]*?)\\necho "---`).exec(cmd); return m ? m[1].replace(/\s*\| base64$/, '') : ''; };
+    const sh = (pre, body, env) => execFileSync('sh', ['-c', pre + '\n' + body + '\n:'], { env: Object.assign({ PATH: process.env.PATH }, env || {}), encoding: 'utf8' });
+    const GP = '[ro.build.version.sdk]: [36]\n[ro.build.version.sdk_full]: [36.1]\n[ro.product.cpu.abi]: [arm64-v8a]\n[ro.product.cpu.abilist32]: []\n' +
+      '[ro.build.version.oplusrom.display]: [ColorOS 16.0]\n[xro.product.cpu.abi]: [no]\n[ro.build.version.oneui]: [80000]\n';
+    const rom = sh('getprop() { printf "$GP"; }; uname() { echo 6.6.66-android15-8-gabcdef; }', block('ROM'), { GP });
+    ok(rom === 'ro.build.version.sdk=36\nro.product.cpu.abi=arm64-v8a\nro.build.version.oplusrom.display=ColorOS 16.0\nro.build.version.oneui=80000\nuname_r=6.6.66-android15-8-gabcdef\n',
+      'ROM: one getprop, exact keys only, empty values dropped, kernel added ' + JSON.stringify(rom));
+    // ksud starts only when an update waits for a restart.
+    const T = fs.mkdtempSync('/tmp/kzap.'), ap = block('AP').split('/data/adb/modules/zygisksu').join(T);
+    const ksud = `ksud() { echo x >> ${T}/ksud.calls; echo "  soft-reboot  Soft reboot"; }`;
+    const idle = sh(ksud, ap), idleCalls = fs.existsSync(T + '/ksud.calls');
+    fs.writeFileSync(T + '/.apply_pending', '');
+    const pend = sh(ksud, ap);
+    ok(idle === '' && !idleCalls && pend === 'pending=1\nsoft=1\n', 'AP: no ksud call without .apply_pending, soft reboot read with it ' + JSON.stringify([idle, idleCalls, pend]));
+    // A Zygisk module that ships only riscv64.so is listed.
+    fs.mkdirSync(T + '/mods/rv/zygisk', { recursive: true }); fs.writeFileSync(T + '/mods/rv/zygisk/riscv64.so', ''); fs.writeFileSync(T + '/mods/rv/module.prop', 'name=RV\n');
+    fs.mkdirSync(T + '/mods/plain'); fs.writeFileSync(T + '/mods/plain/module.prop', 'name=Plain\n');
+    const mods = sh('', block('MODULES').split('/data/adb/modules/*').join(T + '/mods/*'));
+    ok(/@@NZMOD@@ rv\nname=RV/.test(mods) && /kzabi=riscv64\.so/.test(mods) && !/Plain/.test(mods), 'MODULES: a riscv64-only Zygisk module is listed ' + JSON.stringify(mods));
+    fs.rmSync(T, { recursive: true, force: true });
+  }
+  // ---- Device tiles without the daemon: kernel, SDK and ABI from the ROM section
+  {
+    const noDev = PROP.replace(/device_(kernel|sdk|abi)=[^\n]*\n/g, '');
+    const romX = 'ro.build.version.oplusrom.display=ColorOS 16.0\nro.build.version.sdk=35\nro.product.cpu.abi=arm64-v8a\nuname_r=6.1.99-android14-11-gfeed\n';
+    const { p, ctx } = await open(browser, { status: { prop: noDev, rom: romX }, wait: 400, storage: { 'krizygisk.lang': 'en' } });
+    await p.click('.tabbar button[data-tab="device"]');
+    const r = await p.evaluate(() => ['v-kernel', 'v-sdk', 'v-abi'].map((id) => document.getElementById(id).textContent).join('|'));
+    ok(r === '6.1.99|35|arm64-v8a', 'Device tiles fall back to the ROM values without the daemon ' + r);
+    await ctx.close();
+  }
   // ---- 32-bit Zygote next to the 64-bit one: one line in place of "every component is injected"
   {
     const ABI32 = 'ro.product.cpu.abilist32=armeabi-v7a,armeabi\n';
     const sub = async (o) => { const c = await open(browser, o); const r = await c.p.evaluate(() => ({ sub: document.getElementById('hero-sub').textContent, cls: document.getElementById('hero').className,
-      cmd: window.__cmds.some((x) => /---ROM---[\s\S]*ro\.product\.cpu\.abilist32; do/.test(x)) })); await c.ctx.close(); return r; };
+      cmd: window.__cmds.some((x) => /---ROM---[\s\S]*cpu\\\.\(abi\|abilist32\)/.test(x)) })); await c.ctx.close(); return r; };
     let r = await sub({ status: { rom: ABI32 }, storage: { 'krizygisk.lang': 'ru' } });
     ok(r.sub === '32-bit приложения без модулей' && /tone-ok/.test(r.cls) && r.cmd, '32-bit Zygote: one line, still green (ru) ' + JSON.stringify(r));
     r = await sub({ status: { rom: ABI32, prop: PROP + 'zygote_32_status=unsupported\n' }, storage: { 'krizygisk.lang': 'en' } });
