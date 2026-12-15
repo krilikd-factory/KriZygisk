@@ -1249,10 +1249,9 @@ function unifiedStatusCommand() {
     '} | base64',
     'echo "---ROM---"',
     '{',
-    'for p in ro.build.version.oplusrom.display ro.build.version.oplusrom ro.mi.os.version.name ro.miui.ui.version.name ro.build.version.oneui ro.product.cpu.abilist32; do',
-    'v=$(getprop "$p")',
-    '[ -n "$v" ] && echo "$p=$v"',
-    'done',
+    // One getprop for all keys; SDK, ABI and kernel stand in for the daemon's values when it is not running.
+    "getprop | sed -nE '/^\\[(ro\\.build\\.version\\.(oplusrom|oplusrom\\.display|oneui|sdk)|ro\\.mi\\.os\\.version\\.name|ro\\.miui\\.ui\\.version\\.name|ro\\.product\\.cpu\\.(abi|abilist32))\\]:/s/^\\[([^]]*)\\]: \\[(.+)\\]$/\\1=\\2/p'",
+    'echo "uname_r=$(uname -r)"',
     '} | base64',
     'echo "---ASB---"',
     '{',
@@ -1276,7 +1275,7 @@ function unifiedStatusCommand() {
     'for d in /data/adb/modules/*; do',
     '[ -d "$d" ] || continue',
     '[ -f "$d/remove" ] && continue',
-    '[ -f "$d/zygisk/arm64-v8a.so" ] || [ -f "$d/zygisk/armeabi-v7a.so" ] || [ -f "$d/zygisk/x86_64.so" ] || [ -f "$d/zygisk/x86.so" ] || [ -f "$d/zn_modules.txt" ] || continue',
+    '[ -f "$d/zygisk/arm64-v8a.so" ] || [ -f "$d/zygisk/armeabi-v7a.so" ] || [ -f "$d/zygisk/x86_64.so" ] || [ -f "$d/zygisk/x86.so" ] || [ -f "$d/zygisk/riscv64.so" ] || [ -f "$d/zn_modules.txt" ] || continue',
     `echo "${MODULE_MARKER}\${d##*/}"`,
     'cat "$d/module.prop" 2>/dev/null',
     'echo; echo kzabi=$(ls "$d/zygisk" 2>/dev/null); [ -f "$d/disable" ] && echo kzoff=1',
@@ -1293,7 +1292,8 @@ function unifiedStatusCommand() {
     'echo "---BG---"',
     `base64 < ${CONFIG_DIR}/boot_guard.status 2>/dev/null`,
     'echo "---AP---"',
-    `{ [ -f ${MODULE_DIR}/.apply_pending ] && echo pending=1; command -v ksud >/dev/null 2>&1 && ksud 2>&1 | grep -q soft-reboot && echo soft=1; } | base64`,
+    // ksud runs only when an update waits for a restart: its help text says if soft reboot exists.
+    `{ if [ -f ${MODULE_DIR}/.apply_pending ]; then echo pending=1; command -v ksud >/dev/null 2>&1 && ksud 2>&1 | grep -q soft-reboot && echo soft=1; fi; } | base64`,
     'echo "---SC---"',
     `(cd ${CONFIG_DIR} && grep -H . scope.prop scope.auto) 2>/dev/null | base64`,
     'echo "---MM---"',
@@ -1435,11 +1435,12 @@ function renderOverview() {
   const romText = formatRomInfo(rom);
   $("v-rom").textContent = romText || "Android";
   renderAsb(snapshot.asb || {});
-  const kernel = String(data.device_kernel || "-"), dash = kernel.indexOf("-");
+  // Without the daemon (safe mode, not started) the ROM section's values fill the tiles.
+  const kernel = String(data.device_kernel || rom.uname_r || "-"), dash = kernel.indexOf("-");
   $("v-kernel").textContent = dash > 0 ? kernel.slice(0, dash) : kernel;
   tileSub("v-kernel").textContent = dash > 0 ? kernel.slice(dash + 1) : "";
-  $("v-sdk").textContent = data.device_sdk || "-";
-  $("v-abi").textContent = data.device_abi || "-";
+  $("v-sdk").textContent = data.device_sdk || rom["ro.build.version.sdk"] || "-";
+  $("v-abi").textContent = data.device_abi || rom["ro.product.cpu.abi"] || "-";
   // The header keeps the root's release ("KSUN 3.4.2"); its build suffix stays on the Device tile.
   $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? shortVersion(rootText).replace(/[-:].*/, "") : ""]
     .filter(Boolean).join(" · ") || "-";
