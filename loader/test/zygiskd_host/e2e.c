@@ -115,6 +115,7 @@ static struct world world(void) {
     snprintf(a.sun_path, sizeof(a.sun_path), "%s/init_monitor", w.work);
     CHECK(bind(w.monitor, (struct sockaddr *) &a, sizeof(a)) == 0);
     zkd_init(w.work);
+    setenv("KZ_SCOPE_DIR", w.cfgdir, 1); // where the client stats scope.prop / scope.auto
     return w;
 }
 
@@ -765,6 +766,180 @@ static void launch_time_status(void) {
     stop(&w);
 }
 
+static unsigned status_key(const char *path, const char *key);
+
+// ---- skip map: app starts with no module in scope do not ask the daemon (zkd_shm.h)
+
+// Publishes the map: the daemon computes it on a ReadModulesUid (system_server asks first at boot).
+static void publish(void) {
+    struct zkd_module *m;
+    size_t n = zkd_read_modules(1000, &m);
+    zkd_free_modules(m, n, true);
+}
+
+static void scope_both(struct world *w, const char *text) {
+    char *sp = join(w->cfgdir, "scope.prop");
+    put(sp, text);
+    free(sp);
+}
+
+static void skip_happens_without_ipc(void) {
+    struct world w = world();
+    start(&w);
+    zkd_shm_revalidate(); // what Zygote does before each fork
+    scope_both(&w, "modA=+10999\nmodB=+10999\n");
+    CHECK(!zkd_no_module_for(10123), "no map before the first ReadModulesUid");
+    publish();
+    CHECK(zkd_no_module_for(10123) && zkd_no_module_for(99910123) && zkd_no_module_for(10500), "out of every scope");
+    CHECK(!zkd_no_module_for(10999) && !zkd_no_module_for(1010999), "in scope: asks");
+    CHECK(served(10123, "modA") == 0 && served(10123, "modB") == 0 && served(10999, "modA") == 1, "the daemon agrees");
+    // The checks talk to nobody: launch.status counts the daemon's requests.
+    char *ls = join(w.cfgdir, "launch.status");
+    zkd_report_launch_time(100);
+    wait_file_has(ls, "samples=1\n", 3000);
+    unsigned before = status_key(ls, "\nipc_total=");
+    for (int i = 0; i < 100; i++) CHECK(zkd_no_module_for(10123));
+    zkd_report_launch_time(100 | 1u << 31); // a skipped start's sample
+    wait_file_has(ls, "samples=2\n", 3000);
+    CHECK(status_key(ls, "\nipc_total=") == before + 1, "100 checks made requests: %u -> %u", before, status_key(ls, "\nipc_total="));
+    CHECK(status_key(ls, "\nskipped_samples=") == 1 && status_key(ls, "\nmax_us=") == 100, "%s", get(ls));
+    CHECK(status_key(ls, "\nskip_publish_total=") == 1, "%s", get(ls));
+    free(ls);
+    stop(&w);
+}
+
+// Changing the scope: the very next start sees it, with no wait for any watcher.
+static void scope_edit_reaches_the_next_launch(void) {
+    struct world w = world();
+    start(&w);
+    zkd_shm_revalidate();
+    scope_both(&w, "modA=+10999\nmodB=+10999\n");
+    publish();
+    CHECK(zkd_no_module_for(10123));
+    scope_both(&w, "modA=+10999,+10123\nmodB=+10999\n");
+    CHECK(!zkd_no_module_for(10123), "an app just added to a scope would start without the module");
+    CHECK(!zkd_no_module_for(10500), "unchanged ids also ask until the map is republished");
+    CHECK(served(10123, "modA") == 1); // that request republished it
+    CHECK(!zkd_no_module_for(10123) && zkd_no_module_for(10500), "republished");
+    // Replaced by rename (how diagnostics.sh writes it), and a new scope.auto.
+    char *tmp = join(w.cfgdir, "scope.tmp"), *sp = join(w.cfgdir, "scope.prop"), *sa = join(w.cfgdir, "scope.auto");
+    put(tmp, "modA=+10999\nmodB=+10999\n");
+    CHECK(rename(tmp, sp) == 0);
+    CHECK(!zkd_no_module_for(10123) && !zkd_no_module_for(10500), "renamed file");
+    publish();
+    CHECK(zkd_no_module_for(10123));
+    put(sa, "modA=-10999\n");
+    CHECK(!zkd_no_module_for(10123), "scope.auto created");
+    publish();
+    CHECK(zkd_no_module_for(10123) && !zkd_no_module_for(10999));
+    CHECK(unlink(sa) == 0);
+    CHECK(!zkd_no_module_for(10123), "scope.auto removed");
+    free(tmp), free(sp), free(sa);
+    stop(&w);
+}
+
+// A module without a scope line loads everywhere, so nothing is skipped; a disabled one counts too
+// (enabling it takes effect at the next start, without a refresh).
+static void unscoped_module_no_skip(void) {
+    struct world w = world();
+    start(&w);
+    zkd_shm_revalidate();
+    publish();
+    CHECK(!zkd_no_module_for(10123) && !zkd_no_module_for(10500) && !zkd_no_module_for(0), "modA has no scope");
+    scope_both(&w, "modA=+10999\n"); // modB: disabled, no scope line
+    publish();
+    CHECK(!zkd_no_module_for(10123), "a disabled module without scope still blocks skipping");
+    char *dis = xasprintf("%s/modB/disable", w.modules);
+    CHECK(unlink(dis) == 0);
+    CHECK(!zkd_no_module_for(10123) && served(10123, "modB") == 1, "enabled: served at once");
+    put(dis, "");
+    char *dz = xasprintf("%s/modB/zygisk/dormant", w.modules);
+    put(dz, "");
+    scope_both(&w, "modA=+10999\nmodB=+10999\n");
+    publish();
+    CHECK(zkd_no_module_for(10123));
+    free(dis), free(dz);
+    stop(&w);
+}
+
+// A new module snapshot takes the map back at once; the next ReadModulesUid publishes again.
+static void refresh_invalidates_the_map(void) {
+    struct world w = world();
+    start(&w);
+    zkd_shm_revalidate();
+    scope_both(&w, "modA=+10999\nmodB=+10999\n");
+    publish();
+    CHECK(zkd_no_module_for(10123));
+    add_module(&w, "modC", w.lib);
+    CHECK(zkd_refresh_modules());
+    CHECK(!zkd_no_module_for(10123), "the map outlived the refresh");
+    CHECK(served(10123, "modC") == 1);
+    publish();
+    CHECK(!zkd_no_module_for(10123), "modC has no scope");
+    scope_both(&w, "modA=+10999\nmodB=+10999\nmodC=+10999\n");
+    publish();
+    CHECK(zkd_no_module_for(10123));
+    zkd_zygote_restart();
+    char *state = join(w.work, "zn_modules_state");
+    wait_file_has(state, "\n", 3000);
+    CHECK(!zkd_no_module_for(10123), "the map outlived a Zygote restart");
+    free(state);
+    stop(&w);
+}
+
+// DenyList, exclusion and unmount come from the flags, which the map does not touch.
+static void denylisted_app_unchanged(void) {
+    struct world w = world();
+    start(&w);
+    char *ws = join(w.cfgdir, "watcher.status");
+    wait_file_has(ws, "last_result=initial", 3000);
+    zkd_shm_revalidate();
+    uint32_t deny = zkd_get_process_flags(10088), excl = zkd_get_process_flags(10001);
+    CHECK(deny & F_ON_DENYLIST && excl & F_EXCLUDED, "%#x %#x", deny, excl);
+    int shm = zkd_get_shared_memory_fd();
+    struct shm_gone g = {shm, 10088};
+    CHECK(wait_for(3000, shm_there, &g), "not cached");
+    scope_both(&w, "modA=+10999\nmodB=+10999\n");
+    publish();
+    CHECK(zkd_no_module_for(10088) && zkd_no_module_for(10001));
+    CHECK(shm_has(shm, 10088) && shm_has(shm, 10001), "publishing the map cleared the flag cache");
+    CHECK(zkd_get_process_flags(10088) == deny && zkd_get_process_flags(10001) == excl, "flags changed");
+    close(shm);
+    free(ws);
+    stop(&w);
+}
+
+// The daemon restarted (ksud unload, a crash): Zygote must read the new daemon's memory. Before
+// v4.2 it kept the first mapping for good, flags of the dead daemon included.
+static void daemon_restart_remaps(void) {
+    struct world w = world();
+    start(&w);
+    char *ws = join(w.cfgdir, "watcher.status");
+    wait_file_has(ws, "last_result=initial", 3000);
+    zkd_shm_revalidate();
+    uint32_t base = F_WANT_REPORT | F_ROOT_IS_MAGISK;
+    CHECK(zkd_get_process_flags(10001) == (base | F_EXCLUDED | F_ON_DENYLIST));
+    scope_both(&w, "modA=+10999\nmodB=+10999\n");
+    publish();
+    CHECK(zkd_no_module_for(10123));
+    // Stop, change the config while no daemon runs, start a new one.
+    kill(-w.daemon, SIGKILL), kill(w.daemon, SIGKILL);
+    waitpid(w.daemon, NULL, 0);
+    put(w.cfg, "exclude_apps=\n");
+    // Its socket file stays: the old map still answers, as ReadModules failing (no module) would.
+    zkd_shm_revalidate();
+    start(&w);
+    wait_file_has(ws, "last_result=initial", 3000);
+    zkd_shm_revalidate();
+    CHECK(!zkd_no_module_for(10123), "the new daemon has published nothing yet");
+    uint32_t f = zkd_get_process_flags(10001);
+    CHECK(!(f & F_EXCLUDED), "flags of the dead daemon: %#x", f);
+    publish();
+    CHECK(zkd_no_module_for(10123), "the new daemon's map");
+    free(ws);
+    stop(&w);
+}
+
 // Children of the daemon whose argv[0] starts with `prefix` (other cases run in parallel).
 static unsigned status_key(const char *path, const char *key) {
     char *t = get(path), *at = t ? strstr(t, key) : NULL;
@@ -1167,6 +1342,12 @@ const struct test_case tests_e2e[] = {
         {"e2e::zygisk_only_empties_zn_plan", zygisk_only_empties_zn_plan},
         {"e2e::launch_time_status", launch_time_status},
         {"e2e::launch_status_write_cadence", launch_status_write_cadence},
+        {"e2e::skip_happens_without_ipc", skip_happens_without_ipc},
+        {"e2e::scope_edit_reaches_the_next_launch", scope_edit_reaches_the_next_launch},
+        {"e2e::unscoped_module_no_skip", unscoped_module_no_skip},
+        {"e2e::refresh_invalidates_the_map", refresh_invalidates_the_map},
+        {"e2e::denylisted_app_unchanged", denylisted_app_unchanged},
+        {"e2e::daemon_restart_remaps", daemon_restart_remaps},
         {"e2e::companion_roundtrip", companion_roundtrip},
         {"e2e::zn_companion_and_broker", zn_companion_and_broker},
         {"e2e::refresh_and_zygote_restart", refresh_and_zygote_restart},

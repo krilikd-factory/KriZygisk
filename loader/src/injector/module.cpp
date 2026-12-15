@@ -659,15 +659,21 @@ void ZygiskContext::app_specialize_pre() {
 
     flags |= APP_SPECIALIZE;
     if (!excluded) {
-        run_modules_pre(uid);
+        // No module is scoped to this app id (the daemon's skip map, checked against the scope
+        // files now): the same empty list ReadModules would give, without asking. The flags and
+        // the unmount decision above do not depend on it. Unsure in any way: ask, as before.
+        const bool skipped = zygiskd::NoModuleFor(uid);
+        if (!skipped) run_modules_pre(uid);
         // One app start in sixteen reports (pids are sequential enough to sample evenly), so
         // fifteen in sixteen make no extra connection. Still Zygote's root child here; after
-        // specializing the app could not reach the daemon.
+        // specializing the app could not reach the daemon. Bit 31 marks a skipped start (only a
+        // daemon that published the map, so one that knows the bit, can see it).
         if ((getpid() & 15) == 0) {
             timespec t1;
             clock_gettime(CLOCK_MONOTONIC, &t1);
             zygiskd::ReportLaunchTime(static_cast<uint32_t>((t1.tv_sec - t0.tv_sec) * 1000000 +
-                                                            (t1.tv_nsec - t0.tv_nsec) / 1000));
+                                                            (t1.tv_nsec - t0.tv_nsec) / 1000) |
+                                      (skipped ? 1u << 31 : 0));
         }
     }
 }
@@ -768,6 +774,8 @@ void ZygiskContext::nativeForkAndSpecialize_pre() {
     take_config_snapshot(/*for_child=*/true);
     g_hook->anonymous_memory_enabled = config_snapshot_anonymous_memory();
     flags |= APP_FORK_AND_SPECIALIZE;
+    // A restarted daemon has new shared memory: read its flags and skip map, not the old one's.
+    zygiskd::ShmRevalidate();
 
     if (!g_hook->kernel_hiding && g_hook->zygote_unmounted_times < 5 &&
         g_hook->zygote_traces.size() == 0) {

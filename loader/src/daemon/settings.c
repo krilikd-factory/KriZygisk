@@ -167,6 +167,41 @@ bool zd_scope_allows(const char *t, size_t n, const char *id, uint32_t app) {
     return true;
 }
 
+static bool any_module_allows(const char *const *names, size_t n, char *const sc[2], const size_t scn[2], uint32_t app) {
+    for (size_t m = 0; m < n; m++) {
+        bool ok = true;
+        for (int i = 0; ok && i < 2; i++)
+            if (sc[i]) ok = zd_scope_allows(sc[i], scn[i], names[m], app);
+        if (ok) return true;
+    }
+    return false;
+}
+
+bool zd_scope_skip_bits(const char *const *names, size_t n, char *const sc[2], const size_t scn[2], uint8_t *bits) {
+    // An app id no token names gets the answer of one no token can name (a token has at most 9
+    // digits). Every id after a sign is evaluated on its own: a superset of the valid tokens.
+    uint8_t seen[12500] = {0};
+    size_t ids = 0;
+    for (int i = 0; i < 2; i++)
+        for (size_t k = 0; sc[i] && k < scn[i]; k++) {
+            if (sc[i][k] != '+' && sc[i][k] != '-') continue;
+            uint32_t v = 0, d = 0;
+            while (k + 1 < scn[i] && sc[i][k + 1] >= '0' && sc[i][k + 1] <= '9' && d < 10) v = v * 10 + (uint32_t) (sc[i][++k] - '0'), d++;
+            if (d == 0 || d > 9 || v >= 100000 || seen[v >> 3] & 1u << (v & 7)) continue;
+            seen[v >> 3] |= (uint8_t) (1u << (v & 7)), ids++;
+        }
+    // shortcut: each answer rescans both files per module; past this the daemon keeps asking
+    // (no map), which only costs the IPC it costs today. Parse each module's lines once if needed.
+    if ((ids + 1) * (n ? n : 1) * (scn[0] + scn[1] + 1) > (64u << 20)) return false;
+    memset(bits, any_module_allows(names, n, sc, scn, UINT32_MAX) ? 0 : 0xFF, 12500);
+    for (uint32_t v = 0; v < 100000; v++) {
+        if (!(seen[v >> 3] & 1u << (v & 7))) continue;
+        if (any_module_allows(names, n, sc, scn, v)) bits[v >> 3] &= (uint8_t) ~(1u << (v & 7));
+        else bits[v >> 3] |= (uint8_t) (1u << (v & 7));
+    }
+    return true;
+}
+
 void zd_event_append(const char *dir, const char *line, uint64_t now) {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     char *p = path_join(dir, "events.log"), *rec = xasprintf("%llu %s", (unsigned long long) now, line);
