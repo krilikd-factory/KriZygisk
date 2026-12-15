@@ -181,9 +181,15 @@ ok "P5 no status yet: unknown" 'grep -qx "? OnePlus props    no data" <<<"$out" 
 healthy
 # Russian labels on a Russian system; technical names unchanged; valid UTF-8 within the width.
 st; en="$out"; out=$(KZ_LANG=ru-RU run status) && rc=0 || rc=$?
-ok "R1 Russian labels, same facts" '[ "$(sed -n 2p <<<"$out")" = "Итог: работает" ] && grep -qx "+ Перехват Zygote  exec_gate" <<<"$out" && grep -qx "+ Размонтирование  ядро (SUSFS v1.5.9)" <<<"$out" && grep -qx "+ loaded     modA" <<<"$out"'
+ok "R1 Russian labels, same facts" '[ "$(sed -n 2p <<<"$out")" = "Итог: работает" ] && grep -qx "+ Перехват Zygote  шлюз exec ядра" <<<"$out" && grep -qx "+ Размонтирование  ядро (SUSFS v1.5.9)" <<<"$out" && grep -qx "+ загружен    modA" <<<"$out" && grep -qx "+ Свойства OnePlus 4 в норме" <<<"$out"'
 ok "R1 valid UTF-8, at most 44 characters" 'iconv -f UTF-8 -t UTF-8 <<<"$out" >/dev/null && [ "$(cw "$out")" -le 44 ]'
 ok "R2 en/ru carry the same markers" '[ "$(grep -o "^[+!x?] " <<<"$out" | tr -d "\n")" = "$(grep -o "^[+!x?] " <<<"$en" | tr -d "\n")" ]'
+# Russian: module states, the mode, a stopped daemon and the previous boot in words, one column.
+printf 'schema=1\nreporter=app\nmodule=a1|loaded\nmodule=s1|suspended\nmodule=n1|no_entry\nmodule=w1|weird\n' > "$T/work/modules.status"
+printf "ptrace_init_detached\n" > "$T/work/monitor_mode"; rt tracing zygote_64_status=injected daemon_64_status=stopped
+out=$(KZ_LANG=ru-RU run status) && rc=0 || rc=$?
+ok "R3 Russian words, no English state codes" 'grep -qx "+ загружен    a1" <<<"$out" && grep -qx "! не загружен s1 (suspended)" <<<"$out" && grep -qx "x ошибка      n1 (no_entry)" <<<"$out" && grep -qx "? неизвестно  w1" <<<"$out" && grep -q "^+ Перехват Zygote  ptrace, init отпущен" <<<"$out" && flat "$out" | grep -q "демон: остановлен" && ! grep -qw "loaded\|stopped\|ptrace_init_detached" <<<"$out" && [ "$(cw "$out")" -le 44 ]'
+healthy
 unset KZ_MODULE_PROP
 
 # Export: archive in the download dir, without the exclusion list.
