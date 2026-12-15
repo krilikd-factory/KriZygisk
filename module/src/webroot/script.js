@@ -178,7 +178,7 @@ const I18N = {
     watch_reloads: "Перечитываний",
     watch_events: "События",
     launch: "Запуски приложений",
-    launch_v: "медиана {m} мкс · без модулей {s} из {n}",
+    launch_v: "медиана {m} мкс · {s} из {n} без запроса к демону",
     wc_total: "всего",
     wc_applied: "применено",
     wc_unchanged: "без изм.",
@@ -381,7 +381,7 @@ const I18N = {
     watch_reloads: "Reloads",
     watch_events: "Events",
     launch: "App starts",
-    launch_v: "median {m} µs · {s} of {n} without modules",
+    launch_v: "median {m} µs · {s} of {n} without a daemon request",
     wc_total: "total",
     wc_applied: "applied",
     wc_unchanged: "unchanged",
@@ -1689,7 +1689,7 @@ function code(value) {
 }
 
 function renderWatch(w, l) {
-  // launch.status: sampled app starts; "without modules" = no module scoped to the app (v4.2).
+  // launch.status: sampled app starts; {s} = found no module scoped to the app and did not ask (v4.2).
   const m = count(l.median_us);
   $("v-launch").textContent = m === "-" ? "-" : t("launch_v", { m, s: count(l.skipped_samples || "0"), n: count(l.samples) });
   const mode = code(w.watcher_mode);

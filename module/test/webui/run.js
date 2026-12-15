@@ -366,7 +366,7 @@ async function open(browser, opt) {
     await ctx.close();
   }
   // ---- v4.2: launch.status row (median, starts without modules); missing file shows '-'
-  for (const [ls, want] of [['samples=32\nmedian_us=850\nskipped_samples=3\n', /^медиана 850 мкс · без модулей 3 из 32$/], ['', /^-$/], ['median_us=<b>\nsamples=x\n', /^-$/]]) {
+  for (const [ls, want] of [['samples=32\nmedian_us=850\nskipped_samples=3\n', /^медиана 850 мкс · 3 из 32 без запроса к демону$/], ['', /^-$/], ['median_us=<b>\nsamples=x\n', /^-$/]]) {
     const { p, ctx } = await open(browser, { status: { ls }, wait: 500 });
     const v = await p.evaluate(() => document.getElementById('v-launch').textContent);
     ok(want.test(v), 'launch row ' + JSON.stringify(v));

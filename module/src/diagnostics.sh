@@ -401,7 +401,7 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
   # --- app starts (launch.status): median cost, and how many sampled starts loaded no module ----
   # without asking the daemon (no module scoped to that app; v4.2 skip map)
   lf="$WD/launch.status"; lmed=$(value "$lf" median_us); lsam=$(value "$lf" samples); lsk=$(value "$lf" skipped_samples)
-  lv=''; [ "$lmed" ] && lv=$(L "медиана $lmed мкс, без модулей ${lsk:-0} из $lsam замеров" "median $lmed µs, ${lsk:-0} of $lsam samples without modules")
+  lv=''; [ "$lmed" ] && lv=$(L "медиана $lmed мкс, ${lsk:-0} из $lsam замеров без запроса к демону" "median $lmed µs, ${lsk:-0} of $lsam samples without a daemon request")
   # --- safe resetprop (OnePlus): the last boot pass, as its status file says ---------------------
   srf="$WD/safe-resetprop.status"; sst=$(value "$srf" state)
   sa=$(value "$srf" applied); so=$(value "$srf" already_ok); sk=$(value "$srf" skipped_absent); se=$(value "$srf" errors)
