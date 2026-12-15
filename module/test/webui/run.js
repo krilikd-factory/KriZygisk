@@ -65,6 +65,10 @@ async function open(browser, opt) {
       if (o.bridge === 'string') return r.stdout;
       if (o.bridge === 'oneArg') { if (arguments.length > 1) throw new Error('Method not found'); return r.stdout; }
       if (o.hang) return new Promise(() => {});
+      if (o.diagDelay && /diagnostics\.sh (scope|allow|ev) /.test(cmd)) {   // slow writes: how many run at once
+        window.__inflight = (window.__inflight || 0) + 1; window.__maxInflight = Math.max(window.__maxInflight || 0, window.__inflight);
+        return new Promise((res) => st(() => { window.__inflight--; res(r); }, o.diagDelay));
+      }
       return Promise.resolve(r);
     } };
   }, opt);
@@ -485,6 +489,26 @@ async function open(browser, opt) {
       await p.click('.tabbar button[data-tab="device"]'); await p.click('#btn-report'); await p.waitForTimeout(300);
       const r = await p.evaluate(() => ({ out: document.getElementById('v-report').textContent, toast: document.getElementById('toast').className }));
       ok(r.out === '' && /error/.test(r.toast), `report ${name}: no path shown, error toast ` + JSON.stringify(r));
+      await ctx.close();
+    }
+    // KZB-04: diagnostics.sh writes (scope, allow, ev) run one at a time, in call order, even
+    // when the first one fails; a second write never starts before the first returns.
+    if (!WRAPPED) {
+      const { p, ctx } = await open(browser, { diagDelay: 80, wait: 400 });
+      const r = await p.evaluate(async () => {
+        window.__cmds.length = 0;
+        const codes = (await Promise.all([diagRun(['ev a 1']), diagRun(['scope scope.prop m add 1']), diagRun(['ev c 3'])])).map((x) => x.code);
+        return { codes, max: window.__maxInflight, cmds: window.__cmds.filter((c) => /diagnostics/.test(c)).map((c) => c.replace(/^.*diagnostics\.sh /, '')) };
+      });
+      ok(r.max === 1 && r.codes.join() === '0,0,0' && r.cmds.join('|') === 'ev a 1|scope scope.prop m add 1|ev c 3', 'diagnostics writes run one at a time, in order ' + JSON.stringify(r));
+      await ctx.close();
+    }
+    // 124: the bridge gave up waiting while the shell still writes the archive: a neutral toast.
+    for (const [lang, want] of [['ru', 'Отчёт ещё собирается — проверьте папку «Загрузки» через минуту'], ['en', 'The report is still being built — check Download in a minute']]) {
+      const { p, ctx } = await open(browser, { report: { code: 124, stdout: '', stderr: 'timeout' }, wait: 400, storage: { 'krizygisk.lang': lang } });
+      await p.click('.tabbar button[data-tab="device"]'); await p.click('#btn-report'); await p.waitForTimeout(300);
+      const r = await p.evaluate(() => ({ out: document.getElementById('v-report').textContent, toast: document.getElementById('toast').className, text: document.getElementById('toast').textContent }));
+      ok(r.out === '' && !/error|hidden/.test(r.toast) && r.text === want, `report 124 (${lang}): still being built, not an error ` + JSON.stringify(r));
       await ctx.close();
     }
   }
