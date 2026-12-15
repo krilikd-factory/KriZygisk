@@ -14,8 +14,12 @@ ok() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $
 
 # The block under test, with /data pointed at the fake tree.
 { awk '/^# Installer output in the style of the ASB installer/{p=1} p; /^# End of the installer output helpers\./{p=0}' "$SRC"
-  awk '/^# Exactly one Zygisk implementation may run\./{p=1} /^if \[ -f "\/data\/adb\/modules\/\$MODID\/module.prop" \]; then$/{p=0} p' "$SRC"; } \
+  awk '/^# Exactly one Zygisk implementation may run\./{p=1} /^# check android and architecture/{p=0} p' "$SRC"; } \
   | sed -e "s#/data/adb#\$KZ_ADB#g" -e "s#/data/system_de#\$KZ_SDE#g" -e 's#@WORK_DIRECTORY@#$KZ_SDE/nyazygisk#g' > "$T/block.sh"
+# The update path (hot install or reboot), run on its own with krz_self given.
+{ awk '/^# Installer output in the style of the ASB installer/{p=1} p; /^# End of the installer output helpers\./{p=0}' "$SRC"
+  awk '/^krz_done=""$/{p=1} p; p&&/^fi$/{exit}' "$SRC"; } | sed -e "s#/data/adb#\$KZ_ADB#g" > "$T/hot.sh"
+grep -q 'MODULE_HOT_INSTALL_REQUEST' "$T/hot.sh" || { echo "FAIL: hot install block not found in customize.sh"; exit 1; }
 grep -q 'krz_provider' "$T/block.sh" || { echo "FAIL: block not found in customize.sh"; exit 1; }
 mkdir -p "$T/bin"
 printf '#!/bin/sh\n[ -f "%s/magisk_zygisk" ] && echo value=1 || echo value=0\n' "$T" > "$T/bin/magisk"; chmod +x "$T/bin/magisk"
@@ -109,6 +113,26 @@ mkdir -p "$T/adb/rezygisk"; printf '#!/bin/sh\ncase "$2" in *rezygisk) exit 1;; 
 ok "an unremovable item is kept and listed" 'grep -q "kept: $T/adb/rezygisk" <<<"$out" && [ -d "$T/adb/rezygisk" ] && grep -qx "$T/adb/rezygisk" "$T/adb/krizygisk/leftovers"'
 busybox rm -f "$T/bin/rm"; rm -rf "$T/adb/rezygisk"; inst
 ok "no leftovers: the list is removed" '[ ! -f "$T/adb/krizygisk/leftovers" ]'
+
+# Names with spaces stay one path: "modules zygisk old" never becomes /data/adb/modules.
+fresh; mod lsposed zygisk_lsposed LSPosed zygisk/arm64-v8a.so; mkdir -p "$T/adb/modules zygisk old" "$T/adb/zygisk" "$T/adb/old"; : > "$T/adb/old/keep"; inst
+ok "a leftover name with spaces is one path; modules, zygisk and old are not touched" 'grep -q DONE <<<"$out" && [ -d "$T/adb/modules/lsposed" ] && [ -d "$T/adb/modules_update/zygisksu" ] && [ -f "$T/adb/old/keep" ] && [ ! -e "$T/adb/modules zygisk old" ] && grep -q "    $T/adb/modules zygisk old$" <<<"$out"'
+
+# An earlier KriZygisk in place (styled name, update URL) is itself, not another module.
+selfprop() { mkdir -p "$T/adb/modules/zygisksu"; printf '%s\n' "$@" > "$T/adb/modules/zygisksu/module.prop"; }
+fresh; selfprop id=zygisksu 'name=-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸' 'updateJson=https://raw.githubusercontent.com/krilikd-factory/KriZygisk/master/update.json'; inst
+ok "KriZygisk over its styled-name self: no replace note, no other Zygisk" 'grep -q DONE <<<"$out" && ! grep -q "replaces the installed" <<<"$out" && grep -q "no other Zygisk implementation" <<<"$out"'
+fresh; selfprop id=zygisksu 'name=Zygisk Next' 'updateJson=https://example.org/zygisksu/update.json'; inst
+ok "Zygisk Next with the same id is named as replaced" 'grep -q DONE <<<"$out" && grep -q "replaces the installed Zygisk Next (zygisksu)" <<<"$out" && ! grep -q "no other Zygisk" <<<"$out"'
+hot() {  # krz_self -> output and the variables the manager reads
+  rm -rf "$T/mp"; mkdir -p "$T/mp"; printf 'id=zygisksu\ndescription=\nversionCode=9\n' > "$T/mp/module.prop"
+  out=$(cd "$T" && KZ_ADB="$T/adb" KSU=true MODID=zygisksu MODPATH="$T/mp" krz_self="$1" $SH -c '
+    ui_print() { echo "$1"; }; . ./hot.sh; echo "req=${MODULE_HOT_INSTALL_REQUEST:-} done=$krz_done"' 2>&1) || true
+}
+fresh; mkdir -p "$T/adb/modules/zygisksu"; hot 1
+ok "hot update over KriZygisk: requested, marked, card says so" 'grep -q "^req=true" <<<"$out" && [ -f "$T/mp/.hot_upgrade" ] && grep -qx "description=\[🔄 KriZygisk · 🛰️ Monitor ⏳ · update installed, restart Android to apply\]" "$T/mp/module.prop" && grep -qx versionCode=9 "$T/mp/module.prop"'
+hot 0
+ok "over another module with the same id: no hot install, card untouched" 'grep -q "^req= done=$" <<<"$out" && [ ! -e "$T/mp/.hot_upgrade" ] && grep -qx "description=" "$T/mp/module.prop"'
 
 echo "providers: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
