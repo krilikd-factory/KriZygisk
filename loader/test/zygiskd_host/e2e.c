@@ -516,6 +516,37 @@ static void report_module_loads_names_the_reject_cause(void) {
     stop(&w);
 }
 
+static size_t count_of(const char *t, const char *needle) {
+    size_t n = 0;
+    for (const char *p = t ? t : ""; (p = strstr(p, needle)) != NULL; p += strlen(needle)) n++;
+    return n;
+}
+
+// A failure is logged and noted in kmsg once: again only when its cause changes, never per launch.
+static void report_module_loads_notes_once(void) {
+    struct world w = world();
+    start(&w);
+    char *ev = join(w.cfgdir, "events.log");
+    const char *names[] = {"modA"};
+    const char *log_dl = "W zygiskd64: Module `modA` did not load in app: dlopen_failed";
+    const char *ev_dl = " module modA did not load in app: dlopen_failed\n";
+    const char *log_ne = "W zygiskd64: Module `modA` did not load in app: no_entry";
+    const uint8_t seq[] = {ZKD_LOAD_DLOPEN_FAILED, ZKD_LOAD_DLOPEN_FAILED, ZKD_LOAD_NO_ENTRY, ZKD_LOAD_SKIPPED,
+                           ZKD_LOAD_NO_ENTRY, ZKD_LOAD_LOADED, ZKD_LOAD_DLOPEN_FAILED};
+    // expected count of dlopen_failed / no_entry lines after each report
+    const size_t want_dl[] = {1, 1, 1, 1, 1, 1, 2}, want_ne[] = {0, 0, 1, 1, 1, 1, 1};
+    for (size_t i = 0; i < sizeof(seq); i++) {
+        CHECK(zkd_report_module_loads("app", names, &seq[i], NULL, 1));
+        char *l = logtext(&w), *e = get(ev);
+        CHECK(count_of(l, log_dl) == want_dl[i] && count_of(e, ev_dl) == want_dl[i], "step %zu: dlopen_failed %zu/%zu", i,
+              count_of(l, log_dl), count_of(e, ev_dl));
+        CHECK(count_of(l, log_ne) == want_ne[i], "step %zu: no_entry %zu", i, count_of(l, log_ne));
+        free(l), free(e);
+    }
+    free(ev);
+    stop(&w);
+}
+
 // Which modules a uid gets: disable/remove now, scope.prop and scope.auto (both must pass).
 static int served(uint32_t uid, const char *name) {
     struct zkd_module *m;
@@ -1129,6 +1160,7 @@ const struct test_case tests_e2e[] = {
         {"e2e::unread_magisk_db_is_not_cached", unread_magisk_db_is_not_cached},
         {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
         {"e2e::report_module_loads_names_the_reject_cause", report_module_loads_names_the_reject_cause},
+        {"e2e::report_module_loads_notes_once", report_module_loads_notes_once},
         {"e2e::module_scope_and_hot_enable", module_scope_and_hot_enable},
         {"e2e::module_cost_and_events", module_cost_and_events},
         {"e2e::untrusted_peer_is_refused", untrusted_peer_is_refused},
