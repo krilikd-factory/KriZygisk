@@ -11,9 +11,9 @@ svg = subprocess.run([sys.executable, "-I", os.path.join(HERE, "build_svg.py"), 
                      check=True, capture_output=True, text=True).stdout
 W, H = 1672, 941
 # Facts from the README feature table only.
-LEFT = ("🧩 <b>Zygisk API</b> v5 · ZN API v4", "🛟 <b>Crash guard</b> per module",
-        "🪝 <b>YukiPLT</b> · ByteHook · LSPlt", "🍃 <b>≈578 KB</b> on device", "💤 <b>inotify</b> · quiet when idle")
-RIGHT = ("📱 <b>KernelSU</b> · APatch · Magisk", "🚪 <b>Exec gate</b> KRILIKD", "🧷 <b>SUSFS</b> aware",
+LEFT = ("🧩 <b>Zygisk API</b> v5 · ZN API v4", "🛟 <b>Crash + boot guard</b>",
+        "🎯 <b>Modules by app</b>", "🍃 <b>≈605 KB</b> on device", "💤 <b>inotify</b> · quiet when idle")
+RIGHT = ("📱 <b>KernelSU</b> · APatch · Magisk", "🚪 <b>Exec gate</b> KRILIKD", "🔄 <b>Apply</b> · no full reboot",
          "🔎 <b>Status</b> of every module", "🤝 <b>ASB</b> · one system")
 YS = (350, 450, 550, 650, 750)
 chips = "".join(f'<div class="chip" style="{side}:64px;top:{y}px">{t}</div>'
