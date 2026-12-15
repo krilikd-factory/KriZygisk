@@ -28,6 +28,10 @@ for s in late-load.sh hotinstall.sh; do
   rm -f "$T/calls"; $SH "$M/$s" >/dev/null 2>&1
   ok "$s runs the stage on a normal boot" 'grep -q "^stage " "$T/calls"'
 done
+# An in-place update: only the pending mark, no stage and no output (the installer said it all).
+: > "$M/.hot_upgrade"; rm -f "$T/calls"; o=$($SH "$M/hotinstall.sh" 2>&1)
+ok "hotinstall.sh after an update: .apply_pending, silent, no stage" '[ -z "$o" ] && [ -f "$M/.apply_pending" ] && [ ! -e "$M/.hot_upgrade" ] && [ ! -e "$T/calls" ]'
+rm -f "$M/.apply_pending"
 # Each stage goes to zygisk-ptrace64, else zygisk-ptrace32 (a 32-bit only install), else nowhere.
 for e in late-load.sh:late-load hotinstall.sh:hotinstall post-mount.sh:post-mount service.sh:service emulated-soft-reboot.sh:soft-reboot post-fs-data.sh:post-fs-data; do
   rm -f "$T/calls"; $SH "$M/${e%%:*}" a1 >/dev/null 2>&1
