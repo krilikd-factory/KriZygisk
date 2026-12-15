@@ -7,6 +7,21 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.2
+
+**A careful release: a safer installer and boot guard, fewer background calls while apps start, a WebUI that cannot lose your app list, and a smaller release ZIP.**
+
+- 🛡 Installer
+- 🧷 Boot guard
+- 🍃 Lighter while apps start
+- 🖥 WebUI
+- 🗣 Action
+- 📦 Size
+- 🔭 Upstreams
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v4.2.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.2)
+
 ## 🧬 KriZygisk v4.1
 
 **Lighter on the system while apps start and while the phone boots, and closer to the rest of the stack: modules can ask to sleep, and KriZygisk understands KRILIKD kernels.**
