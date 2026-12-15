@@ -1,0 +1,15 @@
+KriZygisk v2.7
+[🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅]
+
+Zygote caught by: exec_gate
+Unmounting: kernel (SUSFS v2.4.0)
+Crash protection: on
+
+Modules (system_server):
+  AutoSystemBoost: loaded
+  hma_oss: loaded
+  playintegrityfix: loaded
+  vector: loaded
+
+Recent log:
+I/zygiskd64( 1234): Loading module /data/adb/modules/playintegrityfix/zygisk/arm64-v8a.so

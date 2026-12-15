@@ -1,0 +1,566 @@
+name: CI
+run-name: >-
+  ${{
+    github.event_name == 'push'
+    && github.event.head_commit.message
+    || format('CI #{0} - {1}', github.run_number, github.actor)
+  }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      e2e_break:
+        description: 'Emulator e2e with libzygisk.so emptied: the e2e jobs must go red'
+        type: boolean
+        default: false
+  push:
+    branches: [ main ]
+    tags: [ v* ]
+  pull_request:
+  merge_group:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # ====================================================================
+      # 1. SETUP ENVIRONMENT
+      # ====================================================================
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: "recursive"
+          fetch-depth: 0 # Needed for versioning from git history
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+          cache: "gradle"
+
+      # Node for the release WebUI minification (npx esbuild in module/build.gradle.kts). The
+      # runner image has a Node today, but without one the build falls back to a line squeeze
+      # and ships a WebUI about 14 KB larger (flagged as a warning in the run summary).
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          cmdline-tools-version: 14742923
+          packages: ''
+
+      - name: Accept licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Install SDK 37 & NDK
+        run: |
+          sdkmanager "platforms;android-37.0"
+          sdkmanager "build-tools;37.0.0"
+          sdkmanager "ndk;27.2.12479018"
+
+      - name: Setup Ccache for faster builds
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: ${{ github.job }}-${{ runner.os }}-${{ hashFiles('**/build.gradle.kts') }}
+
+      # ====================================================================
+      # 2. CONFIGURE AND BUILD
+      # ====================================================================
+      - name: Build with Gradle
+        run: ./gradlew zipRelease zipDebug -Porg.gradle.parallel=true -Porg.gradle.vfs.watch=true -Dorg.gradle.jvmargs=-Xmx2048m
+
+      # ====================================================================
+      # 3. PREPARE AND UPLOAD ARTIFACTS
+      # ====================================================================
+      - name: Check 16 KB page readiness of the release ELF files
+        run: python3 module/test/elf_pages/check.py module/build/outputs/release/*.zip
+
+      # Installed bytes per ABI (what customize.sh leaves in the module directory, not the ZIP)
+      # against module/test/size_budget/baseline.json. Before upload and Telegram: a build that
+      # grew stops here. A smaller build passes; refresh the baseline with --update in the commit.
+      - name: Installed size budget
+        run: python3 module/test/size_budget/check.py module/build/outputs/release/KriZygisk-v*-release.zip
+
+      # K1: a separate one-time module for an arm64 phone (tools/bti_probe): does an inline hook
+      # survive on BTI-guarded libc pages, stock and with the fix this repository would ship.
+      # Built here so it keeps compiling; it is not part of the KriZygisk ZIP.
+      - name: BTI probe module
+        run: |
+          set -euo pipefail
+          CM=$(ls -d "$ANDROID_HOME"/cmake/*/bin 2>/dev/null | sort -V | tail -1)
+          [ -n "$CM" ] && export PATH="$CM:$PATH"
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" tools/bti_probe/build.sh "$RUNNER_TEMP/bti_probe"
+
+      - name: Upload BTI probe
+        uses: actions/upload-artifact@v7
+        with:
+          name: KriZygisk-bti-probe
+          path: ${{ runner.temp }}/bti_probe/KriZygisk-bti-probe.zip
+          if-no-files-found: error
+
+      # K3: small Zygisk / Zygisk Next modules that exercise each API (tools/test_modules), for
+      # the emulator e2e job and manual checks. Never part of the KriZygisk ZIP.
+      - name: Test modules (not shipped)
+        run: |
+          set -euo pipefail
+          CM=$(ls -d "$ANDROID_HOME"/cmake/*/bin 2>/dev/null | sort -V | tail -1)
+          [ -n "$CM" ] && export PATH="$CM:$PATH"
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" tools/test_modules/build.sh "$RUNNER_TEMP/test_modules"
+          for z in module/build/outputs/release/KriZygisk-v*.zip; do
+            if unzip -l "$z" | grep -qE 'kz_test|test_modules'; then echo "::error::$z carries a test module"; exit 1; fi
+          done
+
+      - name: Upload test modules
+        uses: actions/upload-artifact@v7
+        with:
+          name: KriZygisk-test-modules
+          path: ${{ runner.temp }}/test_modules/kz_test_*.zip
+          if-no-files-found: error
+
+      - name: Prepare build artifacts
+        if: success()
+        id: prepare_artifacts
+        run: |
+          RELEASE_ZIP=$(find module/build/outputs/release -type f -name 'KriZygisk-v*-release.zip')
+          DEBUG_ZIP=$(find module/build/outputs/release -type f -name 'KriZygisk-v*-debug.zip')
+          # Exactly one of each: a stale or missing ZIP must fail here, not upload the wrong file.
+          [ "$(printf '%s\n' "$RELEASE_ZIP" | grep -c .)" = 1 ] && [ "$(printf '%s\n' "$DEBUG_ZIP" | grep -c .)" = 1 ] || { echo "::error::expected one KriZygisk release and one debug ZIP"; exit 1; }
+          (cd "$(dirname "$RELEASE_ZIP")" && sha256sum -c "$(basename "$RELEASE_ZIP").sha256" && sha256sum -c "$(basename "$DEBUG_ZIP").sha256")
+
+          RELEASE_NAME=$(basename "$RELEASE_ZIP" .zip)
+          DEBUG_NAME=$(basename "$DEBUG_ZIP" .zip)
+
+          echo "RELEASE_ZIP=${RELEASE_ZIP}" >> $GITHUB_OUTPUT
+          echo "DEBUG_ZIP=${DEBUG_ZIP}" >> $GITHUB_OUTPUT
+          echo "RELEASE_NAME=${RELEASE_NAME}" >> $GITHUB_OUTPUT
+          echo "DEBUG_NAME=${DEBUG_NAME}" >> $GITHUB_OUTPUT
+
+          unzip "$RELEASE_ZIP" -d "release-artifact"
+          unzip "$DEBUG_ZIP" -d "debug-artifact"
+
+      - name: Upload Release Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.prepare_artifacts.outputs.RELEASE_NAME }}
+          path: release-artifact/
+
+      - name: Upload Debug Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.prepare_artifacts.outputs.DEBUG_NAME }}
+          path: debug-artifact/
+
+      - name: Upload ZIP checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: KriZygisk-sha256
+          path: module/build/outputs/release/*.sha256
+
+      - name: Upload Release Symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-symbols
+          path: module/build/symbols/release/
+
+      - name: Upload Debug Symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-symbols
+          path: module/build/symbols/debug/
+
+      - name: Publish artifacts to Telegram
+        if: success() && github.event_name != 'pull_request'
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TG_THREAD_ID: ${{ secrets.TG_THREAD_ID }}
+          RELEASE_ZIP: ${{ steps.prepare_artifacts.outputs.RELEASE_ZIP }}
+          TITLE: KriZygisk
+          VERSION: ${{ github.run_number }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
+            echo "::warning::Telegram secrets not configured, skipping upload"
+            exit 0
+          fi
+
+          if [ ! -f "$RELEASE_ZIP" ]; then
+            echo "::error::Release ZIP not found: $RELEASE_ZIP"
+            exit 1
+          fi
+
+          # Commit text without git trailers (Co-Authored-By, session links, Signed-off-by):
+          # they are noise in a chat caption. $(...) drops the trailing blank lines left behind.
+          COMMIT_MESSAGE=$(git log -1 --pretty=%B 2>/dev/null \
+            | grep -viE '^(Co-Authored-By|Claude-Session|Signed-off-by):' || true)
+          [ -n "$COMMIT_MESSAGE" ] || COMMIT_MESSAGE="No commit message"
+          PRIMARY_AUTHOR=$(git log -1 --pretty=%an 2>/dev/null || echo "Unknown")
+
+          # HTML 特殊字元跳脫
+          escape_html() {
+            sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+          }
+          trim_caption_message() {
+            local text="$1"
+            local limit="$2"
+
+            if [ "$limit" -le 0 ]; then
+              printf ''
+              return
+            fi
+
+            if [ "${#text}" -le "$limit" ]; then
+              printf '%s' "$text"
+              return
+            fi
+
+            if [ "$limit" -le 3 ]; then
+              printf '%.*s' "$limit" '...'
+              return
+            fi
+
+            printf '%s...' "${text:0:$((limit - 3))}"
+          }
+          SAFE_TITLE=$(printf '%s' "$TITLE" | escape_html)
+          SAFE_BRANCH=$(printf '%s' "$BRANCH" | escape_html)
+          SAFE_PRIMARY_AUTHOR=$(printf '%s' "$PRIMARY_AUTHOR" | escape_html)
+          SAFE_MESSAGE=$(printf '%s' "$COMMIT_MESSAGE" | sed -e 's/\r//g' | escape_html)
+
+          NL=$'\n'
+          CAPTION_PREFIX="<b>${SAFE_TITLE}</b>${NL}"
+          CAPTION_PREFIX+="Author: ${SAFE_PRIMARY_AUTHOR}${NL}"
+          CAPTION_PREFIX+="Branch: ${SAFE_BRANCH}${NL}"
+          CAPTION_PREFIX+="Run: #ci_${VERSION}${NL}${NL}"
+          CAPTION_SUFFIX="${NL}${NL}<a href=\"${COMMIT_URL}\">Commit</a>${NL}"
+          CAPTION_SUFFIX+="<a href=\"${RUN_URL}\">Workflow run</a>"
+          MAX_CAPTION_LENGTH=1024
+          MESSAGE_WRAPPER_LENGTH=24
+          AVAILABLE_MESSAGE_LENGTH=$((MAX_CAPTION_LENGTH - ${#CAPTION_PREFIX} - ${#CAPTION_SUFFIX} - MESSAGE_WRAPPER_LENGTH))
+          SAFE_MESSAGE=$(trim_caption_message "$SAFE_MESSAGE" "$AVAILABLE_MESSAGE_LENGTH")
+          CAPTION="${CAPTION_PREFIX}<blockquote>${SAFE_MESSAGE}</blockquote>${CAPTION_SUFFIX}"
+
+          CURL_ARGS=(
+            --silent --show-error
+            --request POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument"
+            --form "chat_id=${TG_CHAT_ID}"
+            --form "document=@${RELEASE_ZIP}"
+            --form "parse_mode=HTML"
+            --form-string "caption=${CAPTION}"
+          )
+
+          if [ -n "${TG_THREAD_ID:-}" ]; then
+            CURL_ARGS+=(--form "message_thread_id=${TG_THREAD_ID}")
+          fi
+
+          echo "Uploading $(basename "$RELEASE_ZIP") to Telegram..."
+          response=$(curl "${CURL_ARGS[@]}") || { echo "::error::Telegram did not answer"; exit 1; }
+          if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$response"; then
+            # Telegram's own reason (Unauthorized, Not Found, chat not found, ...); it never carries the token
+            echo "::error::Telegram refused the upload: $(jq -r '"\(.error_code // "?") \(.description // "unreadable answer")"' <<<"$response" 2>/dev/null || echo 'unreadable answer')"
+            exit 1
+          fi
+          echo "Upload completed."
+
+  # Host tests of the native code and the module scripts. They build for the host and install
+  # nothing: they cost the module no bytes.
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: "recursive"
+          fetch-depth: 0 # common_host and elf_sym_host compare against older revisions
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld llvm busybox mksh xz-utils binutils
+          clang --version | head -1
+
+      # The end-to-end cases act as the root daemon: they check root peers and drop to app uids.
+      - name: zygiskd (daemon, crash protection, protocol; plain + ASan/UBSan)
+        run: sudo env "PATH=$PATH" bash loader/test/zygiskd_host/run.sh
+      - name: loader common (differential against the last C++ version)
+        run: bash loader/test/common_host/run.sh
+      - name: ZN hook chains (LSPlt, YukiPLT)
+        run: bash loader/test/zn_hook_host/run.sh
+      - name: ZN chain containers
+        run: bash loader/test/zn_chain_host/run.sh
+      - name: ELF symbol resolvers
+        run: bash loader/test/elf_sym_host/run.sh
+      - name: ELF load base on 4 KB and 16 KB pages
+        run: bash loader/test/elf_pages_host/run.sh
+      - name: Zygote JNI tables
+        run: bash loader/test/jni_sigs_host/run.sh
+      - name: Linker data guard on 17 QPR2 and 17 QPR3 / 18 linkers (destructor inlined away)
+        run: bash loader/test/linker_guard_host/run.sh
+      - name: Thread quiesce
+        run: bash loader/test/quiesce_host/run.sh
+      - name: Mounts Zygote keeps
+        run: bash loader/test/zygote_unmount_host/run.sh
+      - name: Why a Zygisk module is rejected (API version, unregistered, incomplete)
+        run: bash loader/test/module_verdict_host/run.sh
+      - name: C++ exception from a module callback (caught at the boundary, not std::terminate)
+        run: bash loader/test/module_boundary_host/run.sh
+      - name: Image ZIP streaming of the framework-signature reader (data descriptors, Python 3.14)
+        run: python3 -I tools/framework_sigs/selftest/stream_test.py
+      - name: Pixel OTA payload reader and native checks of the framework-signature reader
+        run: python3 -I tools/framework_sigs/selftest/ota_test.py
+      - name: Exec gate idle after injection, version handshake
+        run: bash loader/test/gate_idle_host/run.sh
+      - name: KRILIKD caps reader against the kernel's shared samples
+        run: bash loader/test/krilikd_caps_host/run.sh
+      # The real monitor, built for the host, traces a fake init (PID 1 of its own PID namespace)
+      # in a chroot laid out like Android: normal start, restart, stub chain, crash loop, init
+      # release, exec gate accepted/refused. Root for the namespaces, chroot and ptrace of PID 1.
+      - name: ptrace monitor (fake init and Zygote)
+        run: sudo env "PATH=$PATH" bash loader/test/ptracer_host/run.sh
+      - name: diagnostics.sh (busybox ash)
+        run: bash module/test/diagnostics/run.sh
+      - name: Safe mode in every late entry point
+        run: bash module/test/entry_safe/run.sh
+      - name: Upstream watch report format
+        run: python3 .github/scripts/upstream_watch.py --self-test
+      - name: Platform watch parser (Zygote.java to JNI signatures)
+        run: python3 .github/scripts/platform_watch.py --self-test
+      - name: Emulator e2e script against a fake adb (passes when working, fails when broken)
+        run: bash tools/test_modules/selftest/run.sh
+      - name: Other Zygisk implementations and leftovers (customize.sh, ash and mksh)
+        run: |
+          bash module/test/providers/run.sh
+          SH=mksh bash module/test/providers/run.sh
+      - name: safe-resetprop.sh (sh, mksh, bash)
+        run: |
+          sh module/test/safe-resetprop/run.sh
+          sh module/test/safe-resetprop/run.sh mksh
+          sh module/test/safe-resetprop/run.sh bash
+
+  # K17: libFuzzer with ASan and UBSan over the parsers that read what other processes or the
+  # user wrote: the daemon protocol and its text files, config.prop, module.prop (the monitor)
+  # and the ELF readers. Time-boxed (60 s a target, about 6 minutes with the build), so it
+  # catches regressions on every push without being a long fuzzing campaign; a finding fails
+  # the job and the input is attached as an artifact. Longer local runs:
+  # FUZZ_SECONDS=3600 bash loader/test/fuzz/run.sh.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: "recursive"
+
+      - name: Install clang with libFuzzer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang libclang-rt-dev llvm xz-utils binutils
+          clang --version | head -1
+
+      - name: Fuzz for 60 s per target
+        run: FUZZ_SECONDS=60 KEEP=1 TMPDIR="$RUNNER_TEMP" bash loader/test/fuzz/run.sh
+
+      - name: Upload the inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-findings
+          path: ${{ runner.temp }}/kz_fuzz.*/crash_*/
+          if-no-files-found: ignore
+
+  # K18: the release ZIP is the same bytes however often and wherever it is built. Built twice
+  # from clean: in the checkout, then in a copy of it at another path (its own build
+  # directories, no ccache), and compared byte for byte; on a difference the files
+  # that differ are listed. Absolute paths reached the daemon's build id once (fixed with
+  # -ffile-prefix-map in loader/src/daemon/CMakeLists.txt). The toolchain is pinned (NDK
+  # 27.2.12479018, esbuild 0.25.0), so a rebuild on another day gives the same ZIP too.
+  reproducible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: "recursive"
+          fetch-depth: 0 # the version comes from the git history
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          cmdline-tools-version: 14742923
+          packages: ''
+
+      - name: SDK 37 and NDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" > /dev/null
+
+      - name: Build twice and compare
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon zipRelease -Dorg.gradle.jvmargs=-Xmx2048m
+          mkdir -p "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
+          cp module/build/outputs/release/KriZygisk-v*-release.zip "$RUNNER_TEMP/a/"
+          copy="$RUNNER_TEMP/elsewhere/KriZygisk"
+          mkdir -p "$copy"
+          tar --exclude=./loader/build --exclude=./module/build --exclude=./build --exclude=./.gradle -cf - . | tar -xf - -C "$copy"
+          (cd "$copy" && ./gradlew --no-daemon zipRelease -Dorg.gradle.jvmargs=-Xmx2048m)
+          cp "$copy"/module/build/outputs/release/KriZygisk-v*-release.zip "$RUNNER_TEMP/b/"
+          cd "$RUNNER_TEMP"
+          sha256sum a/*.zip b/*.zip
+          if cmp a/*.zip b/*.zip; then
+            echo "Reproducible: both builds gave $(sha256sum a/*.zip | cut -d ' ' -f 1)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            mkdir ua ub && (cd ua && unzip -q ../a/*.zip) && (cd ub && unzip -q ../b/*.zip)
+            diff -rq ua ub || true
+            echo "::error::the two release builds differ (files listed above)"
+            exit 1
+          fi
+
+  # The WebUI as users get it: the minified release webroot from the build, plus the source.
+  webui-tests:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Download the release build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: KriZygisk-v*-release
+          path: release-artifact
+          merge-multiple: true
+
+      - name: Install Playwright with Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+
+      - name: WebUI, release (minified, as installed)
+        run: node module/test/webui/run.js release-artifact/webroot
+      - name: WebUI, source
+        run: node module/test/webui/run.js
+      - name: Release index.html is the same page as the source
+        run: node module/test/webui/html_min.js release-artifact/webroot
+
+  # K1: KriZygisk on real Android in the emulator (x86_64 google_apis images: "adb root" works,
+  # unlike Play images). Root is Magisk's own live AVD setup of the pinned release (no flashing);
+  # then KriZygisk and the test modules are installed and checked from logcat and the status
+  # (tools/test_modules/e2e.sh lists every check). Required: Android 11 (30), 13 (33), 14 (34),
+  # 15 (35): the Zygote JNI rows r (11-13) and u (14-16) and both exec paths of init. Experimental
+  # (failures shown, not blocking): Android 9 (28, legacy system-as-root, row q_alt family not
+  # covered; old images are the least stable on runners), 16 (36), 17 (37.0, row c) and 17 QPR2
+  # (37.2, 16 KB pages; Magisk 31.1's avd_setup.sh documents API 24-36 only). Not covered:
+  # Android 10 (29) and 12 (31/32) to keep the matrix small, arm64 (no arm64 emulation on x86_64
+  # runners), real kernels (KRILIKD exec gate, SUSFS, KernelSU, APatch: phone only).
+  emulator-e2e:
+    name: Emulator e2e (API ${{ matrix.api }}${{ matrix.target && format(', {0}', matrix.target) || '' }})
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33, 34, 35]
+        experimental: [false]
+        include:
+          - api: 28
+            experimental: true
+          - api: 36
+            experimental: true
+          # Android 17 (API 37, Zygote row "c") and 17 QPR2 (37.2, the newest 17 image Google
+          # publishes; x86_64 only as a 16 KB page size image, so it also loads KriZygisk on a
+          # 16 KB page kernel). Experimental like 36: Magisk's avd_setup.sh says API 24-36.
+          - api: '37.0'
+            experimental: true
+          - api: '37.2'
+            target: google_apis_ps16k
+            experimental: true
+    env:
+      MAGISK_VERSION: v31.1
+      MAGISK_APK_SHA256: 89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7
+      AVD_SETUP_SHA256: b5735be0111720912f5d92f0f73661e72f88e7558eceb0b800eeb7a354078167
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download the release build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: KriZygisk-v*-release
+          path: release-artifact
+          merge-multiple: true
+
+      - name: Download the test modules
+        uses: actions/download-artifact@v8
+        with:
+          name: KriZygisk-test-modules
+          path: test-modules
+
+      # The installable ZIP again from the uploaded (unzipped) release artifact, and the pinned
+      # Magisk: its APK and its avd_setup.sh, both checked against the hashes above.
+      - name: KriZygisk ZIP and Magisk
+        run: |
+          set -euo pipefail
+          (cd release-artifact && zip -q -r -X "$RUNNER_TEMP/KriZygisk.zip" .)
+          curl -fsSL -o "$RUNNER_TEMP/magisk.apk" "https://github.com/topjohnwu/Magisk/releases/download/$MAGISK_VERSION/Magisk-$MAGISK_VERSION.apk"
+          curl -fsSL -o "$RUNNER_TEMP/avd_setup.sh" "https://raw.githubusercontent.com/topjohnwu/Magisk/$MAGISK_VERSION/scripts/avd_setup.sh"
+          echo "$MAGISK_APK_SHA256  $RUNNER_TEMP/magisk.apk" | sha256sum -c -
+          echo "$AVD_SETUP_SHA256  $RUNNER_TEMP/avd_setup.sh" | sha256sum -c -
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot the emulator and run the checks
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          KZ_E2E_BREAK: ${{ inputs.e2e_break && '1' || '0' }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target || 'google_apis' }}
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: bash tools/test_modules/e2e.sh "$RUNNER_TEMP/KriZygisk.zip" test-modules "$RUNNER_TEMP/magisk.apk" "$RUNNER_TEMP/avd_setup.sh" e2e-out
+
+      - name: Upload e2e logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-logs-api${{ matrix.api }}
+          path: e2e-out/
+          if-no-files-found: ignore

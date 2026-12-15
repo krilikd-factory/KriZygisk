@@ -1,0 +1,182 @@
+name: Release
+run-name: Release ${{ github.ref_name }} by ${{ github.actor }}
+
+# Manual only (Actions -> Release -> Run workflow). Builds the release ZIP of the chosen branch
+# and publishes a GitHub release: tag = verName from build.gradle.kts, notes from
+# docs/release-notes/<tag>.md, assets = the release ZIP and its .sha256. An existing release
+# for that tag keeps its tag and files; with "notes_only" its text is replaced from the notes
+# file and nothing is built. For a new build, bump verName first.
+# (This file was touched after the repository was recreated, so Actions registers it again.)
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes_only:
+        description: 'Only refresh the text of the existing release from docs/release-notes'
+        type: boolean
+        default: false
+
+# id-token and attestations: the build provenance of the release ZIP (GitHub artifact
+# attestation, Sigstore-signed with no key of ours). Anyone checks a downloaded ZIP with
+#   gh attestation verify KriZygisk-<tag>-*-release.zip --repo krilikd-factory/KriZygisk
+# (README, step 1; the release text gets the same line from the template in "Tag and notes").
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Tag and notes
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(sed -n 's/^val verName by extra("\(v[^"]*\)").*/\1/p' build.gradle.kts | head -n 1)
+          [ -n "$tag" ] || { echo "::error::verName not found in build.gradle.kts"; exit 1; }
+          notes="docs/release-notes/$tag.md"
+          [ -s "$notes" ] || { echo "::error::$notes is missing"; exit 1; }
+          # Release-text template: every release ends with how to check the ZIP's origin (the
+          # attestation made below), unless its note already says it. The file stays unchanged.
+          out="$RUNNER_TEMP/notes-$tag.md"; cp "$notes" "$out"
+          # The release banner on top: the same picture as the group post and the README cover
+          # (docs/assets/banner-post.png). It takes the place of the small icon a note opens with.
+          grep -q 'banner-post.png' "$notes" || python3 -I - "$out" "$GITHUB_REPOSITORY" <<'PY'
+          import re, sys
+          path, repo = sys.argv[1], sys.argv[2]
+          text = open(path, encoding="utf-8").read()
+          text = re.sub(r'\A\s*<p align="center">\s*<img [^>]*icon\.svg[^>]*>\s*</p>\s*', "", text, count=1)
+          banner = (f'<p align="center"><img src="https://raw.githubusercontent.com/{repo}/main/docs/assets/banner-post.png" '
+                    'alt="KriZygisk — Zygisk for every root" width="100%"></p>\n\n')
+          open(path, "w", encoding="utf-8").write(banner + text)
+          PY
+          grep -q 'gh attestation verify' "$notes" || printf '\n---\n\n🔏 **Verify the ZIP · Проверка ZIP** (GitHub build attestation, `gh` CLI):\n\n```sh\ngh attestation verify KriZygisk-%s-*-release.zip --repo %s\n```\n' "$tag" "$GITHUB_REPOSITORY" >> "$out"
+          # The "Works with" footer every release of the three projects ends with (plan C5, the
+          # same block as ASB's docs/RELEASE_FOOTER.md): a release is often opened by a direct link,
+          # past the README. Versions tested together belong in the note itself, so a note that
+          # already has the block keeps its own.
+          grep -q 'Works with · Работает вместе с' "$notes" || cat >> "$out" <<'FOOTER'
+
+          ---
+
+          ### 🧩 Works with · Работает вместе с
+
+          | | Latest · Последний |
+          |:---|:---|
+          | ⚛️ **KRILIKD Kernel** | [releases/latest](https://github.com/krilikd-factory/KRILIKD-KERNEL/releases/latest) |
+          | 🚀 **AutoSystemBoost** | [releases/latest](https://github.com/krilikd-factory/AutoSystemBoost/releases/latest) |
+
+          💬 [Zygisk](https://t.me/KRILIKD/3425) · test builds · тестовые сборки
+
+          🐞 **Bug · Ошибка:** WebUI → **Save report to Downloads** · **Отчёт в «Загрузки»** (or ASB · или ASB: Logs → Send logs) → [@KRILIKD_AI](https://t.me/KRILIKD_AI) privately · в личку; then an [issue](https://github.com/krilikd-factory/KriZygisk/issues/new/choose) with the log number · затем задача с номером лога. Never attach logs to an issue · логи в задачу не прикладывайте ([log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md)).
+          FOOTER
+          notes=$out
+          if gh release view "$tag" >/dev/null 2>&1; then
+            if [ "${{ inputs.notes_only }}" = true ]; then
+              gh release edit "$tag" --notes-file "$notes"
+              echo "Notes of $tag refreshed from $notes: $(gh release view "$tag" --json url --jq .url)"
+              echo "mode=notes" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "::error::release $tag already exists; bump verName, or run with notes_only to refresh its text"; exit 1
+          fi
+          [ "${{ inputs.notes_only }}" != true ] || { echo "::error::notes_only: release $tag does not exist yet"; exit 1; }
+          echo "mode=create" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Java
+        if: steps.meta.outputs.mode == 'create'
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "21"
+
+      # Node for the release WebUI minification (npx esbuild in module/build.gradle.kts).
+      - name: Setup Node
+        if: steps.meta.outputs.mode == 'create'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Android SDK 37, NDK 27.2
+        if: steps.meta.outputs.mode == 'create'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018" > /dev/null
+
+      - name: Build release ZIP
+        if: steps.meta.outputs.mode == 'create'
+        id: build
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon zipRelease
+          cd module/build/outputs/release
+          set -- KriZygisk-v*-release.zip
+          [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected exactly one release ZIP"; exit 1; }
+          sha256sum -c "$1.sha256"
+          echo "zip=$PWD/$1" >> "$GITHUB_OUTPUT"
+
+      # A .sha256 next to the ZIP on the same page proves no origin; this attestation does: it is
+      # signed by GitHub for this workflow run, this commit and this repository.
+      - name: Attest build provenance
+        if: steps.meta.outputs.mode == 'create'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ steps.build.outputs.zip }}
+
+      - name: Publish the release
+        if: steps.meta.outputs.mode == 'create'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          NOTES: ${{ steps.meta.outputs.notes }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "$ZIP" "$ZIP.sha256" \
+            --target "$GITHUB_SHA" --title "🧬 KriZygisk $TAG" --notes-file "$NOTES" --latest
+          gh release view "$TAG" --json url --jq .url
+
+      # Managers read update.json (module.prop updateJson). It names exactly the release just
+      # published: its version, the versionCode inside the ZIP and the ZIP's download URL.
+      # The same commit refreshes the root CHANGELOG.md (an index over docs/release-notes);
+      # if that script fails, the release and update.json still go through with a warning.
+      - name: Point update.json at this release
+        if: steps.meta.outputs.mode == 'create'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          set -euo pipefail
+          code=$(unzip -p "$ZIP" module.prop | sed -n 's/^versionCode=//p' | tr -cd '0-9')
+          [ -n "$code" ] || { echo "::error::no versionCode in the release ZIP"; exit 1; }
+          name=$(basename "$ZIP")
+          printf '{\n  "version": "%s",\n  "versionCode": %s,\n  "zipUrl": "%s",\n  "changelog": "%s"\n}\n' \
+            "$TAG" "$code" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$name" \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/CHANGELOG.md" > update.json
+          cat update.json
+          python3 .github/scripts/changelog.py || echo "::warning::CHANGELOG.md was not regenerated; run python3 .github/scripts/changelog.py"
+          git config user.name "krilikd"
+          git config user.email "240499721+krilikd@users.noreply.github.com"
+          git add update.json CHANGELOG.md
+          git commit -m "update.json: $TAG ($code)"
+          for i in 1 2 3; do
+            # master is kept only as a mirror of main: installs before v4.2 read update.json from it.
+            git pull --rebase origin main && git push origin HEAD:main && { git push -q origin HEAD:master || echo "::warning::master mirror not updated"; exit 0; }
+            sleep 5
+          done
+          echo "::error::could not push update.json"; exit 1

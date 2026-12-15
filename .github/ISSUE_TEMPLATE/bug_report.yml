@@ -1,0 +1,80 @@
+﻿name: Bug report/反馈 Bug
+description: Report errors or unexpected behavior./反馈错误或异常行为。
+labels: [bug]
+title: "[Bug] Short description/简单描述"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting issues for KriZygisk!
+        To make it easier for us to help you please enter detailed information below.
+
+        感谢给 KriZygisk 汇报问题！
+        为了使我们更好地帮助你，请提供以下信息。
+        为了防止重复汇报，标题请务必使用英文。
+
+        **Do not paste or attach logs here** (KriZygisk report, root manager log zip, bugreport): issues are public and logs carry the device model, firmware build and app names.
+        Send the log privately to [@KRILIKD_AI](https://t.me/KRILIKD_AI) (group members) or to the [Bugs topic](https://t.me/KRILIKD/3); the bot answers with a log number. Write that number below. What happens to the log: [log privacy](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/LOG_PRIVACY.md).
+
+        **请勿在此粘贴或上传日志**：issue 是公开的。请私下把日志发给 [@KRILIKD_AI](https://t.me/KRILIKD_AI)（群成员）或发到 [Bugs 话题](https://t.me/KRILIKD/3)，机器人会回复一个日志编号，请把编号填在下面。
+  - type: textarea
+    attributes:
+      label: Steps to reproduce/复现步骤
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected behaviour/预期行为
+      placeholder: Tell us what should happen/正常情况下应该发生什么
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Actual behaviour/实际行为
+      placeholder: Tell us what happens instead/实际上发生了什么
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Root implementation/Root 方案
+      description: Common root implementations include Magisk, KernelSU or APatch. Please specify your current implementation with exact version./常见的 Root 方案有 Magisk，KernelSU 以及 APatch。请注明您当前的方案以及详细版本。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: System Module List/系统模块列表
+      description: Modules installed through your root implementation manager/通过您 Root 方案的管理器所安装的模块
+      render: Shell
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: KriZygisk version/KriZygisk 版本
+      description: Don't use 'latest'. Specify actual version, otherwise your issue will be closed./不要填用“最新版”。给出具体版本号，不然 issue 会被关闭。
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Android version/Android 版本
+      description: If you are running a custom OS, please also note it./如果使用了非官方的操作系统，请一并注明。
+    validations:
+      required: true
+  - type: checkboxes
+    id: latest
+    attributes:
+      label: Version requirement/版本要求
+      options:
+        - label: I am using the [latest release](https://github.com/krilikd-factory/KriZygisk/releases/latest) or a newer build from [GitHub Actions](https://github.com/krilikd-factory/KriZygisk/actions)./我正在使用[最新发布版](https://github.com/krilikd-factory/KriZygisk/releases/latest)或 [GitHub Actions](https://github.com/krilikd-factory/KriZygisk/actions) 中更新的版本。
+          required: true
+  - type: input
+    id: log_number
+    attributes:
+      label: Log number from @KRILIKD_AI/来自 @KRILIKD_AI 的日志编号
+      description: Send the log privately to @KRILIKD_AI or to the Bugs topic of t.me/KRILIKD and write the number the bot gives you. Do not paste or attach the log itself./请私下把日志发给 @KRILIKD_AI 或发到 t.me/KRILIKD 的 Bugs 话题，并填写机器人给出的编号。请勿粘贴或上传日志本身。
+      placeholder: The number from the bot's reply/机器人回复中的编号
+    validations:
+      required: true

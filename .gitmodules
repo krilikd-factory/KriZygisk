@@ -1,0 +1,16 @@
+[submodule "loader/src/external/lsplt"]
+	path = loader/src/external/lsplt
+	url = https://github.com/JingMatrix/LSPlt
+[submodule "loader/src/external/dobby"]
+	path = loader/src/external/dobby
+	url = https://github.com/LSPosed/Dobby.git
+[submodule "loader/src/external/rv64hook"]
+	path = loader/src/external/rv64hook
+	url = https://github.com/eirv/riscv64-inline-hook.git
+[submodule "loader/src/external/bhook"]
+	path = loader/src/external/bhook
+	url = https://github.com/Nk-Be/bhook.git
+	branch = standalone
+[submodule "loader/src/external/yukiplt"]
+	path = loader/src/external/yukiplt
+	url = https://github.com/Rouyashiki/YukiPLT.git

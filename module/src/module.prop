@@ -1,0 +1,9 @@
+id=${moduleId}
+name=-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸
+version=${versionName}
+versionCode=${versionCode}
+author=𝗗𝗶𝗺𝗮_𝗞𝗿𝘆𝗹𝗼𝘃 🌙
+description=
+updateJson=https://raw.githubusercontent.com/krilikd-factory/KriZygisk/main/update.json
+banner=https://raw.githubusercontent.com/krilikd-factory/KriZygisk/main/banner.png
+managedFeatures=kernel_umount
