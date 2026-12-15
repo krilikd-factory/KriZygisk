@@ -443,7 +443,7 @@ svg {
   padding: 8px 0;
 }
 
-.setting-row > .segmented {
+.setting-row:not(.stacked) > .segmented {
   margin-left: auto;
 }
 
@@ -462,6 +462,15 @@ svg {
 .toggle-row.slim {
   min-height: 48px;
 }
+/* One muted line under a slim toggle; the whole text is in the title when it does not fit. */
+.toggle-row.slim:has(.hint) { min-height: 44px; }
+#view-settings .hint { font-size: 12px; line-height: 1.3; }
+.slim .hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#view-settings .value::before { display: none; }
 
 .toggle-row + .setting-row,
 .setting-row + .setting-row,
@@ -653,6 +662,12 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
 .tile-value[data-tone="good"] { color: var(--good); }
 .kv-value[data-tone="warn"] { color: var(--warn); }
 .kv-value[data-tone="bad"] { color: var(--bad); }
+/* Watcher counters: a row of small cells, the number large and its name under it. */
+.wt { flex-basis: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; font-weight: 600; }
+.wt > div { display: flex; flex-direction: column; align-items: center; padding: 5px 2px; border-radius: 10px; background: var(--panel); min-width: 0; }
+.wt b { font-size: 15px; }
+.wt b[data-tone="bad"] { color: var(--bad); }
+.wt span { font-size: 11px; font-weight: 400; color: var(--muted); }
 
 .note {
   margin: 10px 0 0;
@@ -685,7 +700,7 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
    long for its third puts them one under the other. */
 #view-device .button {
   flex-basis: 0;
-  padding: 6px 8px;
+  padding: 6px 4px;
   font-size: 13px;
 }
 
@@ -1109,6 +1124,17 @@ html[data-theme="dark"] .theme-toggle {
 .tile-sub:empty {
   display: none;
 }
+/* The root's version may take two lines instead of an ellipsis. */
+#v-root-sub {
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#v-root-sub:empty { display: none; }
 /* An active ASB module lights its well with an accent edge and value, in every theme. */
 .tiles .tile-asb.is-on {
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -1306,6 +1332,10 @@ details.more > summary::after {
   flex: 0 0 auto;
 }
 details.more[open] > summary::after { transform: rotate(-135deg); margin-top: 3px; }
+/* A row that opens something (the crash culprit search): the toggle-row layout, a chevron. */
+.act-row { width: 100%; border: 0; border-top: 1px solid var(--line); padding: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.act-row::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); margin-right: 6px; flex: 0 0 auto; }
+.act-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 details.more > summary .kv-value { font-size: 13px; }
 details.more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hero-safe { margin-top: 0; }
