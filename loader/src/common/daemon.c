@@ -165,7 +165,8 @@ static void map_shared_memory(void) {
     // Before the descriptor: a restart in between is seen (and remapped) at the next check.
     if (!sock_key(&g_sock_key)) memset(&g_sock_key, 0, sizeof(g_sock_key));
     int shm_fd = zkd_get_shared_memory_fd();
-    if (shm_fd < 0) return;
+    // Failed (the daemon still starting, or without memory): the next fork asks again.
+    if (shm_fd < 0) return (void) memset(&g_sock_key, 0, sizeof(g_sock_key));
     // A daemon from before v4.2 has the flag cache only: no skip map is read then.
     size_t size = fstat(shm_fd, &st) == 0 && st.st_size >= (off_t) ZKD_SHM_SIZE ? ZKD_SHM_SIZE : sizeof(struct zkd_shm_flags);
     void *mapped = mmap(NULL, size, PROT_READ, MAP_SHARED, shm_fd, 0);
@@ -175,6 +176,7 @@ static void map_shared_memory(void) {
         LOGV("zygiskd: mapped shared memory cache for ProcessFlags");
     } else {
         PLOGE("mmap shared memory cache");
+        memset(&g_sock_key, 0, sizeof(g_sock_key));
     }
     close_keep_errno(shm_fd);
 }

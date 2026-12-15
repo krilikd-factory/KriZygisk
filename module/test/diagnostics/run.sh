@@ -550,7 +550,7 @@ healthy; printf 'pfd_start=7.25\npfd_end=7.37\nboot_completed=21.04\n' > "$W/boo
 echo monitor_zygote_injected_ms=12345 >> "$W/module.prop"; st
 ok "TL4 Action: post-fs-data duration, Zygote and completion times" 'grep -q " Boot post-fs-data 120 ms, Zygote 12.3 s, completed 21.0 s " <<<"$(flat "$out")"'
 printf 'schema=1\nsamples=32\nwindow=32\nmedian_us=850\np90_us=2100\nmax_us=2500\nipc_total=90\nstatus_writes=4\nskipped_samples=3\nskip_publish_total=1\n' > "$W/launch.status"; st
-ok "LS1 Action: launch median and starts without modules" 'grep -q " App starts median 850 µs, 3 of 32 samples without modules" <<<"$(flat "$out")"'
+ok "LS1 Action: launch median and starts without a daemon request" 'grep -q " App starts median 850 µs, 3 of 32 samples without a daemon request" <<<"$(flat "$out")"'
 rm -f "$W/launch.status"; st
 ok "LS2 no launch.status: no row" '! grep -q "App starts" <<<"$(flat "$out")"'
 ok "TL5 json carries the timeline" 'run json | grep -q "\"boot_timeline.status\":{\"_mtime\":[0-9]*,\"pfd_start\":\"7.25\""'

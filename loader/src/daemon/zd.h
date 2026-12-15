@@ -267,6 +267,8 @@ bool zd_scope_allows(const char *text, size_t n, const char *id, uint32_t app);
 /// file is missing), the same answer zd_scope_allows gives READ_MODULES_UID. false (bits
 /// unspecified) when the files mention so many app ids that it would take too long.
 bool zd_scope_skip_bits(const char *const *names, size_t n, char *const sc[2], const size_t scn[2], uint8_t *bits);
+/// A scope file changed less than this ago publishes no map (zygiskd.c, the racy timestamp rule).
+#define ZD_SCOPE_RACY_NS 50000000LL
 /// Appends "<now> <line>" to dir/events.log, trimmed to its last ~16 KB past 32 KB.
 void zd_event_append(const char *dir, const char *line, uint64_t now);
 /// `dormant`: modules that asked, with zygisk/dormant, not to be loaded into apps (dormant.<id>=1).

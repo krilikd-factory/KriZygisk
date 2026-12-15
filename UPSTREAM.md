@@ -683,10 +683,14 @@ Also in v4.2, not from an upstream:
   the map came from; anything else asks the daemon as before. A module refresh, Zygote restart or
   crash guard suspension clears the map. DenyList, unmount and exclusion still come from the flag
   cache and are decided before the skip. Ids named in the scope files are computed exactly; a file
-  too big to evaluate (work cap) publishes no map.
+  too big to evaluate (work cap) publishes no map. A scope file changed less than 50 ms before the
+  daemon read it publishes no map either (git's racy timestamp rule: within one coarse clock tick a
+  second edit could keep inode, size and ctime). The map is computed outside the lock the flag cache
+  uses. The sampled launch report also re-checks `zygisk/dormant`, which skipped starts never look at.
 - Daemon identity is a full stat key of its socket, not the inode alone the design proposed: the
   daemon unlinks and binds the socket anew, and a freed inode number can come back on /data.
-  Zygote checks it before each fork and maps the new daemon's memory after a restart. Before, it
+  Zygote checks it before each fork, a USAP pool process before it specializes, and maps the new
+  daemon's memory after a restart; a failed fetch is retried at the next fork. Before, it
   kept reading the dead daemon's flag cache until Zygote itself restarted (host test
   `e2e::daemon_restart_remaps` fails on the old code with the dead daemon's flags).
 - launch.status counts `skipped_samples` and `skip_publish_total`; Action and the WebUI (Device,
