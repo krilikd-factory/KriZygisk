@@ -696,6 +696,16 @@ Also in v4.2, not from an upstream:
 - launch.status counts `skipped_samples` and `skip_publish_total`; Action and the WebUI (Device,
   config.prop watcher) show the median and the skipped share.
 
+## Upstream review after v4.2 (2026-12-15)
+
+YukiZygisk `d80f608`..`2646a0b`, ZNNext `65fbc29`..`2a3ab86`. Nothing taken; no code change.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| YukiZygisk `b1f26d1` harden child task_prctl hook against probing | - | The kernel part (random prctl option and cookie, merged auth fast path, endpoint VMA proof, LSM teardown order) is their LKM; KriZygisk has no kernel part, and an option chosen so the hook cannot be probed is detection hiding, out of scope. The userspace part follows that ABI or adds an acquire fence before the seqlock re-check. KriZygisk's two seqlock readers (`shm_lookup`, `zkd_skip_lookup` in `loader/src/common/daemon.c`) already fence before the re-check, and their early exits fall back to the daemon instead of retrying. |
+| YukiZygisk `2646a0b` keep VMA padding flags, mm_users contention in text remap | - | Their LKM's clean text VMA remap (declined with `623f8ff` in the v3.9 review). KriZygisk does not remap library text. |
+| ZNNext `2a3ab86` match loader mappings exactly | - | Their Rust daemon's `is_loader_map_path`; KriZygisk's daemon does not read maps. The ptracer's `libzygisk.so` lookup (`ptracer.cpp`) uses the range only in modes where no other copy can be mapped (a fresh `app_process` at entry; standalone re-arm stops if any copy is mapped), and then collects by dev+inode. `has_library_mapped` must keep matching a `(deleted)` copy, and another Zygisk's `libzygisk.so` would pass an exact name test too. |
+
 ## Updating the hook engines (manual workflow)
 
 Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,
