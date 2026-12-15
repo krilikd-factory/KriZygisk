@@ -71,6 +71,15 @@ const I18N = {
     denylist_hint_2: "Размонтировать и загружать модули",
     dmesg_log: "Логи в dmesg",
     dmesg_log_hint: "Ключевые события сохраняются в журнале ядра",
+    anonymous_memory_hint: "Если интерфейс системы не запускается — выключите первым",
+    custom_linker_hint: "Встроенный загрузчик ELF, при сбое — системный",
+    detach_init_hint: "После загрузки init отпускается — меньше нагрузки",
+    crash_protection_hint: "Модуль, уронивший Zygote, выключается до перезагрузки",
+    zygisk_only_hint: "Модули Zygisk Next не загружаются",
+    canary_hint: "Новый модуль сначала работает без system_server",
+    set_engine: "Движок",
+    set_protect: "Защита",
+    set_protect_fmt: "{n} из 4 вкл.",
     ms_loaded: "Загружен",
     ms_dlopen_failed: "Не загрузился",
     ms_no_entry: "Нет точки входа",
@@ -83,6 +92,9 @@ const I18N = {
     suspended_banner: "{names}: уронил Zygote или system_server, отключён до перезагрузки",
     rejected_banner: "{names}: не зарегистрировался в Zygisk API как надо. Вероятно, модуль для другого Zygisk (например, только ReZygisk) или другой версии API: обновите его или спросите автора",
     report_button: "Отчёт в «Загрузки»",
+    report_short: "Отчёт",
+    copy_short: "Копировать",
+    selftest_short: "Проверка 10\u00a0с",
     report_saved: "Отчёт сохранён в «Загрузки»",
     report_failed: "Не удалось собрать отчёт",
     report_slow: "Отчёт ещё собирается — проверьте папку «Загрузки» через минуту",
@@ -165,8 +177,13 @@ const I18N = {
     watch_last: "Последнее перечитывание",
     watch_reloads: "Перечитываний",
     watch_events: "События",
-    watch_reloads_fmt: "всего {t} · применено {s} · без изменений {u} · ошибок {e}",
-    watch_events_fmt: "объединено {c} · переполнений {o} · перерегистраций {r}",
+    wc_total: "всего",
+    wc_applied: "применено",
+    wc_unchanged: "без изм.",
+    wc_errors: "ошибок",
+    wc_merged: "объединено",
+    wc_overflows: "переполн.",
+    wc_rewatches: "перерег.",
     watch_hint: "Обновляется при открытии страницы и по кнопке «Обновить»; в фоне ничего не работает.",
     wm_inotify: "События (inotify)",
     wm_degraded: "Без наблюдателя: чтение при каждом запросе",
@@ -210,6 +227,7 @@ const I18N = {
     cancel: "Отменить",
     canary: "Пробный запуск новых модулей",
     bis_btn: "Найти сбойный модуль",
+    bis_hint: "Выключает модули по очереди, чтобы найти тот, что роняет приложение",
     bis_pick: "Какое приложение падает?",
     bis_ask: "Запустите приложение. Упало? (осталось проверить: {n})",
     yes: "Да",
@@ -254,6 +272,15 @@ const I18N = {
     denylist_hint_2: "Unmount and load modules",
     dmesg_log: "Log to dmesg",
     dmesg_log_hint: "Key events are kept in the kernel log",
+    anonymous_memory_hint: "If the system UI does not start, turn this off first",
+    custom_linker_hint: "Built-in ELF loader; the system one if it fails",
+    detach_init_hint: "init is released after boot: less load",
+    crash_protection_hint: "A module that crashed Zygote is off until reboot",
+    zygisk_only_hint: "Zygisk Next modules are not loaded",
+    canary_hint: "A new module first runs without system_server",
+    set_engine: "Engine",
+    set_protect: "Protection",
+    set_protect_fmt: "{n} of 4 on",
     ms_loaded: "Loaded",
     ms_dlopen_failed: "Failed to load",
     ms_no_entry: "No entry point",
@@ -266,6 +293,9 @@ const I18N = {
     suspended_banner: "{names}: crashed Zygote or system_server, off until reboot",
     rejected_banner: "{names}: did not register with the Zygisk API correctly. Probably made for another Zygisk (e.g. ReZygisk only) or another API version: update it or ask its author",
     report_button: "Save report to Downloads",
+    report_short: "Report",
+    copy_short: "Copy",
+    selftest_short: "Check 10\u00a0s",
     report_saved: "Report saved to Downloads",
     report_failed: "Could not create the report",
     report_slow: "The report is still being built — check Download in a minute",
@@ -348,8 +378,13 @@ const I18N = {
     watch_last: "Last reload",
     watch_reloads: "Reloads",
     watch_events: "Events",
-    watch_reloads_fmt: "{t} total · {s} applied · {u} unchanged · {e} errors",
-    watch_events_fmt: "{c} merged · {o} overflows · {r} re-watches",
+    wc_total: "total",
+    wc_applied: "applied",
+    wc_unchanged: "unchanged",
+    wc_errors: "errors",
+    wc_merged: "merged",
+    wc_overflows: "overflows",
+    wc_rewatches: "re-watches",
     watch_hint: "Updated when the page opens and when you tap Reload; nothing runs in the background.",
     wm_inotify: "Events (inotify)",
     wm_degraded: "No watcher: read on every request",
@@ -393,6 +428,7 @@ const I18N = {
     cancel: "Cancel",
     canary: "Trial run for new modules",
     bis_btn: "Find the crashing module",
+    bis_hint: "Switches modules off in turns to find the one that crashes an app",
     bis_pick: "Which app crashes?",
     bis_ask: "Launch the app. Did it crash? ({n} left to check)",
     yes: "Yes",
@@ -475,7 +511,8 @@ function setTheme(theme) {
 document.addEventListener("DOMContentLoaded", () => {
   [1, 2].forEach((slot) => {
     $("t" + slot).outerHTML = TOGGLES.filter((x) => x[3] === slot).map(([name, , on]) =>
-      `<label class="toggle-row slim" for="${toggleId(name)}"><span class="strong" data-i18n="${name}"></span>` +
+      `<label class="toggle-row slim" for="${toggleId(name)}"><span class="toggle-text"><span class="strong" data-i18n="${name}"></span>` +
+      (I18N.ru[name + "_hint"] ? `<span class="hint" data-i18n="${name}_hint"></span>` : "") + "</span>" +
       `<input id="${toggleId(name)}" type="checkbox" role="switch"${on ? " checked" : ""}><span class="switch" aria-hidden="true"></span></label>`).join("");
   });
   updateThemeButtons();
@@ -557,7 +594,7 @@ document.addEventListener("DOMContentLoaded", () => {
     refresh(true);
   });
   TOGGLES.forEach(([name, key]) => {
-    $(toggleId(name)).addEventListener("change", (event) => saveToggle(event.target, key || name));
+    $(toggleId(name)).addEventListener("change", (event) => saveToggle(event.target, key || name).then(renderSetHero));
   });
   $("denylist-mode-select").addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-mode]");
@@ -640,6 +677,9 @@ function applyTranslations() {
   $$("[data-i18n-aria]").forEach((element) => {
     element.setAttribute("aria-label", t(element.getAttribute("data-i18n-aria")));
   });
+  $$("[data-i18n-title]").forEach((element) => {
+    element.title = t(element.getAttribute("data-i18n-title"));
+  });
   $$("#lang-select button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.lang === currentLang));
   });
@@ -657,6 +697,7 @@ function updateDenylistButtons() {
     button.setAttribute("aria-pressed", String(button.dataset.mode === currentDenylistMode));
   });
   $("denylist-mode-hint").textContent = t(`denylist_hint_${currentDenylistMode}`);
+  renderSetHero();
 }
 
 // A tap on button `id` runs diagnostics.sh <command> once (the button is off until it returns)
@@ -700,6 +741,16 @@ function updatePltEngineButtons() {
   $$("#plt-engine-select button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.engine === currentPltEngine));
   });
+  renderSetHero();
+}
+
+// Settings hero: the engine, the DenyList mode and how many of the four Settings switches are on.
+function renderSetHero() {
+  $("v-set-engine").textContent = ({ yukiplt: "YukiPLT", bytehook: "ByteHook", lsplt: "LSPlt" })[currentPltEngine];
+  $("v-set-deny").textContent = t(`denylist_mode_${currentDenylistMode}`);
+  $("v-set-protect").textContent = t("set_protect_fmt", { n: TOGGLES.filter((x) => x[3] === 1 && $(toggleId(x[0])).checked).length });
+  // The whole hint as a tooltip, for a line cut short by the width.
+  $$(".slim .hint").forEach((h) => { h.parentNode.parentNode.title = h.textContent; });
 }
 
 function setTab(tab) {
@@ -1431,7 +1482,8 @@ function renderOverview() {
   const rootName = normalizeRootName(root.root);
   const split = rootName && rootName !== "Unknown" && rootText.startsWith(rootName + " ");
   $("v-root").textContent = split ? rootName : rootText;
-  tileSub("v-root").textContent = split ? rootText.slice(rootName.length + 1) : "";
+  // "3.4.2-402-g4db69eac (uapi: 6)" -> "3.4.2-402-g4db69eac · uapi 6", up to two lines.
+  tileSub("v-root").textContent = split ? rootText.slice(rootName.length + 1).replace(/\s*\(uapi:\s*(\d+)\)/, " · uapi $1") : "";
   const romText = formatRomInfo(rom);
   $("v-rom").textContent = romText || "Android";
   renderAsb(snapshot.asb || {});
@@ -1629,12 +1681,12 @@ function renderWatch(w) {
   const error = code(w.last_error);
   $("v-watch-last").textContent = t(`wr_${result}`) + (error && error !== "none" ? ` · ${t(`we_${error}`)}` : "");
   $("v-watch-last").dataset.tone = result === "error" ? "bad" : "";
-  $("v-watch-reloads").textContent = mode ? t("watch_reloads_fmt", {
-    t: count(w.reload_total), s: count(w.reload_success), u: count(w.reload_unchanged), e: count(w.reload_error),
-  }) : "-";
-  $("v-watch-events").textContent = mode ? t("watch_events_fmt", {
-    c: count(w.coalesced_events_total), o: count(w.overflow_total), r: count(w.rewatch_total),
-  }) : "-";
+  // count() gives digits or "-", the names come from I18N: safe as markup.
+  const cells = (list) => (mode ? list.map(([k, v]) => `<div><b${k === "wc_errors" && v !== "-" && +v > 0 ? ' data-tone="bad"' : ""}>${v}</b><span>${t(k)}</span></div>`).join("") : "-");
+  $("v-watch-reloads").innerHTML = cells([["wc_total", count(w.reload_total)], ["wc_applied", count(w.reload_success)],
+    ["wc_unchanged", count(w.reload_unchanged)], ["wc_errors", count(w.reload_error)]]);
+  $("v-watch-events").innerHTML = cells([["wc_merged", count(w.coalesced_events_total)], ["wc_overflows", count(w.overflow_total)],
+    ["wc_rewatches", count(w.rewatch_total)]]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1816,7 +1868,8 @@ function renderApps() {
 
   list.innerHTML = apps.map((app) => {
     const title = app.label || app.pkg;
-    const initial = (title.replace(/^[^A-Za-z0-9\p{L}]+/u, "").charAt(0) || "?").toUpperCase();
+    // Without a label the last package segment gives the letter: "com.x.telegram" -> "T", not "C".
+    const initial = ((app.label || app.pkg.split(".").pop()).replace(/^[^A-Za-z0-9\p{L}]+/u, "").charAt(0) || "?").toUpperCase();
     const shared = groupOf(app).length - 1;
     const locked = isLocked(app);
     let note = "";

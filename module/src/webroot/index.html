@@ -127,6 +127,11 @@
           <div class="hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-set"/></svg></div>
           <h2 class="hero-title" id="h-settings" data-i18n="settings"></h2>
         </div>
+        <div class="hero-rows">
+          <div class="status-row"><span class="label" data-i18n="set_engine"></span><span class="value" id="v-set-engine">-</span></div>
+          <div class="status-row"><span class="label">DenyList</span><span class="value" id="v-set-deny">-</span></div>
+          <div class="status-row"><span class="label" data-i18n="set_protect"></span><span class="value" id="v-set-protect">-</span></div>
+        </div>
       </div>
       <section class="card" aria-labelledby="h-settings">
         <div class="setting-row stacked">
@@ -194,9 +199,9 @@
           <span class="switch" aria-hidden="true"></span>
         </label>
         <div class="actions">
-          <button type="button" class="button" id="btn-report" data-i18n="report_button"></button>
-          <button type="button" class="button" id="btn-copy" data-i18n="copy_info"></button>
-          <button type="button" class="button" id="btn-selftest" data-i18n="selftest"></button>
+          <button type="button" class="button" id="btn-report" data-i18n="report_short" data-i18n-aria="report_button" data-i18n-title="report_button"></button>
+          <button type="button" class="button" id="btn-copy" data-i18n="copy_short" data-i18n-aria="copy_info" data-i18n-title="copy_info"></button>
+          <button type="button" class="button" id="btn-selftest" data-i18n="selftest_short" data-i18n-aria="selftest" data-i18n-title="selftest"></button>
         </div>
         <p class="hint note mono" id="v-report"></p>
         <details class="more">
@@ -204,8 +209,8 @@
           <div class="kv">
             <div class="kv-row"><span class="label" data-i18n="watch_mode"></span><span class="kv-value" id="v-watch-mode">-</span></div>
             <div class="kv-row"><span class="label" data-i18n="watch_last"></span><span class="kv-value" id="v-watch-last">-</span></div>
-            <div class="kv-row"><span class="label" data-i18n="watch_reloads"></span><span class="kv-value" id="v-watch-reloads">-</span></div>
-            <div class="kv-row"><span class="label" data-i18n="watch_events"></span><span class="kv-value" id="v-watch-events">-</span></div>
+            <div class="kv-row"><span class="label" data-i18n="watch_reloads"></span><div class="wt" id="v-watch-reloads">-</div></div>
+            <div class="kv-row"><span class="label" data-i18n="watch_events"></span><div class="wt" id="v-watch-events">-</div></div>
           </div>
           <p class="hint note" data-i18n="watch_hint"></p>
         </details>
@@ -228,7 +233,7 @@
           <span class="switch" aria-hidden="true"></span>
         </label>
         <i id="t2"></i>
-        <button type="button" class="button" id="btn-bisect" data-i18n="bis_btn"></button>
+        <button type="button" class="toggle-row slim act-row" id="btn-bisect"><span class="toggle-text"><span class="strong" data-i18n="bis_btn"></span><span class="hint" data-i18n="bis_hint"></span></span></button>
       </section>
 
       <div class="app-tools">

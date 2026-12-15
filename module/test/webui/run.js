@@ -150,7 +150,7 @@ async function open(browser, opt) {
   // ---- no stray English in RU
   {
     const { p, ctx } = await open(browser, { wait: 500 });
-    const allow = /^(bit|root|KriZygisk|Zygisk|Zygote|ZN|Root|KernelSU|ABI|SDK|Android|PLT|YukiPLT|ByteHook|LSPlt|Liquid|Glass|ASB|AutoSystemBoost|DenyList|system_server|dmesg|UID|inotify|resetprop|OnePlus|ColorOS|config\.prop|spoof\.prop|packages\.list|UTF|NUL|RU|EN|ro\.[a-z_.]+|ksud|LSPosed|ZN Module|Developers|someone|Riru|module|surfaceflinger|arm64|android15|gabcdef|kri|abc1234|release|com\.[a-z_.]+|org\.[a-z_.]+)$/;
+    const allow = /^(bit|root|KriZygisk|Zygisk|Zygote|ZN|Root|KernelSU|ABI|SDK|Android|PLT|YukiPLT|ByteHook|LSPlt|Liquid|Glass|ASB|AutoSystemBoost|DenyList|system_server|dmesg|UID|inotify|resetprop|OnePlus|ColorOS|config\.prop|spoof\.prop|packages\.list|UTF|NUL|RU|EN|ro\.[a-z_.]+|ksud|LSPosed|ZN Module|Developers|someone|Riru|module|surfaceflinger|ELF|init|Next|arm64|android15|gabcdef|kri|abc1234|release|com\.[a-z_.]+|org\.[a-z_.]+)$/;
     const bad = await p.evaluate((allowSrc) => {
       const allowRe = new RegExp(allowSrc);
       const out = [];
@@ -561,6 +561,48 @@ async function open(browser, opt) {
     ok(r === 'All systems working' && st.join() === '3,1', `exec(cmd) only: refused once, then run once: ${st} ${r}`);
     await o.ctx.close();
   }
+  // ---- Settings, Device, Apps layout (U1-U5)
+  {
+    const W = 'schema=1\nwatcher_mode=inotify\nwatcher_watch_state=active\nreload_total=9\nreload_success=5\nreload_unchanged=1\nreload_error=3\ncoalesced_events_total=7\noverflow_total=0\nrewatch_total=2\n';
+    for (const lang of ['ru', 'en']) {
+      const { p, ctx, errs } = await open(browser, { width: 412, height: 915, wait: 400, storage: { 'krizygisk.lang': lang },
+        status: { config: 'plt_engine=lsplt\ndenylist_mode=1\nanonymous_memory=1\ncustom_linker=0\n', watch: W,
+          root: 'root=KSUN\nversion_text=ksud 3.4.2-402-g4db69eac (uapi: 6)\n' } });
+      await p.click('.tabbar button[data-tab="settings"]');
+      const s1 = await p.evaluate(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; };
+        const row = (id) => { const e = document.getElementById(id), r = e.parentElement; const cs = getComputedStyle(r); const b = r.getBoundingClientRect();
+          return box(e).join() === [Math.round(b.left + parseFloat(cs.paddingLeft)), Math.round(b.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight))].join(); };
+        return { seg: row('plt-engine-select') && row('denylist-mode-select'), hero: ['v-set-engine', 'v-set-deny', 'v-set-protect'].map((id) => document.getElementById(id).textContent).join('|'),
+          hints: [...document.querySelectorAll('#view-settings .slim .hint')].map((h) => h.textContent && h.closest('label').title === h.textContent).join() };
+      });
+      const want = lang === 'ru' ? 'LSPlt|Без модулей|2 из 4 вкл.' : 'LSPlt|No modules|2 of 4 on';
+      ok(s1.seg && s1.hero === want && s1.hints === 'true,true,true,true', `Settings (${lang}): full-width segments, hero rows, a hint under each switch ` + JSON.stringify(s1));
+      await p.click('label[for="anonymous-memory"] .switch'); await p.waitForTimeout(150);
+      const after = await p.evaluate(() => document.getElementById('v-set-protect').textContent);
+      ok(after === (lang === 'ru' ? '1 из 4 вкл.' : '1 of 4 on'), `Settings (${lang}): the count follows a switch ` + after);
+      await p.click('.tabbar button[data-tab="device"]');
+      const d = await p.evaluate(() => {
+        const cells = (id) => [...document.querySelectorAll(`#${id} > div`)].map((c) => c.querySelector('b').textContent + (c.querySelector('b').dataset.tone || '') + '/' + c.querySelector('span').textContent).join(' ');
+        const lines = (e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; };
+        return { rel: cells('v-watch-reloads'), ev: cells('v-watch-events'), root: document.getElementById('v-root').textContent + ' ' + document.getElementById('v-root-sub').textContent,
+          btn: ['btn-report', 'btn-copy', 'btn-selftest'].map((id) => { const e = document.getElementById(id); return `${e.textContent}=${lines(e)}=${e.getAttribute('aria-label') === e.title && e.title.length > e.textContent.length}`; }).join(' ') };
+      });
+      const wr = lang === 'ru' ? '9/всего 5/применено 1/без изм. 3bad/ошибок' : '9/total 5/applied 1/unchanged 3bad/errors';
+      const we = lang === 'ru' ? '7/объединено 0/переполн. 2/перерег.' : '7/merged 0/overflows 2/re-watches';
+      ok(d.rel === wr && d.ev === we, `Device (${lang}): watcher counters as cells, errors marked ` + JSON.stringify(d));
+      ok(d.root === 'KSUN 3.4.2-402-g4db69eac · uapi 6', `Device (${lang}): root tile version with uapi ` + d.root);
+      const wb = lang === 'ru' ? 'Отчёт=1=true Копировать=1=true Проверка 10\u00a0с=1=true' : 'Report=1=true Copy=1=true Check 10\u00a0s=1=true';
+      ok(d.btn === wb, `Device (${lang}): short one-line buttons, the full text in title and aria-label ` + d.btn);
+      await p.click('.tabbar button[data-tab="apps"]'); await p.waitForTimeout(200);
+      const a = await p.evaluate(() => ({ av: [...document.querySelectorAll('#app-list .avatar')].map((x) => x.textContent).join(''),
+        bis: document.querySelector('#btn-bisect .hint').textContent, w: Math.round(document.getElementById('btn-bisect').getBoundingClientRect().width), cw: Math.round(document.getElementById('btn-bisect').parentElement.clientWidth) }));
+      ok(/^[A-Z]+$/.test(a.av) && a.av.includes('A') && a.av.includes('O') && a.bis === (lang === 'ru' ? 'Выключает модули по очереди, чтобы найти тот, что роняет приложение' : 'Switches modules off in turns to find the one that crashes an app') && a.cw - a.w < 40,
+        `Apps (${lang}): avatar from the last package segment, full-width bisect row with a hint ` + JSON.stringify(a));
+      ok(!errs.length, 'no page errors: ' + errs);
+      await ctx.close();
+    }
+  }
   // ---- the status command's shell blocks, run in sh with stand-in getprop / uname / ksud
   {
     const { execFileSync } = require('child_process');
@@ -625,7 +667,7 @@ async function open(browser, opt) {
       await c.ctx.close(); return r;
     };
     let r = await tap({ clip: 'ok', statusText: { code: 0, stdout: STATUS_TEXT } });
-    ok(r.cmds.join() === 'sh /data/adb/modules/zygisksu/diagnostics.sh status' && r.clip.length === 1 && r.clip[0] === STATUS_TEXT.trim() && r.toast === 'Copied' && !r.err && !r.busy && r.label === 'Copy information',
+    ok(r.cmds.join() === 'sh /data/adb/modules/zygisksu/diagnostics.sh status' && r.clip.length === 1 && r.clip[0] === STATUS_TEXT.trim() && r.toast === 'Copied' && !r.err && !r.busy && r.label === 'Copy',
       'Copy information: one status call, its text in the clipboard ' + JSON.stringify(r));
     // The Action text never carries the exclusion list (diagnostics.sh status reads no config.prop;
     // tested in module/test/diagnostics): the copy adds nothing of its own.
@@ -637,7 +679,7 @@ async function open(browser, opt) {
     r = await tap({ clip: 'ok', statusText: { code: 1, stdout: '' } });
     ok(r.err && !r.clip.length, 'no status text: nothing copied, an error toast ' + JSON.stringify(r));
     r = await tap({ clip: 'ok', statusText: { code: 1, stdout: 'KriZygisk v3.2\nResult: error\n' }, storage: { 'krizygisk.lang': 'ru' } });
-    ok(r.clip[0] === 'KriZygisk v3.2\nResult: error' && r.toast === 'Скопировано' && r.label === 'Скопировать сведения', 'status exit 1 (something broken) is still copied, ru ' + JSON.stringify(r));
+    ok(r.clip[0] === 'KriZygisk v3.2\nResult: error' && r.toast === 'Скопировано' && r.label === 'Копировать', 'status exit 1 (something broken) is still copied, ru ' + JSON.stringify(r));
   }
   // ---- loading, error, empty states
   {
@@ -699,7 +741,7 @@ async function open(browser, opt) {
     await p.click('.tabbar button[data-tab="settings"]');
     r = await p.evaluate(() => ({ ov: document.getElementById('view-overview').hidden, st: !document.getElementById('view-settings').hidden, apps: document.getElementById('view-apps').hidden,
       dev: document.getElementById('view-device').hidden, cur: document.querySelector('.tabbar [aria-current="page"]').dataset.tab, hints: document.querySelectorAll('[aria-labelledby="h-settings"] .hint').length }));
-    ok(r.ov && r.st && r.apps && r.dev && r.cur === 'settings' && r.hints === 1, 'the Settings tab shows only the settings: ' + JSON.stringify(r));
+    ok(r.ov && r.st && r.apps && r.dev && r.cur === 'settings' && r.hints === 5, 'the Settings tab shows only the settings: ' + JSON.stringify(r));
     await p.click('label[for="custom-linker"] .switch'); await p.waitForTimeout(200);
     ok(await p.evaluate(() => window.__cmds.some((c) => /custom_linker=1/.test(c))), 'a settings switch writes at once');
     await p.click('.tabbar button[data-tab="overview"]');
