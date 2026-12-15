@@ -1,0 +1,27 @@
+KriZygisk
+Copyright (C) 2025-2026 krilikd (https://github.com/krilikd) and KriZygisk contributors
+
+KriZygisk is a modified version of NyaZygisk, which is a modified version of NeoZygisk.
+It is free software under the GNU General Public License v3.0 (see LICENSE). Every
+copyright and license notice of the work it is based on is kept in the source files. The
+full commit history up to 15.12.2026, with every original author, is kept on the branch
+history-2026-12-15 of this repository and in the release tags.
+
+Based on
+  NyaZygisk   https://github.com/HSSkyBoy/NyaZygisk   NkBe (HSSkyBoy)        GPL-3.0
+  NeoZygisk   https://github.com/JingMatrix/NeoZygisk JingMatrix             GPL-3.0
+  Zygisk Next (open-source era) by Nullptr and 5ec1cff, from which NeoZygisk grew
+
+Modified by krilikd since 2025: KRILIKD exec gate client, crash protection and boot guard,
+module status and diagnostics, the WebUI, the installer, size work and the other changes
+listed in UPSTREAM.md and docs/CHANGELOG.md, with dates in that history.
+
+Third-party code in this repository keeps its own license: Dobby, LSPlt (LSPosed), YukiPLT,
+ByteHook (bhook), rv64hook, xz-embedded. See each submodule or directory for its license.
+
+Names and logos. As an additional term under section 7(e) of the GPL-3.0 for the
+material added in this repository, the license grants no right to use the names
+AutoSystemBoost, ASB, KriZygisk, KRILIKD or KRILIKD FACTORY, or their logos and banners,
+for a modified version. A modified version must not be presented as an official build
+or use these names as its own name; it may say truthfully that it is based on this
+project. The code itself stays free under the GPL.

@@ -1,0 +1,38 @@
+Processing 'framework.jar'...
+Opened 'framework.jar', DEX version '039'
+Class #1210           -
+  Class descriptor  : 'Lcom/example/Decoy;'
+  Access flags      : 0x0001 (PUBLIC)
+  Superclass        : 'Ljava/lang/Object;'
+  Direct methods    -
+    #0              : (in Lcom/example/Decoy;)
+      name          : 'nativeForkSystemServer'
+      type          : '(J)I'
+      access        : 0x010a (PRIVATE STATIC NATIVE)
+      code          : (none)
+Class #1211           -
+  Class descriptor  : 'Lcom/android/internal/os/Zygote;'
+  Access flags      : 0x0011 (PUBLIC FINAL)
+  Superclass        : 'Ljava/lang/Object;'
+  Direct methods    -
+    #0              : (in Lcom/android/internal/os/Zygote;)
+      name          : '<init>'
+      type          : '()V'
+      access        : 0x10002 (PRIVATE CONSTRUCTOR)
+    #1              : (in Lcom/android/internal/os/Zygote;)
+      name          : 'nativeForkAndSpecialize'
+      type          : '(III[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I'
+      access        : 0x010a (PRIVATE STATIC NATIVE)
+      code          : (none)
+    #2              : (in Lcom/android/internal/os/Zygote;)
+      name          : 'nativeForkSystemServer'
+      type          : '(II[II[[IJJ)I'
+      access        : 0x010a (PRIVATE STATIC NATIVE)
+      code          : (none)
+    #3              : (in Lcom/android/internal/os/Zygote;)
+      name          : 'nativeSpecializeAppProcess'
+      type          : '(II[II[[IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Z[Ljava/lang/String;[Ljava/lang/String;ZZZ[J[J)V'
+      access        : 0x010a (PRIVATE STATIC NATIVE)
+      code          : (none)
+Class #1212           -
+  Class descriptor  : 'Lcom/android/internal/os/ZygoteInit;'

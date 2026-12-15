@@ -1,0 +1,671 @@
+# KriZygisk upstream and provenance
+
+KriZygisk is an independent fork. It is not an upstream release and is not endorsed by the
+upstream authors.
+
+| | |
+|---|---|
+| Fork repository | https://github.com/krilikd-factory/KriZygisk |
+| Fork base (default branch `master`) | `8612bc4599278de89cc093b51d42c1c864bec9c4` (tree `0140ef3a34fb349d853d9b1a5c81817c8923c262`) |
+| Direct parent | NyaZygisk by NkBe — https://github.com/HSSkyBoy/NyaZygisk (also published as Nk-Be/NyaZygisk) |
+| Original project | NeoZygisk by JingMatrix — https://github.com/JingMatrix/NeoZygisk |
+| Base version | NyaZygisk v2.6; KriZygisk versions: `v2.6-kri.1`, then its own line from `v2.7` |
+| License | GNU GPL v3.0 (unchanged; see `LICENSE`). Copyright stays with the original authors for their code. |
+
+## Intentional differences
+
+1. **Identity.** Name, version suffix, ZIP names (`KriZygisk-…-release.zip` / `-debug.zip`
+   with `.sha256` sidecars), CI display names and log greetings say KriZygisk.
+   - The module id stays `zygisksu`. It is the Zygisk family's shared id: Zygisk Next, NeoZygisk
+     and NyaZygisk all use it, and other modules and tools look for it. With one id, installing
+     KriZygisk replaces an installed family member instead of running next to it.
+   - The work directory stays `/data/system_de/nyazygisk`. That is an inherited storage and
+     protocol namespace, not branding: the daemon, injector, monitor and WebUI share it, and
+     existing `config.prop` files live there.
+   - Internal compatibility names stay as they are: `libzygisk.so`, `zygisk-ptrace*`, the
+     Zygisk API exports, the `NeoZygiskWebUi` bridge, the ZN socket/protocol and the companion
+     credentials and ACK.
+2. **Own update channel and banner, none of upstream's.** The upstream `updateJson` and remote
+   banner are removed. From v2.7 `module.prop` points at this repository's `update.json`
+   (rewritten by the Release workflow for each published release) and `banner.png`.
+3. **`config.prop` watcher.** The one-second `stat()` loop is replaced by an inotify watcher
+   with a blocking `poll()` and no timeout.
+   - The watcher coalesces bursts and recovers from directory delete/recreate and from
+     `IN_Q_OVERFLOW`.
+   - Reloads are transactional: last-known-good is kept on any read or parse error.
+   - A generation guard keeps a stale answer out of the process-flag cache.
+   - If inotify is unavailable, the daemon falls back to per-request reads instead of a timer.
+   - Status is written to `watcher.status`.
+   - Source: `loader/src/daemon/config_watch.c` and `exclude.c` (was `zygiskd/src/config_watch.rs`,
+     `exclude.rs`, `cache_guard.rs`). Host tests: `loader/test/zygiskd_host`.
+4. **No automatic property spoofing.** The inherited `spoof.prop` path (applying every
+   `key=value`, including bootloader, verified-boot, vbmeta, warranty, OEM-unlock and build
+   identity overrides, plus a random vbmeta digest fallback) is no longer run.
+   - An existing `spoof.prop` is kept on disk but not read.
+   - The only property writer is the opt-in, OFF-by-default "Safe resetprop for OnePlus"
+     (`module/src/safe-resetprop.sh`). It uses a fixed allowlist, a device gate and a boot
+     gate, never creates a property, and reads back every write.
+   - Mock tests: `module/test/safe-resetprop/run.sh`.
+   - It is not a root, Zygisk, bootloader or attestation hiding feature.
+5. **Installer conflict check.** Another enabled Zygisk implementation under its own id
+   (ReZygisk/MeowZygisk/BreZygisk, YukiZygisk, OnyxZygisk) stops the install with instructions.
+   Nothing is disabled or removed automatically. MeowZygisk is named as such (it keeps the id
+   `rezygisk`), with the warning that its installer marks KriZygisk for removal.
+6. **WebUI.** Full Russian translation; Russian is the default when nothing was chosen. Three
+   themes in the header: AMOLED dark, light and Liquid Glass (translucent blurred surfaces over
+   a still backdrop, dark text palette; no animation, no canvas). The page draws edge to edge
+   (it requests KernelSU's `insets.css` and pads by `--window-inset-*` / `env()`), so the
+   manager no longer paints a grey strip above it. The WebUI shows watcher and safe-resetprop
+   status (refreshed only on open and on manual refresh).
+   - Styled after AutoSystemBoost's WebUI: capsule switches, mint-to-cyan accents, washed cards
+     and ASB's floating navigation dock.
+   - Two languages: Russian (default) and English. Chinese and Arabic (with its right-to-left
+     layout) were dropped later at the owner's request.
+   - The device card shows AutoSystemBoost (version, enabled/disabled/pending removal, and
+     whether its Zygisk part is installed or parked), read from its `module.prop` and marker
+     files only.
+
+7. **ASB integration and lighter launches.**
+   - The status files in the work directory are a documented read-only interface:
+     - `module.prop`: `monitor_status`, `zygote_<abi>_status`, `daemon_<abi>_status`;
+     - `watcher.status`;
+     - `safe-resetprop.status`.
+   - AutoSystemBoost reads them for its device page and `asbdiag`.
+   - Per-process hook and ZN-plan logs are debug-only in release builds (LOGD / `debug!`). Warnings and errors are unchanged.
+8. **Module card.** The status reads `[🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote 64-bit ✅]`. The parser strips both this form and the old `[Monitor: ...]` form. The static description is empty, so the card shows only that status block.
+
+9. **ZN `pltHook` (`loader/src/injector/zn_hook.cpp`).** Host tests:
+   `loader/test/zn_hook_host/run.sh` builds the real `zn_hook.cpp` with the pinned LSPlt and
+   YukiPLT sources for x86_64 Linux (plain and ASan/UBSan). ByteHook and Dobby are not
+   exercised there. Each change below has a test that failed before it:
+   - **Image identity.** A chain is keyed by the load, not only by (dev, inode): the ELF
+     header's address and file offset, found by checking the header's PT_LOAD layout
+     against the mappings. Two libraries stored uncompressed in one APK no longer share a
+     chain (before: the second hook "succeeded" without patching its own GOT).
+   - **Reload.** A chain whose slot no longer routes to it (library dlclosed and reloaded at
+     the same address) is dropped without writing, and the new hook is installed. Chains of
+     unmapped images are reaped. On the LSPlt path such an address is refused afterwards,
+     because LSPlt keeps per-address backup state for the old load.
+   - **Original published valid.** Before a first hook the trampoline slot is pre-filled with
+     the value the GOT holds, so `*original` is callable as soon as it is published (before:
+     a thread still inside a handler from an earlier chain could jump to null; LSPlt path:
+     the GOT switched before `*original` was filled).
+   - **LSPlt requests.** Requests carry the header's file offset and are committed against
+     the load's own mappings, so LSPlt matches and dequeues them in the same call (before: an
+     unmatched request stayed queued with a pointer to a dead stack slot and later patched
+     another load). A failed commit rolls back slots that already hold the replacement.
+     LSPlt now reads `/proc/self/maps` once per hook instead of twice.
+   - **Lifecycle.** A no-execmem chain handed from YukiPLT to LSPlt is unwound through LSPlt
+     to the value LSPlt recorded, then restored by YukiPLT, so no private GOT copy or moved
+     page stays mapped after the last unhook.
+   - Anonymous and custom-linker images get an explicit "unsupported" error.
+10. **LSPlt** is pinned to upstream `a89012e` (was `2cfb537`): `DT_ANDROID_REL(A)` is decoded as
+   packed relocations (before: GLOB_DAT imports in APS2 tables were not found), plus the
+   anonymous-continuation fix `9df80d4`. ByteHook is unchanged; YukiPLT was later moved from
+   `289d10b` to `192e931` (see "YukiPLT 192e931" below).
+
+11. **Kernel-level hiding (`loader/src/daemon/kernel_hiding.c`).** On KernelSU with SUSFS the kernel
+   unmounts module traces per app at setuid. The daemon detects SUSFS once per boot (`ksu_susfs`
+   or `susfs` in `/data/adb/ksu/bin`, `show version`, 2 s timeout), keeps `kernel_umount` on instead
+   of turning it off, and sets two private process flags: `PROCESS_KERNEL_HIDING` (bit 25, Zygote is
+   not scanned or unmounted) and `PROCESS_KERNEL_UNMOUNTS` (bit 24, this uid is on the manager's
+   umount list, so no clean-namespace switch). Both are in `PRIVATE_MASK`; modules never see them.
+   KriZygisk's own exclusion list, `webview_zygote` and `FORCE_DENYLIST_UNMOUNT` keep the switch.
+   `kernel_hiding=auto|on|off` in `config.prop`; status in `kernel_hiding.status`; WebUI tile.
+   Host tests: `loader/test/zygiskd_host/test_kh.c`.
+
+12. **C port, stage 1: `loader/src/common` (`*.c`).** The daemon client, socket and descriptor
+   I/O, the line reader, `kernel_keeps_ptrace_message`, `DlopenMem` and the `__cxa_demangle` stub
+   are C (C API in `zkd_daemon.h`, `zkd_socket.h`, `zkd_misc.h`). `daemon.hpp`, `files.hpp`,
+   `dl.hpp` and `misc.hpp` are thin inline C++ wrappers, so the injector and the ptracer are
+   unchanged for now; they move to C in later stages. The unused `parse_int` and the internal-only
+   `socket_utils.hpp` are gone. `loader/test/common_host/run.sh` runs 73 scenarios against a fake
+   daemon (every request byte, passed descriptor, timeout and log line) with the C sources and with
+   the C++ sources of `36da78a`, and requires identical transcripts; the C build also runs under
+   ASan + UBSan.
+
+13. **Lighter build and launches.**
+   - `zygiskd` uses `anyhow` without its `std` feature: errors and their context are unchanged,
+     but std's backtrace symbolizer (gimli, addr2line, rustc_demangle, libunwind) is no longer
+     linked; panics already abort without unwinding. arm64 `zygiskd` 359,968 -> 231,880 bytes.
+   - Release builds ship the WebUI without indentation, blank lines and comments (line by
+     line, so every line break stays); the WebUI test suite runs against that output too.
+   - Zygote reads `config.prop` once right before a fork or specialize; the new process answers
+     the custom-linker and anonymous-memory questions for every module it loads from that copy
+     instead of opening the file again per module (`take_config_snapshot`, `clean.cpp`).
+   - Installed on arm64 (binaries, scripts, WebUI): 1,017,399 -> 871,909 bytes.
+
+14. **Crash protection, module results, diagnostics** (ideas from YukiZygisk, Apache-2.0;
+   the code here is our own). `loader/src/daemon/crash_guard.c`: inotify on /data/tombstones, strict
+   attribution (Zygote or system_server; frame `#00`, or the first non-libc frame of an abort)
+   by ELF build id, suspension per boot id in `crash_protection.status`. Module results arrive
+   once per start/refresh through `PROCESS_WANT_MODULE_REPORT` (bit 23) and `ReportModuleLoads`;
+   `modules.status` feeds the WebUI. `denylist_mode` (`loader/src/daemon/settings.c`), `dmesg_log`.
+   `module/src/diagnostics.sh` (+ `action.sh`, `boot-completed.sh`): previous-boot evidence,
+   Action output, report export on request. Tests: `loader/test/zygiskd_host` (crash guard, settings),
+   `module/test/diagnostics/run.sh` (ash and mksh), WebUI suite.
+
+15. **Thread quiesce for inline hooks, public atexit fallback.** `loader/src/injector/quiesce.cpp`:
+   Dobby's only write to live code (`DobbyCodePatch`, wrapped with `-Wl,--wrap`) runs for a hooked
+   function while every other thread is held in a real-time signal handler outside the patched
+   bytes; a thread found inside makes it retry (5 attempts). Nothing is allocated while threads
+   are held (getdents64 on a stack buffer), held threads free themselves after 1 s, and a thread
+   that does not answer in 50 ms (it blocks the signal) means the patch is written as before.
+   Single-threaded processes skip it. Chained hooks never patch code (atomic slot stores) and need
+   none of this. `clean_libc_trace` falls back to libc's public `__cxa_atexit`/`__cxa_finalize`
+   compaction when the private table or its lock cannot be used. Tests:
+   `loader/test/quiesce_host/run.sh` (plain and ASan/UBSan).
+
+16. **KRILIKD exec gate client** (`loader/src/ptracer/monitor_impl.cpp`, `ExecGateHandler`). With
+   `/dev/krilikd_exec_gate` (KRILIKD kernel, `CONFIG_KRILIKD_EXEC_GATE`, protocol in the kernel
+   repo's `docs/krilikd-exec-gate.md`) the monitor watches the Zygote binary (and hyos_spawner on
+   64-bit), arms the gate and does not seize init. For each `exec <pid>` it seizes the held task,
+   requests a stop, releases it, and runs the unchanged identification and injector hand-off
+   from the `PTRACE_EVENT_STOP` (the same point `PTRACE_EVENT_EXEC` used to be). Start/stop map
+   to arm/disarm; the kernel's safe mode makes the monitor fall back to tracing init.
+   Before arming it sends `version 1`: a gate that answers `EPROTONOSUPPORT` is not used (init
+   tracing instead); a gate from before that command answers `EINVAL` and speaks protocol 1.
+   `exec_gate=off` disables it. `monitor_mode` records the mode.
+
+17. **Lighter daemon, round two.** No float parsing (`/proc/uptime` read as whole seconds), no
+   `serde_json` (the one `modules_list` array is written by hand, same bytes; host-tested), no
+   helper processes at start (`uname()`, `lsetxattr()` and `chmod()` instead of running `uname`,
+   `chcon` and `chmod`), `-Zlocation-detail=none` for release (panics abort anyway). arm64
+   `zygiskd` 272,776 -> 246,392 bytes. The connection workers are an elastic pool
+   (`loader/src/daemon/pool.c`): two block with no timeout when idle, up to sixteen under a burst,
+   extras leave after 30 s idle (host tests: growth, bound, shrink, full queue).
+
+18. **v2.7: short version, lighter at rest, ordered WebUI.**
+   - `module.prop` carries `version=v2.7` (debug: `v2.7-debug`); the build number and commit stay
+     in the ZIP name, `versionCode` and the logs. The WebUI also shortens older long versions.
+   - The daemon parks one worker instead of two (every request is short; a second one starts
+     a worker at once). Its own threads (workers, config watcher, crash guard) get 256 KiB
+     stacks instead of std's 2 MiB; threads that run module code keep the default.
+   - Freed heap goes back to the kernel at idle points (bionic `mallopt` M_PURGE_ALL/M_PURGE,
+     looked up at run time because it is API 26+): the daemon after start, after a module
+     rescan and when a burst's extra workers leave; the monitor after each Zygote hand-off and
+     after it stops tracing init. Host test: small stacks run jobs, the retire hook fires once
+     per extra worker.
+   - WebUI overview: component states side by side, then modules, then device facts as one
+     list; the safe-resetprop result and the config watcher fold under a summary that keeps
+     their state visible. A memory line shows the PSS of KriZygisk's own processes (monitor,
+     daemon, companions), read once per open/refresh.
+   - From a field report (v2.6-kri.1, exec gate, SUSFS, both experimental switches on): the
+     monitor reads "Exec gate" instead of "Tracing" when `monitor_mode=exec_gate`
+     (`module.prop` keeps `tracing` for compatibility); the hints of "Anonymous memory" and
+     "Custom linker" say what they cost (a private copy of module code in every app; the
+     library staying loaded in apps); the report says why its log section is empty (the log
+     buffer turned over since boot) and keeps the `krizygisk:` kernel-log lines (`dmesg.txt`).
+
+19. **Boot guard (safe mode).** A field report: a bootloop on v2.6-kri.1 until the root manager
+   disabled the whole module after four reboots (the tester later found the ROM/kernel combination
+   bootloops on its own). `diagnostics.sh` now counts boots in a row that ran KriZygisk and never
+   reached boot-completed; after two, `post-fs-data.sh` (`guard`) starts the next boot without
+   Zygisk, and the later stages (`safe-now`) stay out too. The evidence of the failed boots is kept
+   (`prev_boot`), the card and the runtime status say "Safe mode", the WebUI shows it with a "Try
+   again" button (`guard-clear`), and a reinstall clears it. Boots in safe mode do not count;
+   `boot_guard=0` turns the guard off. Crash protection (item 14) still handles a single module
+   that crashes Zygote; the guard covers what it cannot attribute. Tests:
+   `module/test/diagnostics/run.sh` (ash and mksh), WebUI suite.
+
+20. **Smaller install, folded WebUI cards (v2.7).** The release WebUI is minified with esbuild
+   (pinned, UTF-8 kept; the line-based squeeze is the fallback without node), the KernelSU bridge
+   is merged into `script.js`, the favicon is inlined, installed shell scripts ship without
+   whole-line comments, and the `spoof-props.sh` shim is gone (the loader runs
+   `safe-resetprop.sh boot` itself). The WebUI's modules and device cards are folded buttons with
+   a one-line digest (a suspended module opens its card); settings come before the device card.
+   Later: the two are buttons in one row under the settings, each opening its panel below the
+   row; the PLT hook engine heads the settings; the language is a header menu next to the theme
+   switch; the tab bar says "Apps".
+21. **module.prop lines after an empty description.** The monitor joined the first line after an
+   empty `description=` onto it, so `managedFeatures=kernel_umount` showed inside the card text
+   and the manager did not see it (from v2.7 also `updateJson` and `banner`). Every following line
+   now keeps its own line, and a description that is only `key=value` (left by the old monitor)
+   is split back out.
+22. **No `procfs` / `proc-maps` crates.** The daemon read one file through `procfs`
+   (`/proc/<pid>/mountinfo`, four fields) and did not use `proc-maps` at all.
+   `mountinfo` (now in `loader/src/daemon/settings.c`) parses it with procfs's rules (fields as written, "none"/"" is no
+   source, one malformed line fails the read), host-tested and compared with procfs on real
+   mountinfo. arm64 `zygiskd` 246,280 -> 231,000 bytes; the arm64 install is 877 KiB in bytes.
+
+23. **C port, stage 2: the daemon (`loader/src/daemon`).** `zygiskd` is C now, built by the
+   loader's CMake with its flags; the Rust crate, its `cargo-ndk` build and the Rust CI steps
+   are gone (the last Rust daemon is `ac79dd9`). One C file per former Rust module, same
+   protocol (all 16 actions, peer checks, replies, the shared-memory cache with its generation
+   guard), same files (`watcher.status`, `modules.status`, `crash_protection.status`,
+   `kernel_hiding.status`, `zn_modules_state`), same paths, argv conventions, log tags and
+   levels (Info in release, everything in debug). It ships as `bin/<abi>/zygiskd` stripped, with
+   a gnu-debuglink to `module/build/symbols/<variant>/<abi>/zygiskd.debug` and now a build id.
+   `loader/test/zygiskd_host/run.sh` runs the 72 cases of the former `zygiskd/hosttest`
+   translated one to one, plus 13 end-to-end cases (the whole daemon on the host, driven by the
+   loader's own client, with real companions), plain and under ASan + UBSan. arm64 `zygiskd`
+   229,976 -> 81,792 bytes.
+
+24. **ELF symbol resolvers without libc++ hash tables (size stage 3).** `ElfParser::ElfImage`
+   (`common/elf_parser.cpp`, inherited) answers its `.symtab` lookups by scanning `.symtab`
+   (defined FUNC/OBJECT with a size, first match) instead of building an `unordered_map`, and
+   `znn::ElfImage` (`common/elf_util.cpp`) de-duplicates names with `qsort` instead of an
+   `unordered_set`: same answers, no allocation per lookup image. Difference: when several
+   `.symtab` symbols share a prefix, `findSymbolNameByPrefix` returns the first in `.symtab`
+   order (before: hash order). No submodule changed. `loader/test/elf_sym_host/run.sh` compares
+   both resolvers with the b2c6b9c sources on fixtures and system libraries, 64- and 32-bit.
+   Release `libzygisk.so` and the monitor ship without `.comment`. arm64 `libzygisk.so`
+   320,272 -> 313,768 bytes.
+25. **Size stage 4.** The ZN hook chain tables (`zn_hook.cpp`) are a sorted linked list
+   (`include/zn_chain.hpp`, same key order and lookups as the `std::map` they replace; checked by
+   `loader/test/zn_chain_host`), chains grow at the front without `vector::insert`, and the
+   zygiskd client's module and ZN plan lists are sized up front. The release `index.html` is
+   minified tag by tag in the packaging (unquoted attributes, no whitespace between block tags;
+   `module/test/webui/html_min.js`). No submodule changed. arm64 `libzygisk.so` 313,768 ->
+   310,584 bytes, `index.html` 15,756 -> 14,798.
+
+## Credits
+
+NeoZygisk — JingMatrix and contributors. NyaZygisk — NkBe and contributors. KriZygisk adds the
+changes above on top of their work. Crash protection, per-module results, the DenyList mode,
+the diagnostics bundle, the dmesg mirror and the module-callback exception boundary (v3.9) follow
+ideas of YukiZygisk (Rouyashiki developers, Apache-2.0, https://github.com/Rouyashiki/YukiZygisk);
+no YukiZygisk code is included. The daemon's fallback for kernels without `memfd_create` (v4.0)
+follows an idea of ZNNext (https://github.com/VeryBaaad/ZNNext, `65fbc29`); no ZNNext code is
+included.
+
+## YukiPLT 192e931 (from `289d10b`)
+
+The `loader/src/external/yukiplt` submodule (Apache-2.0, Rouyashiki, authorship and notices
+unchanged) moved from `289d10b40254e43546400ab80f5ec84b23d71134` to
+`192e93119f14a52a7d28065834c8cddd6af01217`, the same pin as NyaZygisk `b376c83` ("bump YukiPLT to
+192e931", a gitlink-only change). The range holds three upstream commits:
+
+- `a811e6c` riscv64 support for NDK r30+ / API 37+ (explicit `R_RISCV_64` function-address
+  references). Not active here: NDK stays 27.2.12479018 and riscv64 does not link YukiPLT
+  (rv64hook / LSPlt fallback unchanged); the riscv64 `libzygisk.so` is byte-identical.
+- `bb32ba7` anchored negative load bias, safe ELF virtual-address resolution, narrowed
+  version tags, stricter PT_LOAD / PT_DYNAMIC / RELRO / relocation-table checks.
+- `192e931` zero-extends 32-bit `Elf32_Dyn::d_un.d_val` (signed in Bionic) before widening, so a
+  value with the high bit set is no longer a false integer overflow (ARM32 only; arm64's
+  `Elf64_Dyn` value is unsigned).
+
+`YUKIPLT_C_ABI_VERSION` stays 1; `YUKIPLT_C_FUNCTION_SELECTOR` now names
+`YUKIPLT_C_TYPE_NATIVE_FUNCTIONS`, which is `JUMP_SLOT | GLOB_DAT` on arm64, arm32 and x86_64
+(checked at compile time with the NDK), so the effective mask of KriZygisk's callers is the
+same. No KriZygisk source changed. Checks: `loader/test/zn_hook_host/run.sh all` gives the same
+74 PASS / 2 XFAIL (LSPlt mremap window) per case before and after, with no sanitizer finding;
+YukiPLT's own regressions pass 73/73 at `289d10b` and 76/76 at `192e931`. Release
+`libzygisk.so`: arm64-v8a +48 bytes, armeabi-v7a +512, x86_64 +288, riscv64 unchanged.
+This is a correctness update; no speed or memory change is claimed, and no device run of the
+new ELF cases was made.
+
+
+## Action output, automatic OnePlus resetprop, cover (after `da63dff`)
+
+KriZygisk-only changes, no upstream code involved:
+
+- Action (`diagnostics.sh status`): written for KernelSU Next's Action screen, which shows stdout
+  as one wrapped monospace text, drops stderr and renders no ANSI. A summary comes first (one row
+  per check with a plain `+ ! x ? -` marker), then notes, then the log tail apart, and the overall
+  result again as the last line; Russian follows the system locale. All rows go through one awk
+  process at the end. Exit status 1 only when something is broken.
+- Safe resetprop for OnePlus runs by itself once per boot after `sys.boot_completed`
+  (boot-completed.sh, or the Magisk `resetprop -w` chain): lock, one pass, no wait loop, no
+  config switch, skipped in Safe mode, read back with both resetprop and getprop. The WebUI card
+  and its strings are gone; the Action shows the last pass.
+- `banner.png`: the first cover's name and icon at the same size, lowered, with a clearer helix,
+  drawn from `docs/banner/build_svg.py`; `docs/banner/preview.js` lists overlaps over 24 card
+  shapes. It is served from `main` via the `banner=` URL and is not in the module ZIP.
+- `docs/perf/`: an owner-run, read-only measurement pass for comparing providers on the phone.
+
+## Release init after boot (from NyaZygisk 166423e, reworked)
+
+NyaZygisk `166423e` (PR #85) added an opt-in `detach_init_after_boot`: once Zygote is injected
+and system_server is up (and hyos_spawner on HyperOS), the monitor stops tracing PID 1, so init's
+`TracerPid` is 0 for the rest of the uptime. Its stop path also interrupts and releases stub
+parents and pre-exec candidates instead of only init. KriZygisk takes both, with two changes:
+
+- **A Zygote restart is still caught.** Before releasing init the monitor opens a `pidfd` on the
+  single injected Zygote of its ABI and waits on it in the event loop (no polling). When that
+  Zygote exits, init is traced again at once and a live attach (`rearm`) covers a Zygote init
+  forked before the seize, now and 3 s later. Without a `pidfd`, or with more than one Zygote,
+  init is not released. NyaZygisk loses Zygote restarts after the detach.
+- **Not used with the KRILIKD exec gate**, which never traces init in the first place.
+- `monitor_status=detached` (`monitor_stop_reason=detached after boot`, `monitor_mode` file
+  `ptrace_init_detached`) reads as a running monitor in the card, the WebUI, the Action screen
+  and AutoSystemBoost. `zygisk-ptrace ctl detach` asks for the same checks by hand.
+
+## Logcat and heap hygiene (2026-12; heap part from ReZygisk bfa54ef)
+
+A detector (Duck Detector, "Logcat leaks") read `V/zygisk-core64: modules unloaded: 4/4` from
+its own process. After specialization an app process writes to logcat under the app's uid, and
+an app may read its own entries back.
+
+- **Release builds write nothing to logcat once an app process is specialized.** `logging.hpp`
+  wraps LOGI/LOGW/LOGE/LOGF (and PLOGE) in a check of the weak `kz_log_quiet`, which
+  `hygiene.cpp` defines and `run_modules_post()` sets for APP_SPECIALIZE. LOGV/LOGD were already
+  compiled out of release. Zygote, system_server, the monitor and the daemon log as before; debug
+  builds (`ZYGISK_DEBUG`) keep every line, so a debug build will still show this hit.
+- **Freed heap is wiped** (ReZygisk `bfa54ef`, "zero all heap allocation on realloc and free"):
+  libzygisk links with `-Wl,--wrap=free -Wl,--wrap=realloc`; `hygiene.cpp` clears
+  `malloc_usable_size()` bytes before the real `free()`, and `realloc()` either keeps the block
+  or moves it and wipes the old one. Only libzygisk's own calls (and its static libraries) are
+  wrapped. Module paths, names and config strings no longer stay readable in freed heap.
+- Not taken: ReZygisk `4aff785` (get_loaded_libraries EACCES) and `2c1d0df` (high-address VMAs
+  in the CSOLoader library collect) are about ReZygisk's own loader. NyaZygisk after `166423e`:
+  WebUI redesign (`7adc3d7`) and docs (`9150d9c`) only. BreZygisk: no public source.
+
+## Module ABI: is_top_app and the optional fields (2026-12)
+
+`AppSpecializeArgs_v3` carried a loader-private `fds_to_close` before `fds_to_ignore`, and API
+v3-v5 modules receive the struct as is, so every optional field a module read was one slot off:
+`is_top_app` read `is_child_zygote` (never true for an app), `pkg_data_info_list` read
+`is_top_app`, the `mount_*` flags read their neighbours. Field evidence: an AutoSystemBoost
+module saw 732 spawns and not one top app. `fds_to_close` now sits after every public field
+(in `AppSpecializeArgs_v5`), and `module.hpp` asserts at compile time that each public field is
+where `zygisk::AppSpecializeArgs` puts it.
+
+## More logcat hygiene (2026-12)
+
+- The hook libraries (LSPlt, bytehook, YukiPLT, Dobby, rv64hook) log under their own tags,
+  outside `logging.hpp`; their `__android_log_*` calls now go through `kz_ext_log_*` in
+  `hygiene.cpp`, silent once `kz_log_quiet` is set (bytehook's lazy init prints a line even with
+  debug off). `elf_util.cpp` logs through `logging.hpp` instead of its own `ZNNloader` tag.
+- The report's `logcat.txt` comes with `logcat.meta` (exit code, buffer size and first line,
+  log.tag props), and reads the whole buffer, so an empty capture says why.
+
+## NyaZygisk 32d89ac, a0f25b0, 6372f53, 34d188f (2026-12)
+
+- **Neutral memfd names (`32d89ac`), taken.** Module memfds are `runtime-ext` (Zygisk) and
+  `native-ext` (ZN) instead of `zygisk-module` / `zn-module`, the shared flag cache is
+  `gfxstats-cache` instead of `zygisk-shm`, the `DlopenMem` fallback name is
+  `/memfd:runtime-ext` instead of `/jit-cache-zygisk`, and the ZN stub slab memfd is
+  `data-code-cache` instead of ART's own `jit-cache`. Our `dl.c` is C, so the names live once
+  in `zkd_misc.h` (with the C++ aliases of upstream's `dl.hpp`) and as macros in `loader/src/daemon/zygiskd.c`.
+  `spoof_module_maps()` matches the full `/memfd:<name>` prefixes; the old needles are dropped,
+  since daemon and loader always ship and start together. `spoof_rwx_test` gains upstream's
+  check that a real `/memfd:jit-cache` RWX mapping is left alone.
+- **hyos_spawner scrub (`a0f25b0`), taken.** `entry()` drops our solist record, scrubs libc's
+  atexit table and anonymizes `libzygisk.so` in the spawner; the forked child repeats the maps
+  pass (plus the module memfds) before `onAppSpecialized` (after it until `5ae11b5`, below). Ours also holds the custom linker's
+  image lock across `fork()` in the HYOS `pthread_atfork` handlers, because the child pass takes
+  that lock and must not inherit it held by a thread that is not there.
+- **TracerPid PLT hooks (`6372f53`), removed as upstream.** The open/openat/close/read hooks on
+  five runtime libraries were restored in every app child before app code runs (same
+  `restore_plt_hook()` as upstream), apps read `/proc/self/status` through their own PLTs or
+  syscalls, and KriZygisk never ptraces Zygote or apps (init only; not at all with the exec gate
+  or after `detach_init_after_boot`). Nothing in the config, WebUI or diagnostics used them.
+- **inotify for config.prop and packages.list (`34d188f`), packages.list part only.** The
+  config.prop half is covered by our watcher (section 3 above), which has no timed fallback;
+  upstream's 2 s fallback poll, `exclude::init(work_dir)` and stat-skipping in `lookup()` are not
+  taken. New: `config_watch` also watches `packages.list`'s directory, on a second inotify
+  descriptor, so a PMS rewrite reconciles at once instead of on the next cache miss (an app id
+  handed to another package kept its cached answer until then). Best effort: if that watch is
+  unavailable the lazy check covers it as before; `watcher.status` shows `app_list_watch`.
+  Upstream's `magisk.rs` `MetadataExt` change is only for its in-crate host tests and is not
+  needed by our host tests.
+
+## NyaZygisk after 32d89ac (2026-12)
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `aeac50d` fix(hyos): restore spawner specialization hooks in forked app children | The forked app child takes the two spawner hooks (`selinux_android_setcontext`, `pthread_setname_np`) out before `onAppSpecialized`, the way each went in: LSPlt back to the original value (LSPlt then returns the image's own GOT pages), or `inlineUnhook`. Dobby's code write is replaced by ours (`quiesce::patch_code`, still under the thread freeze): a refused `mprotect` writes nothing and fails the hook instead of faulting, `inlineHook` rolls a half-made hook back, `inlineUnhook` reports a refused restore and leaves the target routed to the relocated original. After the last unhook the chain's two stubs point at the function itself. | The `MADV_DONTNEED` restore of the patched page. It drops the whole private page, so anything else written to that page (another hooker's patch, a relocation) would be lost with it, and telling that apart needs a compare against the file from inside the patch path. A refused restore is reported as failed instead. riscv64 (rv64hook, no Dobby) keeps its own patching. |
+| `cb3a741` perf(zn): defer PLT stub slab allocation until multi-module chaining | A PLT hook that is alone on its slot is written straight into the GOT and its module gets the real function as the original: no stub pair, no slab (YukiPLT and LSPlt chains). The second module on the slot brings the stubs; the first keeps the real function as its unhook token, and any unhook order works from then on. `stubSlabCount()` for the tests. | The upgrade through LSPlt: upstream hands a slot YukiPLT owns to LSPlt (corrected in `5ae11b5`). Here YukiPLT gives the slot up and takes it again in one compare-and-swap (`yukiRetarget`), so the slot never holds the real function or a foreign handler on the way, and LSPlt's `mremap` window is not opened. ByteHook chains keep the stub pair from the first hook: ByteHook can only move a slot by unhooking it first. `read_config_value()`: `config.prop` already has one reader here (first line wins, as before; upstream's takes the last). |
+| `b047cab` test(loader): document unmap residency invariants and add PLT/W^X tests | The cases, as `zn_hook_host` tests on the real YukiPLT and LSPlt and a ByteHook stand-in: zero slabs for a single hook and after its unhook, the lazy upgrade, no writable+executable mapping, every unhook order of three modules, a second unhook by the real function refused. | `zn_hook_test.cpp` and its chroot runner (our host harness covers the same code with the engines pinned), and the comments, which describe upstream's residency rules. |
+| `5ae11b5` fix(zn,hyos,zygiskd): keep PLT backend ownership on multi-hook upgrade, harden COW discard, and fix hyos/inotify races | The HyperOS app child anonymizes its maps before the `onAppSpecialized` callbacks instead of after them, so a thread a module starts there cannot be writing to pages that are being moved. PLT: YukiPLT keeps a slot it owns in all three places upstream names (the upgrade to stubs, a chain kept in the GOT when there is no executable memory for stubs, and the head unhook of such a chain), by the same give-up-and-retake as above instead of upstream's unhook and re-hook, which leaves the real function in the slot in between. LSPlt takes over only when YukiPLT cannot retake the slot, and then the chain stays in the GOT. | ByteHook without stubs (engine `bytehook`, no executable memory, two modules on one slot) still hands the slot to LSPlt as before: staying in ByteHook means unhook and re-hook with the real function in the slot in between, and the real engine cannot run in the host tests. LSPlt's copy of that GOT page stays mapped afterwards (`bytehook_direct_chain/standin` prints it). The `memcmp` after `MADV_DONTNEED`: we do not have that restore (see `aeac50d`). `zygiskd.rs` flushing the flag cache on the watcher's first pass: our C daemon caches no answer before the watcher has delivered its first batch (`g_cache_allowed`). `g_direct_inline_targets` in `hasActiveHooks()`: an inline hook can only be made by a loaded ZN module, and loading one already keeps `libzygisk.so` resident (`g_zn_resident`), so nothing here depends on it. |
+| `a4c3e23` build(bhook): switch to HSSkyBoy/bhook main, pin static no-ShadowHook options, ignore own library | After `bytehook_init` succeeds, `libzygisk.so` asks ByteHook to leave its own ELF alone (`bytehook_add_ignore` with the path `dladdr` gives), so ByteHook's dlopen monitor does not rewrite our own GOT; the host shim has the function. The three `BYTEHOOK_*` CMake options are set explicitly, with `-Oz` after bhook's flags, so a later bhook bump keeps the static, ShadowHook-free, size-optimized build. +224 bytes in arm64 `libzygisk.so` (+192 armv7, +288 x86_64), inside the size budget, no 4 KiB block more. | The bhook move from `Nk-Be/bhook` `025976e` to `HSSkyBoy/bhook` `4e0559b`. Measured here: +1520 bytes arm64 and +880 armv7 in `libzygisk.so`, one 4 KiB block more on arm64, over the size budget, and bhook's own -Os/-Oz and recorder switches pay none of it back (LTO already folds the recorder and the logs away). What it changes for us: without ShadowHook, arm64 now also hooks `dlclose` in every loaded library (one more GOT entry per library while the ByteHook engine is in use), the CFI/bytesig constructors still run at load (they only become `pthread_once`), and the page size is read lazily. ByteHook is an engine chosen by hand (`plt_engine=bytehook`), its hooks are single-caller on libraries already loaded, so the extra `dlclose` monitor buys little here. Revisit if a bhook fix that matters for single hooks lands on that branch. |
+
+Paid for in the same binaries: `config.prop` has one reader (`config_prop.hpp`) instead of three,
+Dobby's own `DobbyCodePatch` is no longer linked, riscv64 does not read the engine choice it
+cannot follow, and the two places where YukiPLT writes a value over a handler share one helper.
+
+## NyaZygisk 12-05 (`0840a99`, `f1e7add`, `ee71991`)
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `0840a99` fix(loader,zygiskd): isolate cached mount namespaces and sync CacheMountNamespace | The daemon's helper child makes its whole copy a slave (`MS_SLAVE \| MS_REC` on `/`, raw `mount` syscall, so no new import) right after `unshare(CLONE_NEWNS)`, for Root and Clean: an unshared copy of a shared mount is a peer of the original, so the Clean copy's unmounts reached the requester's namespace (and init's, where they are peers); a slave still receives what init mounts later. `CacheMountNamespace` answers one byte once Root, then Clean, are cached (0 when refused or failed), and `zkd_cache_mount_namespace` waits for it and returns whether it came, so system_server's first app fork cannot race the snapshots. Zygote keeps its mounts (per-process Clean setns instead) when a trace is shared without a master; that rule and the two older ones (font overlay, `/product`) moved to the header `injector/zygote_unmount.hpp`. Host tests: `e2e::clean_namespace_unmount_stays_inside` (a shared parent with a module mount below; fails without the slave step), `e2e::module_dir_and_namespaces` and the Root child need the answer byte, `common_host` `cache_ns_ack` / `cache_ns_refused` / `cache_ns_no_answer`, `loader/test/zygote_unmount_host` (new, in CI). | The check that Zygote shares init's mount namespace (`stat` of `/proc/self/ns/mnt` and `/proc/1/ns/mnt`): opening init's `ns` entry needs a ptrace-read check on init (`init:file read` for Zygote), which neither stock policy nor our `sepolicy.rule` grants, so on an enforcing phone the `stat` fails and the check never fires; granting it would widen Zygote's access to init for a case the shared-trace rule already covers where the traces are shared. The client's own warning on a 0 answer: the daemon logs the refusal or failure. |
+| `f1e7add` fix(zygiskd): cache Magisk DB and packages.list to prevent boot IPC timeouts | Under Magisk, `GetProcessFlags` no longer starts `magisk --sqlite` up to three times and `pm list packages --uid` (a Java VM) per uid. `magisk.c` keeps one snapshot: the requester package, the uids granted root and the DenyList packages (three queries, each needing the one before it, so a fork without a `denylist` table still answers), read again only when the stat fingerprint of `magisk.db` or `magisk.db-wal` changed. The DenyList's app ids come from `packages.list` through the exclusion list's resolver (one listed package of a shared uid puts the uid on it, in every user), recomputed when `packages.list` changes. `zd_run_capture` returns nothing for a tool that did not exit with 0 (APatch's `apd -V` goes through it too), so a failed query keeps the last good snapshot; before the first one, Magisk answers go into no shared cache. The cache is flushed when an answer may have changed (`zd_root_generation` joins the exclusion generation), and under Magisk it is used only while `/data/adb` is watched: the packages.list descriptor also watches `magisk.db*` there (`IN_MODIFY`, as magiskd keeps the file open), `magisk_db_watch` in `watcher.status`. Manager: the requester while installed, else the detected variant's package, else any known manager package (official, alpha, kitsune). Host tests: `magisk::*` (a fake `magisk` that counts its calls: no spawn when nothing changed, a reinstalled DenyList app without a query, a failed query keeps the answers and blocks the first cache, the variant fallback), `e2e::magisk_db_change_clears_cached_flags`, `e2e::unread_magisk_db_is_not_cached`, `tests::magisk_db_watch_batches_on_change`, `tests::classify_list_magisk_db_prefix`. | The 32-thread, 512 KB worker pool (ours grows on demand). The `/data/data` and `packages.list` fallbacks for the manager's uid: from SDK 25, our minimum, `/data/user_de/0` exists. The `-journal` fingerprint: a rollback journal ends in a write of `magisk.db` itself (a journal still wakes the watcher, which then finds no change). Upstream's `magisk` path search (`PATH` as before). |
+| `ee71991` fix(webui): track live app process start ticks for exclusion pending-restart badges | - | All of it. Our "Restart app" badge marks a toggle that differs from what `config.prop` held when the page opened. Upstream's version reads `/proc/<pid>/stat` of the user apps and checks again on an active-tab timer (a timed poll, kept out of KriZygisk), with ~300 more lines of WebUI script installed for every ABI. What it fixes (a stopped app also gets the badge, and the badge stays until the page is reopened) is cosmetic: an app reads the list at its next start either way. |
+
+Size, installed (release, against `origin/master`): arm64-v8a 579,729 -> 579,641 bytes, armeabi-v7a
+432,613 -> 432,117, x86_64 628,681 -> 628,345, riscv64 524,817 -> 524,393; the 4 KiB blocks stay
+157/121/169/143. `zygiskd` -152 / -544 / -416 / -456 bytes, `libzygisk.so` +64 / +48 / +80 / +32.
+Paid for in the daemon: one gate table says who may send each request and what a refused peer
+reads, with one log line, instead of 13 checks in the handlers (the text is the same, except that
+`CacheMountNamespace` no longer prints the pid and `GetProcessFlags` prints the peer instead of the
+uid); the two companion loops share one `serve()`; the DenyList reuses the exclusion list's
+resolver; fingerprints compare with `memcmp`.
+
+## NyaZygisk v2.7 and after (`2ad3aba`..`75d111d`, 2026-12-06/07)
+
+NyaZygisk is GPL-3.0 like KriZygisk, so code may be taken with attribution; what is taken below
+is ported into our C/C++ code and says where it came from.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `2ad3aba` fix(webui): honor `[hidden]` on pending-restart badges | - | Not affected: our `.badge` sets no `display`, so the `hidden` attribute already hides the "Restart app" badge. |
+| `0712cae` feat(init_bridge): 4-ABI PLT/GOT init lifecycle bridge (`libsys_bridge.so`) | - | A resident library in init (PID 1) that rewrites init's `exec*`/`wait*` GOT slots and reports over an abstract socket, so init need not be traced. KriZygisk already lets init go: the KRILIKD exec gate (kernel, no tracing at all) and `detach_init_after_boot` (init released once Zygote is injected, Zygote watched by pidfd, init traced again when it dies). A fault in code inside init reboots the phone, the bridge is a fifth library on every ABI (size budget), and it needs an extra SELinux rule for init. |
+| `b0e1477` ZN native service injection (`TraceMode::ZN_OTHER`, `GetZnFilePlan`, FD bootstrap) | Part 3: `hook_entry` fails cleanly. `HookContext::hook_plt()` reports a missing `libandroid_runtime.so` or a slot LSPlt did not take; `hook_entry` then restores what was hooked and `entry()` skips the ZN modules and the late Zygote trigger, instead of a Zygote that forks apps with only some of the four hooks. | Parts 1-2: ZN modules in native services other than Zygote (`name=`/`path=` targets other than `zygote` in `zn_modules.txt`, APEX path canonicalisation for them). This is the one real gap against NyaZygisk v2.7 and Zygisk Next: KriZygisk loads ZN modules only where libzygisk runs (Zygote, its apps, system_server, HyperOS's spawner), and a module asking for, say, `surfaceflinger` is listed but not loaded. Doing it needs injection into services init starts (only seen while init is traced; the exec gate watches `app_process` only), the bootstrap Bionic of early services (`75d111d`), and module files every service domain can read. Upstream's ~3,000 lines (Rust and C++) do not fit the installed-size budget as they are, and an injection fault in a boot service can stop the boot. Planned as its own stage, behind a switch, with emulator e2e. |
+| `039786d` monitor lifecycle, `zn_modules` services, stage/rearm races | The rearm race, found here independently from e2e (`bd4d843`): rearm leaves a Zygote that is stopped or traced, and a failed live attach sends no `SIGCONT`. Module scripts we fan out (`service.sh`/`post-fs-data.sh` of modules the manager does not run) now go through the root manager's busybox (KernelSU, APatch, Magisk) with `ASH_STANDALONE=1`, then `/system/bin/sh`, as the managers run them. `late-load` no longer rearms twice. | The init bridge backend and `ZygoteRecovery` (our pidfd watch and timed restart check do this), `zn_modules` services (above). The service-stage rearm on KernelSU/APatch is kept: it is the safety net for `persist.sys.zygote.early`, and rearm is idempotent even during an injection now. |
+| `b1be5ad` packaging of `libsys_bridge`, `init_agent` switch | - | Follows `0712cae`. |
+| `3ef92be`, `449a26b`, `1bb0d70` | - | Upstream's version, branch name and domain. |
+| `187ed36`, `8da7777`, `49fc083`, `5eb4c6b` monitor, ctl, status and stages in Rust; `zygisk-ptrace` trace-only | - | A rewrite of the parts KriZygisk keeps in C++ (monitor) and C (daemon), with its own host tests (`ptracer_host`, `gate_idle_host`, `zygiskd_host`); a Rust runtime would grow every ABI. Behaviour changes inside them are the ones listed above. |
+| `75d111d` resolve the remote Bionic symbols from the target's ELF; init bridge fallback | - | Needed when the target uses another Bionic than the injector (init and early services use `/system/lib*/bootstrap`). KriZygisk injects Zygote and system_server only, which use the same APEX Bionic as `zygisk-ptrace`; it becomes needed with native service injection. |
+
+Size: the hook rollback costs libzygisk.so +16 B (arm64), the busybox shell a few bytes of the
+monitor; both are paid in the same binaries by shorter log and usage texts (SIZE_PLAN.md).
+
+## NyaZygisk init bridge rewrite (`af20397`..`38cb3b7`, 2026-12-09)
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `af20397` credits, unused `ElfImage` helpers removed | - | Our `ElfImage` never had the executable-region and symbol-size helpers it removes. The credit concerns the init bridge, which KriZygisk does not ship. |
+| `ccc99dc` init bridge rewrite: APS2 relocations, ABS64/ABS32 slots, `pidfd` Zygote exit tracking, `exec*` family coverage, `MissedZygoteWatch` ptrace fallback | - | All of it is inside the resident init library (`libsys_bridge.so`) and the Rust monitor's bridge backend, which KriZygisk leaves out (see `0712cae` above). The ideas are already ours in other form: init is not traced with the KRILIKD exec gate or after `detach_init_after_boot`, the injected Zygote is watched by `pidfd` and init is traced again (or the gate armed again) the moment it exits, and the timed restart check covers a missed start. Without a `pidfd` KriZygisk keeps init traced instead of polling with `kill(pid, 0)`. |
+| `38cb3b7` exact Zygote `argv[0]` names; recovery and fallback scope | Exact names: a running process counts as a Zygote by its `argv[0]` only for `zygote`, `zygote64`, `zygote32` and `zygote_secondary` (`ptracer/zygote_name.hpp`, used by `is_zygote_cmdline`); before, any name starting with `zygote` did, for example `zygote_next`. Every caller also requires the `app_process` executable, so this narrows a match that was already unlikely to go wrong. Host test: `gate_idle_host` (names, and the monitor uses them). | The recovery and fallback scope changes concern the init bridge only. |
+
+Also in this release, not from NyaZygisk: GrapheneOS 17 QPR2 moved Zygote's JNI declarations
+again (`extraLongArgs` first, as in GrapheneOS 17, plus AOSP 17 QPR2's `cgroupUid`). The table has
+the variant `grapheneos_17_qpr2` for `nativeForkAndSpecialize` and `nativeSpecializeAppProcess`,
+checked by `jni_sigs_host` against `Zygote.java` of the `17-qpr2` branch (platform watch issue #3).
+
+Paid for in size, so that no ABI grows: the Zygote JNI table keeps its signatures packed (`*` for
+`Ljava/lang/String;`, `injector/jni_sig_pack.hpp`), unpacked on the stack only while the table is
+hooked or restored; `jni_sigs_host` checks that each unpacks to its declared signature. On riscv64,
+rv64hook's trampoline template is built from the same source aligned to 16 bytes instead of 64 KiB
+(`external/CMakeLists.txt`; the submodule is unchanged): rv64hook copies the template before use,
+and the alignment had put about 64 KiB of zeros and a 64 KiB segment gap into libzygisk. The
+template's code and data are byte for byte the same in the linked library.
+
+## Updates without a full reboot (KernelSU family, 2026-12)
+
+An in-place update on a KernelSU-family manager with ksud hot install (KernelSU Next and forks)
+now asks for it (`MODULE_HOT_INSTALL_REQUEST`): ksud makes the new files live at once, and
+`hotinstall.sh` deliberately keeps the running monitor, daemon and Zygote injector (no version
+mixing) and leaves `.apply_pending`. The WebUI then shows "Apply": a userspace restart through
+`ksud soft-reboot` (~20 s, no kernel reboot), which runs `emulated-soft-reboot.sh` (old monitor
+stopped) and the boot stages (new one started; `post-fs-data.sh` clears the mark). Without
+`ksud soft-reboot` the card says to reboot. Managers without hot install install as before.
+
+## YukiZygisk, and other Zygisk implementations on the same phone (2026-12)
+
+YukiZygisk is now a standalone module with its own LKM for KernelSU, YukiSU and APatch, so it can
+meet KriZygisk on the same phone. It is watched weekly with YukiSU, NyaZygisk, ReZygisk and
+NeoZygisk, and the releases of the closed Zygisk Next (`.github/workflows/upstream-watch.yml`,
+`.github/upstream-watch.json`: one issue labelled `upstream-watch` with the commits, or for Zygisk
+Next the releases, after the last reviewed ones; for the open upstreams the issue also lists the
+releases published after the day of the review, so a ReZygisk or NeoZygisk release is seen too). NeoZygisk `666140e` (#178: after a hot install,
+zygote is restarted only on a debug build) was compared with KriZygisk's own hot install (above)
+in v3.9: `stage hotinstall` never restarts zygote, in release or debug builds, so there is nothing
+to take.
+
+Where KriZygisk stands against YukiZygisk (commits 23.11-04.12, KriZygisk at `3323466`):
+
+| YukiZygisk | KriZygisk | Next step |
+|---|---|---|
+| Inline engine with W^X pools, BTI-safe islands, FEAT_CMPBR (28.11) | Dobby with our quiesce and code writes; stubs carry `bti jc`, the return from a Dobby trampoline into the middle of a BTI-guarded function is not verified | K1: `tools/bti_probe` on the OnePlus 15 answered "no port needed" (04.12, below); recheck on a Dobby update |
+| ZN inline chains, duplicate guard, unhook of an unloaded library | chains and duplicate guard; no unhook of an already unloaded library | review with the watch |
+| Clean mount namespace before `unshare` (04.12) | same in the `unshare` hook; under `kernel_hiding` the kernel unmounts after setuid | K3: mount-ID gap self-check for a DenyList app |
+| Pure Zygisk switch (01.12) | none | K4: "Zygisk only" without the ZN loader and IPC, after a reboot |
+| Safe mode told apart from a failed injection (27.11-03.12) | crash guard and safe mode; the WebUI now also tells "another Zygisk is on" apart | K5: "injection did not complete" as its own state |
+| Kernel injection without ptrace | ptrace; KRILIKD's exec gate keeps init untraced | K6: after the exec gate is proven on the phone |
+
+MeowZygisk, a ReZygisk fork that keeps the id `rezygisk` (read at release v4, 2026-11-09, and its
+main branch up to 2026-11-20; nothing of it was run). Taken, without growing the installed size:
+
+- One command, one run in the WebUI bridge. MeowZygisk ends a command after 10 s; KriZygisk's
+  bridge used to send a command again as `exec(cmd)` when the manager's callback had not come
+  after 1.2 s, and read the string that call returns as empty output. Now every command is sent
+  once, and no answer within 30 s resolves as code 124 (`module/src/webroot/kernelsu.js`, tests
+  with a callback, a string and a timeout in `module/test/webui/run.js`).
+- An honest 32-bit line. MeowZygisk injects `app_process32` and `/system_ext/bin/tango_translator`
+  as well. KriZygisk installs the primary ABI only (the 32-bit payload would add 329 620 B on
+  such phones: the owner's decision); its monitor now writes `zygote_32_status=unsupported` when
+  it sees a 32-bit Zygote start, and the WebUI and the Action say "32-bit apps without modules"
+  where `ro.product.cpu.abilist32` is set.
+- "Copy information" on the Device page: the Action text (`diagnostics.sh status`, which prints
+  no exclusion list and reads no device identifier) to the clipboard.
+- The installer names MeowZygisk (by its name or update URL) and says that MeowZygisk's own
+  installer marks `zygisksu`, that is KriZygisk, for removal each time it is installed or
+  updated. KriZygisk still changes nothing in another module.
+
+Not taken: Meow Wheel (hiding in the injected library, about 40 properties rewritten after boot
+by default, a wildcard `allow * zygote unix_stream_socket` SELinux rule), `-O1` without unwind
+tables (rejected by measurement in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md)), one PLT engine
+instead of three, and verbose logging in release builds.
+
+### K1: inline hooks on BTI-guarded pages
+
+Reading the pinned Dobby (`c1da031`) shows two places where a hook breaks if the linker mapped
+`libc.so` with `PROT_BTI` on a CPU with FEAT_BTI:
+
+- **Entry.** Dobby writes its branch over the first instruction of the function. When that is the
+  landing pad (`bti c`, or `paciasp`, which also acts as one), every *indirect* call into the
+  hooked function - through the PLT (`br x17`) or a function pointer (`blr`) - lands on Dobby's
+  `adrp`/`b` instead of a landing pad and raises a Branch Target exception (SIGILL).
+- **Return.** The trampoline goes back into the middle of the function with
+  `ldr x17, =target+n; br x17`; the instruction there is not a landing pad either.
+
+The ZN stubs already start with `bti jc`, so a hook landing in a stub is fine; the two places
+above are inside Dobby. YukiZygisk keeps a landing pad at the entry (the original `bti`, or `bti
+jc` in place of `paciasp`, whose copy runs first in the trampoline), patches the second
+instruction with a direct `b`, and returns with a direct `b` from an island near the function:
+direct branches are not checked.
+
+Whether the OnePlus 15 maps libc that way is a fact of the phone, not of the code, so the plan
+is measure first: `tools/bti_probe` builds a one-time module (CI artifact `KriZygisk-bti-probe`,
+not part of the KriZygisk ZIP). Its Action prints the CPU's BTI/PAC bits, whether the libc text
+is BTI-guarded (`bt` in `VmFlags`), and per function (`strlen`, `strdup`, `fstat`, `atoi`,
+`fopen`, `setenv`, each in a forked child) the result of a stock Dobby hook and of the fix
+KriZygisk would ship: keep the landing pad, hook the next instruction, run a moved `paciasp` in a
+thunk, and return with `ret x17` (`RET` sets no branch type, so BTI does not check it; it would
+conflict only with a shadow stack, which the probe also reports). The verdict line says whether
+to port. Any fix costs code in `libzygisk.so`, so it lands only on a "stock hooks crash" verdict
+and with bytes saved elsewhere to keep the installed size.
+
+**Result (OnePlus 15, Android API 37, 04.12):** CPU BTI and PAC yes, no shadow stack, libc text
+BTI-guarded for all six functions (`bti c` and `paciasp` entries); stock and fixed hooks both
+`ok`; verdict "no port needed". The reason is in Dobby's code patcher
+(`code-patch-tool-posix.cc`): it makes the page RWX for the write and restores it with
+`PROT_READ | PROT_EXEC`, without `PROT_BTI`, so the 4 KiB page holding a hooked function is no
+longer guarded in that process and the two branches above are not checked. The cost is BTI on
+that one page of libc in processes a ZN module hooks, nothing else; libzygisk stays as it is.
+Recheck with the probe if Dobby is updated or its patcher starts keeping `PROT_BTI`.
+
+Another implementation next to KriZygisk is handled in three places, none of which disables,
+removes or edits another module:
+
+- **Install** (`customize.sh`, not part of the installed size): stops when another implementation
+  would run after the reboot (enabled, or installed and waiting for a reboot, or Magisk's own
+  Zygisk on). A provider is a known id (`rezygisk`, `yukizygisk`, `onyxzygisk`, `zygisknextsu` (ZNNext), `zygisksu` under
+  another directory) or a module shipping a Zygisk daemon, ptrace injector or `libzygisk.so`;
+  Zygisk modules (`zygisk/*.so`) are not. A disabled one warns. YukiSU with its built-in
+  YukiZygisk staged warns, since its ksud then disables other Zygisk modules. Leftovers - names
+  with "zygisk" under `/data/adb`, its boot-script directories and `/data/system_de` that no
+  installed module owns by directory or id, and YukiSU's staged payload under a ksud that is not
+  YukiSU's - are removed without a question; what cannot be removed stays listed in `leftovers`.
+- **Boot** (`diagnostics.sh guard`, post-fs-data): with another implementation enabled, the boot
+  runs without KriZygisk (`boot_guard.status` `state=rival`, `rival=<names>`), not counted as a
+  failed boot; the card, Action and WebUI name it.
+- **ASB** reads `state`, `rival` and the kept leftovers (count and names, never paths) for its
+  device page and asbdiag.
+
+Host tests: `module/test/providers/run.sh` (installer) and `module/test/diagnostics/run.sh`
+(boot), under busybox ash, mksh and dash.
+
+## Upstream review for v3.9 (2026-12-14)
+
+YukiZygisk `435e59f`..`d80f608` (Apache-2.0: ideas, and code only with attribution), ZNNext
+`d17958a`..`c23132d` (GPL-3.0 with the permissive DCLPL-2.0, so code could be reused; dependabot
+bumps skipped), NeoZygisk #178, and one idea again from NyaZygisk `d09fb45`.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| YukiZygisk `8e8ad33` contain module exceptions at the callback boundary | The idea, written anew. A C++ exception escaping a module callback ended in `std::terminate`: libzygisk is built without exceptions and, in release, without unwind tables, and it has left the linker's list by the time modules run, so the module's unwinder found no handler and Zygote or the app aborted. Now every call into a module goes through `kz_call_module` (`injector/module_boundary.cpp`, the only file built with `-fexceptions`): Zygisk `zygisk_module_entry`, `pre/post` app and server specialize, ZN `onModuleLoaded` and HyperOS `onAppSpecialized`. A caught exception is logged; the module gets no more callbacks in that process, is never unloaded (hooks it set may point into it) and an entry that threw is reported as rejected (code 4). Our runtime's uncaught count, which wraps below zero when another copy of the runtime threw, is reset. For the module's unwinder to find the catching frame, the interposed `dl_iterate_phdr` reports libzygisk.so unnamed and with only its `PT_LOAD` and unwind headers (no `PT_DYNAMIC`, so a module walking the list to PLT-hook libraries skips it), and `dl_unwind_find_exidx` answers for it on arm32. Host test `module_boundary_host` (a module sharing the C++ runtime and one with its own static copy; ASan + UBSan). | Not on riscv64, where nothing else links the C++ exception runtime (it would add about 18 KB): the boundary is a plain call there. Only modules loaded by KriZygisk's own linker are covered; one that fell back to the system loader binds the system `dl_iterate_phdr`, which cannot see libzygisk.so, and still aborts (crash protection then suspends it, as before). The "external bridge" for a core built without exception support and the HyperOS-specific retirement are YukiZygisk's own structure. Not tried on a phone. |
+| YukiZygisk `2267fcd` YukiIhook for ZN symbol lookup and XZ decoding | - | Moves YukiZygisk to its own YukiConnector/YukiIhook library and drops its vendored xz decoder. KriZygisk's ZN resolver (`common/elf_util.cpp`) keeps its own xz-embedded and reads `.gnu_debugdata` from its own mapping of the file. |
+| YukiZygisk `0e30f32` allocation failures without internal C++ exceptions | - | A checked-storage rewrite of YukiZygisk's core. KriZygisk is built with `-fno-exceptions`, so an allocation failure aborts, as the platform's own Zygote code does; no exception can be thrown inside libzygisk to begin with. |
+| YukiZygisk `4f9dfea` stop child initialization on JNI descriptor errors | - | In YukiZygisk a child with a pending Java exception could return into the parent's fork-failure path. KriZygisk always calls the original Zygote native after its pre-callbacks, and a pending exception there stops the child in the platform's own specialize code (`fail_fn` after the post-fork hooks), so that path does not exist here. The fd-array merge (`ZygiskContext::sanitize_fds`) only fails on an out-of-memory error, which ends the child the same way. |
+| YukiZygisk `f9514cf` collect ZN symbols within the image lifetime | - | YukiZygisk's resolver kept program headers borrowed from the loader past `dl_iterate_phdr`. KriZygisk's resolver reads symbols from its own mapping of the library file, owned until `freeSymbolResolver`; only the fallback for names missing from the file reads the loaded image, at the base the module passed, and ZN modules resolve system libraries (libart, libc, the linker) that are never unloaded. |
+| YukiZygisk `623f8ff` remap clean text VMAs during child hook retirement | - | Needs YukiZygisk's kernel module (a new `prctl` that checks the whole VMA under page-table locks and replaces it in place). From user space the check cannot be made atomic and `mmap` would drop `PROT_BTI` and madvise flags; KriZygisk ships no kernel part. |
+| YukiZygisk `0eb26c9` control session bootstrap on `sys_reboot` | - | Kernel side of YukiZygisk. |
+| YukiZygisk `d80f608` v0.7.0 | - | Version bump. |
+| ZNNext `3d3ea73` custom linker with CSOLoader and YukiLinker | - | KriZygisk has had its own module linker since v2.x (`loader/src/linker`), with the image lock held across `fork()` (the `prepareFork`/`childFork` pair this adds), unwinding through the interposed `dl_iterate_phdr`, and the system loader as fallback. A choice of linker backends would add two libraries for no gap. |
+| ZNNext `1e87d8a` plugin install command, `3f420d5` v3.1.0 | - | ZNNext's own plugin system; version bump. |
+| NeoZygisk `666140e` (#178) zygote restart after a hot install only on debug builds | - | Already so, and stricter: KriZygisk's hot install never restarts zygote (see above). |
+
+NyaZygisk `d09fb45`, bootstrap deadline, checked again for KriZygisk's ptracer: not needed. KriZygisk
+never runs code inside init: the monitor traces it only for fork and exec events, and the exec
+gate can take init off the trace altogether. A Zygote handed to the ptracer is already parked in
+`SIGSTOP`, so the first stop is immediate. What remains between attach and detach is the remote
+`dlopen` and `entry()` running inside Zygote, whose daemon calls are bounded (connect retries, 3 s
+socket timeouts). A deadline could only cut such a call short in the middle of code that may hold
+the linker's or the allocator's lock; putting the registers back then would leave that lock held
+in Zygote and in every app it forks. The registers (and, for a running Zygote, the signal mask)
+are already restored on every failed call before the detach.
+
+Also in this release, not from an upstream: the ptracer no longer reads `/proc/<pid>/maps` of a
+Zygote stopped at its entry point once more than it needs (the first read was never used): one
+parse less on every Zygote start, 0.13-0.7 ms on the build host for 190-940 lines of maps.
+
+## Upstream review for v4.0 (2026-12-14)
+
+ZNNext `c23132d`..`65fbc29` (GPL-3.0 with the permissive DCLPL-2.0), YukiZygisk `d80f608` checked
+again, and ReZygisk `e7a66f5` (AGPL-3.0: ideas only; inside the range reviewed for v3.8, its decision
+recorded here). Nothing new in ReZygisk, NeoZygisk or NyaZygisk.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| ZNNext `65fbc29` support Linux 3.4 and above | The idea, written anew in C (no ZNNext code). When `memfd_create` fails with `ENOSYS` or `EINVAL` (kernels before 3.17, or with a partial backport), `create_library_fd` serves the module from a file made with `mkostemp(O_CLOEXEC)` in the daemon's own work directory and unlinked at once. ZNNext uses `/data/local/tmp`; the work directory carries the label Zygote may map executable. Seals cannot be set on such a file (the existing warning); the shared flag cache stays off on these kernels, as since v3.8. Host test `e2e::read_modules_no_memfd_fallback` (`__wrap_syscall` answers `ENOSYS`). | `EOPNOTSUPP`/`ENOTSUP` are not taken as "no memfd": they mean a flag was refused, not a missing syscall. ZNNext's other 3.4 changes concern its own loader. Not tried on a 3.10 phone; whether sepolicy or seccomp blocks anything else there is unchecked. |
+| YukiZygisk `4f9dfea` stop child initialization on JNI descriptor errors | Partly: only the `NULL` check in `ZygiskContext::sanitize_fds`. `GetIntArrayElements` returns `NULL` on out-of-memory with an exception pending; the copy was used unchecked, a SIGSEGV inside libzygisk. Now it returns and the platform's own code fails the fork. | The rest of the commit guards YukiZygisk's own fork-failure path, which KriZygisk does not have (see v3.9). |
+| YukiZygisk `623f8ff`, `2267fcd`, `0e30f32`, `f9514cf`, `0eb26c9`, `d80f608`; ZNNext `3d3ea73`, `1e87d8a`, `3f420d5` | - | As in the v3.9 review: no writes to library text here and their fix needs their kernel `prctl`; a new dependency that fixes nothing; KriZygisk is `-fno-exceptions`; KriZygisk's ELF image owns its mapping; their LKM; own linker already; their plugin system; version bumps. ZNNext's dependabot bumps: KriZygisk has no npm or Cargo dependencies. |
+| ReZygisk `e7a66f5` move ART method pages aside while hooking | - | Its stated purpose is to avoid a detection; hiding from detector apps is out of KriZygisk's scope. KriZygisk's Zygote hooks are PLT and JNI table hooks, not writes to ART method pages. |
+
+Considered for v4.0 and not done: config.prop flags through shared memory (a daemon/loader
+protocol change for 10-40 us per fork, the file is read anyway); scope files held in memory (two
+quick `ENOENT` while there are none, useful only with the next item); starting apps outside every
+module's scope without asking the daemon (needs a scope watcher, cache invalidation by scope and
+ZN modules, and a stale cache would keep a module from loading; next version); two daemon threads
+instead of four (EMFILE back-off, pool rules and config reload order at risk for about 32 KB of
+kernel memory); a RELRO shared between processes (weakens module ASLR, trusts RELRO pages across
+processes, incompatible with `anonymous_memory`).
+
+Also in this release, not from an upstream:
+- Zygote's maps cache keeps only what the hook unloader needs once both scans (hook unloader
+  and the ZygoteInit rescan) are done: the libraries with PLT hooks, their anonymous rw
+  continuations and the main thread's stack line. LSPlt copies the vector by value in every
+  `CommitHook`, including `restore_plt_hook` in each child. Host tests `maps_trim_*` in
+  `zn_hook_host`.
+- The Zygote JNI table is looked up as static methods first (all of Zygote's natives are static),
+  so ART throws no `NoSuchMethodError` per method; the restore in each child registers the saved
+  natives directly instead of going through reflection, and a failed restore keeps libzygisk
+  mapped (`should_unmap=false`) instead of unloading code still referenced.
+- post-fs-data (diagnostics.sh boot) reads its files with the shell's own `read`/`case` and hashes a
+  Zygisk module again only when its versionCode, ctime or size changed (one `stat -c '%z %s %n'`):
+  16 external commands instead of 102 on the second boot of a 20-module test set.
+- Boot timeline (boot_timeline.status, monitor_zygote_injected_ms/monitor_system_server_ms) and a
+  per-module memory estimate (mem.<id> in modules.status, from the module's writable PT_LOAD
+  segments, or all of them with `anonymous_memory=1`).
+
+## Updating the hook engines (manual workflow)
+
+Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,
+riscv64-inline-hook) with its upstream branch against the latest GitHub release. With news it moves
+the submodule to upstream head, runs the host hook tests, sets the next patch version, writes the
+release notes and changelog, builds both ZIPs, pushes to main and starts **Release**. A rewritten
+upstream history is reported and not taken. `check_only` shows the table and changes nothing.
+Logic: `.github/scripts/hook_deps.py`.

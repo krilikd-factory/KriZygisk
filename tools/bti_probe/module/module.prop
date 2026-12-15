@@ -1,0 +1,6 @@
+id=kz_bti_probe
+name=KriZygisk BTI probe
+version=1
+versionCode=1
+author=KRILIKD Factory
+description=One-time check for KriZygisk: press Action, send the output, then remove this module. Does nothing at boot.
