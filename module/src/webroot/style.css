@@ -698,10 +698,11 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
   color: var(--on-accent);
 }
 
-/* Device page: report, copy and self-test share one row and wrap their labels; a word too
-   long for its third puts them one under the other. */
+/* Device page: report, copy and self-test share one row in thirds, each label on one line; a
+   label wider than its third (wide system fonts) takes what it needs, too wide for the row they wrap. */
 #view-device .button {
   flex-basis: 0;
+  white-space: nowrap;
   padding: 6px 4px;
   font-size: 13px;
 }
