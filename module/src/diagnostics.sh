@@ -398,6 +398,10 @@ END{if(("pfd_start" in t)&&("pfd_end" in t))s=sprintf("post-fs-data %d %s",(t["p
 if(z!="")s=s (s?", ":"") sprintf("Zygote %.1f %s",z/1000,ru?"с":"s")
 if("boot_completed" in t)s=s (s?", ":"") sprintf("%s %.1f %s",ru?"загружено":"completed",t["boot_completed"],ru?"с":"s")
 print s}' "$WD/boot_timeline.status" 2>/dev/null)
+  # --- app starts (launch.status): median cost, and how many sampled starts loaded no module ----
+  # without asking the daemon (no module scoped to that app; v4.2 skip map)
+  lf="$WD/launch.status"; lmed=$(value "$lf" median_us); lsam=$(value "$lf" samples); lsk=$(value "$lf" skipped_samples)
+  lv=''; [ "$lmed" ] && lv=$(L "медиана $lmed мкс, без модулей ${lsk:-0} из $lsam замеров" "median $lmed µs, ${lsk:-0} of $lsam samples without modules")
   # --- safe resetprop (OnePlus): the last boot pass, as its status file says ---------------------
   srf="$WD/safe-resetprop.status"; sst=$(value "$srf" state)
   sa=$(value "$srf" applied); so=$(value "$srf" already_ok); sk=$(value "$srf" skipped_absent); se=$(value "$srf" errors)
@@ -462,6 +466,7 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
     row "$pm" "$(L 'Защита от сбоев' 'Crash protection')" "$pv"
     row "$srm" "$(L 'Свойства OnePlus' 'OnePlus props')" "$srv"
     [ "$tv" ] && row - "$(L 'Загрузка' 'Boot')" "$tv"
+    [ "$lv" ] && row - "$(L 'Запуски' 'App starts')" "$lv"
     kc=$(kcaps) && row - "$(L 'Ядро' 'Kernel')" "$kc"
     echo
     if [ -f "$msf" ]; then

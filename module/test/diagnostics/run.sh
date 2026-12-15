@@ -427,6 +427,16 @@ for k in $lks; do
   done
 done
 
+# v4.2: the keys zygiskd.c adds (requests, status writes, skip-map samples and publishes) too.
+ZD="$HERE/../../../loader/src/daemon/zygiskd.c"
+zks=$(grep -oE '\\n[a-z0-9_]+=%u' "$ZD" | sed 's/^..//; s/=.*//' | sort -u)
+ok "daemon appends skipped_samples and skip_publish_total to launch.status" 'printf "%s\n" $zks | grep -qx skipped_samples && printf "%s\n" $zks | grep -qx skip_publish_total'
+for k in $zks; do
+  for doc in "$HERE/../../../README.md" "$HERE/../../../docs/README.ru.md"; do
+    ok "contract documents launch.status $k in ${doc##*/}" 'grep -q "^| \`launch.status\` |.*\`$k\`" "$doc"'
+  done
+done
+
 # K22: status.json - one valid JSON document of the status files, printed and kept.
 printf 'schema=1\nsamples=9\nwindow=9\nmedian_us=800\np90_us=2100\nmax_us=2500\n' > "$T/work/launch.status"
 printf 'schema=1\nreporter=app\nmodule=modA|loaded\nmodule=bad"mod\\x|no_entry\n' > "$T/work/modules.status"
@@ -539,6 +549,10 @@ ok "TL3 boot-completed of another boot does not append" '[ "$(grep -c boot_compl
 healthy; printf 'pfd_start=7.25\npfd_end=7.37\nboot_completed=21.04\n' > "$W/boot_timeline.status"
 echo monitor_zygote_injected_ms=12345 >> "$W/module.prop"; st
 ok "TL4 Action: post-fs-data duration, Zygote and completion times" 'grep -q " Boot post-fs-data 120 ms, Zygote 12.3 s, completed 21.0 s " <<<"$(flat "$out")"'
+printf 'schema=1\nsamples=32\nwindow=32\nmedian_us=850\np90_us=2100\nmax_us=2500\nipc_total=90\nstatus_writes=4\nskipped_samples=3\nskip_publish_total=1\n' > "$W/launch.status"; st
+ok "LS1 Action: launch median and starts without modules" 'grep -q " App starts median 850 µs, 3 of 32 samples without modules" <<<"$(flat "$out")"'
+rm -f "$W/launch.status"; st
+ok "LS2 no launch.status: no row" '! grep -q "App starts" <<<"$(flat "$out")"'
 ok "TL5 json carries the timeline" 'run json | grep -q "\"boot_timeline.status\":{\"_mtime\":[0-9]*,\"pfd_start\":\"7.25\""'
 rm -f "$W/boot_timeline.status"; unset KZ_UPTIME
 
