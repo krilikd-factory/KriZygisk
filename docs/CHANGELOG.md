@@ -1,5 +1,27 @@
 # KriZygisk
 
+## v4.2
+
+- 🛡 Installer: leftover folders are removed by name, never word by word (a folder with spaces in /data/adb could take a whole directory with it); an update of KriZygisk over itself is recognised again; a hot update is offered only over an earlier KriZygisk.
+- 🧷 Boot guard: a safe or rival boot no longer leaves the previous boot's module, monitor and launch status behind; the rival check also knows `zygisknextsu`, ids in capitals or with CRLF, and `lib/<abi>/libzygisk.so`.
+- 🍃 App starts: one launch in sixteen is timed instead of one in four; isolated processes no longer open a probe connection to the daemon; a module load failure is written once, not on every launch.
+- ⚡ Boot scripts: fewer forks (one find for tombstones, safe mode through bootlib, no rm when there is nothing to remove).
+- 🖥 WebUI: app switches wait for config.prop (a late status could erase the saved exclusion list on the first toggle); module flags on their own line, most severe first; diagnostics run one at a time; a slow report is not an error; Settings hero with hints, Device counters as cells, fewer shell calls when the page opens.
+- 🗣 Action: the output is in Russian on a Russian system.
+- 📦 Release build: -g0 outside YukiPLT, no `.ARM.attributes`, -fno-plt on x86_64; the release ZIP no longer carries README.md (990 KB instead of 1,008 KB). Installed size against v4.1: arm64 +5,610 B, armeabi-v7a +5,406, x86_64 −14, riscv64 +5,642.
+
+---
+
+- 🛡 Установщик: остатки удаляются по имени, а не по словам (папка с пробелами в /data/adb могла унести целый каталог); обновление KriZygisk поверх себя снова распознаётся; горячее обновление предлагается только поверх прежнего KriZygisk.
+- 🧷 Защита загрузки: безопасная загрузка или загрузка с конкурентом больше не оставляет статусы модулей, монитора и запусков от прошлой загрузки; проверка конкурентов знает `zygisknextsu`, id заглавными или с CRLF и `lib/<abi>/libzygisk.so`.
+- 🍃 Запуск приложений: замеряется один запуск из шестнадцати, а не из четырёх; изолированные процессы не открывают пробное соединение с демоном; ошибка загрузки модуля пишется один раз, а не при каждом запуске.
+- ⚡ Скрипты загрузки: меньше процессов (один find для tombstone, безопасный режим через bootlib, rm только когда есть что удалять).
+- 🖥 WebUI: переключатели приложений ждут config.prop (поздний статус мог стереть сохранённый список исключений при первом нажатии); флаги модуля отдельной строкой, самые важные первыми; диагностика выполняется по очереди; медленный отчёт — не ошибка; шапка Настроек с подсказками, счётчики Устройства ячейками, меньше вызовов оболочки при открытии.
+- 🗣 Action: вывод по-русски на русской системе.
+- 📦 Сборка релиза: -g0 вне YukiPLT, без `.ARM.attributes`, -fno-plt на x86_64; в ZIP больше нет README.md (990 КБ вместо 1 008 КБ). Установленный размер против v4.1: arm64 +5 610 Б, armeabi-v7a +5 406, x86_64 −14, riscv64 +5 642.
+
+---
+
 ## v4.1
 
 - 😴 Modules can ask to sleep: a module's own `zygisk/dormant` keeps its library out of apps from the next launch (Zygote and system_server unchanged); the WebUI shows "Sleeping at its own request", `modules.status` lists `dormant.<id>=1`. ASB uses it while none of its Zygisk features is on.

@@ -8,9 +8,9 @@
   },
   "YukiSU": {
     "repo": "Rouyashiki/YukiSU",
-    "reviewed": "8beb0f775291f5e7ace966a3f3cc391691577c66",
-    "reviewed_on": "2026-11-29",
-    "why": "Its ksud stages the built-in YukiZygisk and, with it on, disables other Zygisk modules (KriZygisk included); the installer warns about it."
+    "reviewed": "32518ba9948c91470e9740e4124c26b226f7b409",
+    "reviewed_on": "2026-12-15",
+    "why": "Its ksud stages the built-in YukiZygisk and, with it on, disables other Zygisk modules (KriZygisk included, found by its binaries since 13612e3); the installer warns about it."
   },
   "NyaZygisk": {
     "repo": "HSSkyBoy/NyaZygisk",

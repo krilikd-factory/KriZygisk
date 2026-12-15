@@ -661,6 +661,18 @@ Also in this release, not from an upstream:
   per-module memory estimate (mem.<id> in modules.status, from the module's writable PT_LOAD
   segments, or all of them with `anonymous_memory=1`).
 
+## Upstream review for v4.2 (2026-12-15)
+
+YukiSU `8beb0f7`..`32518ba` (56 commits). Nothing new in YukiZygisk, NeoZygisk, NyaZygisk, ReZygisk
+or ZNNext.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `13612e3` detect Zygisk implementations by markers and runtime env | - | ksud now finds a Zygisk implementation by its binaries (`bin/zygiskd64`, `bin/zygisk-ptrace64`, ...) instead of a list of ids, so KriZygisk is recognised as one and switched off at the next boot while YukiSU's built-in YukiZygisk is on. The installer already says so (customize.sh, "switch its built-in YukiZygisk off"). KriZygisk keeps the standard binary names: managers read them to show the Zygisk state. |
+| `userspace/zygisk` engine commits (`693eb57`, `afab2be`, `43828bd`, `8eae5d0`, `5879f09`, `175443f`, `4935bf9`, `1deaca2`, `98b485d`, `c430dfa`, `77fc9d0`, `507042c`, `b678366`, `5b09134`, `522f355`, `6dd01cf`, `41c22f9` and the YukiConnector bumps) | - | YukiSU's copy of YukiZygisk. The same changes reached standalone YukiZygisk, reviewed up to `d80f608` for v3.9 and v4.0 (the JNI descriptor `NULL` check is in since v4.0); the rest needs YukiZygisk's LKM (`prctl` text remap, clean mount namespace from the kernel, child policy without IPC), its inline hook chains or C++ exceptions, which KriZygisk does not use. |
+| Kernel commits (`4b5f230`, `2c1cb73`, `a8618d7`, `ec087f4`, `1ca974a`, `24b3669`, `32518ba`) | - | YukiSU's kernel side (supercalls, avc_spoof, UID policy snapshots, fastbootd rescue, YukiZygisk prctl hardening and VMA remap). KriZygisk has no kernel part. |
+| ksud and manager commits (`93a9d2d`, `52db64a`, `db70662`, `cf9d71b`, `1a7baef`, `80211d5`, `5bbfbb9`, `7a9022a`, `85d22a9`, `a653ccc`, `0760679`, `17b12c6`, `b1584b0`, the manager UI and dependency bumps) | - | The root manager's own install, bootloop and UI code. KriZygisk's boot guard covers its own modules; it has no repository installs and no Kotlin app. |
+
 ## Updating the hook engines (manual workflow)
 
 Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,
