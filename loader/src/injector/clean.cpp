@@ -627,8 +627,11 @@ void spoof_module_maps(bool clear_write_permission) {
     // cache, a GPU shader compiler cache, ...) and have nothing to do with our module.
     // The needles are the full "/memfd:<name>" prefixes of the names zygiskd gives module
     // memfds (zkd_misc.h); the old "zygisk-module"/"zn-module"/"jit-cache-zygisk" names are
-    // gone because daemon and loader always ship and start together.
-    constexpr std::array paths{kZygiskModuleMapsPrefix, kZnModuleMapsPrefix};
+    // gone because daemon and loader always ship and start together. On kernels without
+    // memfd_create the daemon hands out unlinked work-directory files instead; their
+    // "/.<name>." paths are scrubbed the same way (NyaZygisk c624e58).
+    constexpr std::array paths{kZygiskModuleMapsPrefix, kZnModuleMapsPrefix,
+                               kZygiskModuleFallbackMapsPrefix, kZnModuleFallbackMapsPrefix};
     for (const char *path : paths) {
         spoof_virtual_maps(path, /*private_only=*/true, clear_write_permission);
     }

@@ -546,6 +546,7 @@ static const char *get_arch(void) {
 
 // Kernels before 3.17 (no memfd_create) or with a partial backport: an unlinked file in the
 // work directory instead. It cannot be sealed, so create_library_fd hands it out read-only.
+// The ".<name>." form is ZKD_*_MODULE_FALLBACK_MAPS_PREFIX, which the injector scrubs from maps.
 static int library_tmpfile(const char *name) {
     char *p = xasprintf("%s/.%s.XXXXXX", g_tmp, name);
     int fd = mkostemp(p, O_CLOEXEC);

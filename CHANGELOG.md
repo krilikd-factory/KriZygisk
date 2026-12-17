@@ -15,6 +15,7 @@ GitHub release with the ZIP. The short list that root managers show is
 - 🌉 Init bridge
 - 🪪 spoof.prop
 - 🖥 WebUI
+- 🫥 Hiding from detectors
 - 📦 Size
 - 🧪 Tested
 

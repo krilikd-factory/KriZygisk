@@ -85,12 +85,14 @@ for arch in "${archs[@]}"; do
     # externals (Linker::, Atexit::, Fossil::) that this test never calls.
     echo "---- spoof_module_maps write-permission scoping ----"
     INJECTOR_DIR="$LINKER_DIR/../injector"
+    # PLOGE in clean.cpp calls kz_ploge, which lives in common/misc.c.
+    "${cc%++}" -c -I"$INCLUDE_DIR" "$LINKER_DIR/../common/misc.c" -o "$OUT/$arch-misc.o"
     "$cc" -std=c++23 -fno-exceptions -ffunction-sections -fdata-sections -Wl,--gc-sections \
         -I"$INCLUDE_DIR" -I"$INJECTOR_DIR" -I"$LINKER_DIR" \
         -I"$LINKER_DIR/../external/lsplt/lsplt/src/main/jni/include" \
         -I"$LINKER_DIR/../external/lzma" \
         "$HERE/spoof_rwx_test.cpp" "$INJECTOR_DIR/clean.cpp" "$LINKER_DIR/cfi.cpp" \
-        -llog -o "$OUT/$arch-spoof-test"
+        "$OUT/$arch-misc.o" -llog -o "$OUT/$arch-spoof-test"
     cp "$OUT/$arch-spoof-test" "$dst/spoof_test"
     chroot "$rootfs" /data/local/tmp/spoof_test
 
@@ -101,7 +103,7 @@ for arch in "${archs[@]}"; do
         -I"$LINKER_DIR/../external/lsplt/lsplt/src/main/jni/include" \
         -I"$LINKER_DIR/../external/lzma" \
         "$HERE/config_toggle_test.cpp" "$INJECTOR_DIR/clean.cpp" "$LINKER_DIR/cfi.cpp" \
-        -llog -o "$OUT/$arch-config-test"
+        "$OUT/$arch-misc.o" -llog -o "$OUT/$arch-config-test"
     cp "$OUT/$arch-config-test" "$dst/config_test"
     chroot "$rootfs" /data/local/tmp/config_test
 done
