@@ -1400,6 +1400,62 @@ static void clean_namespace_unmount_stays_inside(void) {
     stop(&w);
 }
 
+// NyaZygisk 8a8e7bc: a module mount that "init" (here the test child, ZD_INIT_PID) gains after
+// Clean was cached is detached from Clean when Clean is next handed out, and only there.
+static int late_mount_child(int ready, int go) {
+    if (unshare(CLONE_NEWNS) != 0 || mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) return 10;
+    char dir[] = "/tmp/kz-latens-XXXXXX";
+    if (mkdtemp(dir) == NULL || mount("tmpfs", dir, "tmpfs", 0, "size=64k") != 0) return 11;
+    char *late = xasprintf("%s/late", dir), *f = xasprintf("%s/late/x", dir);
+    if (mount(NULL, dir, NULL, MS_SHARED, NULL) != 0 || mkdir(late, 0755) != 0) return 12;
+    char c = 0;
+    if (write(ready, &c, 1) != 1 || read(go, &c, 1) != 1) return 13;
+    if (!zkd_cache_mount_namespace(getpid())) return 14;
+    int ns = zkd_update_mount_namespace(ZKD_NS_CLEAN);
+    if (ns < 0) return 15;
+    close(ns);
+    if (mount("KSU", late, "tmpfs", 0, "size=64k") != 0) return 16;
+    put(f, "late module file\n");
+    ns = zkd_update_mount_namespace(ZKD_NS_CLEAN);
+    if (ns < 0) return 17;
+    pid_t k = fork();
+    if (k == 0) _exit(setns(ns, CLONE_NEWNS) == 0 && access(f, F_OK) != 0 ? 0 : 1);
+    int st = 0;
+    waitpid(k, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) return 18; // the late mount is still in Clean
+    int r = access(f, R_OK) == 0 ? 0 : 19;                 // gone from "init" as well
+    umount2(late, MNT_DETACH);
+    umount2(dir, MNT_DETACH);
+    rmdir(dir);
+    return r;
+}
+
+static void clean_namespace_drops_late_mounts(void) {
+    if (geteuid() != 0) {
+        fprintf(stderr, "clean namespace refresh: skipped (needs root for unshare/mount)\n");
+        return;
+    }
+    int ready[2], go[2];
+    CHECK(pipe(ready) == 0 && pipe(go) == 0);
+    struct world w = world(); // the client's work dir, inherited by the child
+    pid_t c = fork();
+    if (c == 0) _exit(late_mount_child(ready[1], go[0]));
+    char b;
+    CHECK(read(ready[0], &b, 1) == 1, "child set up");
+    char pid[16];
+    snprintf(pid, sizeof(pid), "%d", c);
+    setenv("ZD_INIT_PID", pid, 1);
+    start(&w);
+    unsetenv("ZD_INIT_PID");
+    CHECK(write(go[1], &b, 1) == 1);
+    int st = 0;
+    waitpid(c, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0,
+          "child status %d (18: late mount still in Clean, 19: detached in init)", WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+    stop(&w);
+    close(ready[0]), close(ready[1]), close(go[0]), close(go[1]);
+}
+
 const struct test_case tests_e2e[] = {
         {"e2e::startup_reports_and_status_files", startup_reports_and_status_files},
         {"e2e::read_modules_memfd_sealed", read_modules_memfd_sealed},
@@ -1435,5 +1491,6 @@ const struct test_case tests_e2e[] = {
         {"e2e::module_dir_and_namespaces", module_dir_and_namespaces},
         {"e2e::root_namespace_is_a_snapshot", root_namespace_is_a_snapshot},
         {"e2e::clean_namespace_unmount_stays_inside", clean_namespace_unmount_stays_inside},
+        {"e2e::clean_namespace_drops_late_mounts", clean_namespace_drops_late_mounts},
         {NULL, NULL},
 };

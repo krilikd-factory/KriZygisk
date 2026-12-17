@@ -862,7 +862,9 @@ bool trace_target(int pid, TraceMode mode) {
     // 2. Check for fallback condition
     // PTRACE_SEIZE returns EIO if the process state prohibits seizing,
     // or sometimes if security modules interfere.
-    if (seize_errno == EIO) {
+    // EINVAL: a kernel before 3.8 does not know PTRACE_O_EXITKILL (NyaZygisk c624e58); the
+    // classic attach sets it separately and goes on without it.
+    if (seize_errno == EIO || seize_errno == EINVAL) {
         if (trace_with_attach(pid, mode)) {
             LOGI("successfully detached from %d (via ATTACH), KriZygisk active", pid);
             return true;

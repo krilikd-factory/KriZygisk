@@ -1335,6 +1335,7 @@ static bool handle_update_mount_namespace(int fd) {
     uint8_t type;
     RD(zd_read_u8(fd, &type), "read namespace");
     if (type > NS_ROOT) return fail("Invalid MountNamespace value: %u", type);
+    if (type == NS_CLEAN) zd_ns_clean_refresh();
     void *ref;
     int ns = zd_ns_get(type, &ref);
     if (ns >= 0) {

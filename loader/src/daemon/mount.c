@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdio.h>
@@ -81,44 +82,56 @@ static int cmp_mnt_desc(const void *a, const void *b) {
     return x < y ? 1 : x > y ? -1 : 0;
 }
 
-// The mount points to detach for a clean namespace, deepest (highest mount id) first.
-static bool collect_unmount_targets(int pid, struct strv *out) {
-    char path[64];
-    snprintf(path, sizeof(path), "/proc/%d/mountinfo", pid);
+// A root or module mount: the module trees, the root implementations' own mounts, the bind
+// mounts of a module image on a loop device, overlays with a layer under /data/adb (NyaZygisk
+// 8a8e7bc adds the last two kinds for APatch too, plus /data/adb/modules as a root). "/" never.
+static bool is_root_mount(const struct zd_mount *m, const char *loop_source) {
+    if (strcmp(m->mount_point, "/") == 0) return false;
+    if (strncmp(m->root, "/adb/modules", 12) == 0 || strncmp(m->root, "/data/adb/modules", 17) == 0 ||
+        strncmp(m->mount_point, "/data/adb/modules", 17) == 0 || m->adb_overlay)
+        return true;
+    if (m->source == NULL) return false;
+    if (loop_source && strcmp(m->source, loop_source) == 0) return true;
+    for (const char *r = "magisk\0KSU\0APatch\0kpatch\0"; *r; r += strlen(r) + 1)
+        if (strcmp(m->source, r) == 0) return true;
+    return false;
+}
+
+// KernelSU and APatch can keep modules in an image on a loop device; its bind mounts name it.
+static const char *find_loop_source(const struct zd_mount *m, size_t count) {
+    int root = zd_root_get();
+    if (root != ROOT_KERNELSU && root != ROOT_APATCH) return NULL;
+    for (size_t i = 0; i < count; i++)
+        if (strcmp(m[i].mount_point, "/data/adb/modules") == 0)
+            return m[i].source && strncmp(m[i].source, "/dev/block/loop", 15) == 0 ? m[i].source : NULL;
+    return NULL;
+}
+
+static bool read_mounts(const char *path, struct zd_mount **m, size_t *count) {
     size_t n;
     char *text = read_text(path, &n);
     if (text == NULL) {
         LOGW("Cannot read %s: %s", path, strerror(errno));
         return false;
     }
+    bool ok = zd_mountinfo_parse(text, n, m, count);
+    free(text);
+    if (!ok) LOGW("malformed %s", path);
+    return ok;
+}
+
+// The mount points to detach for a clean namespace, deepest (highest mount id) first. `loop`:
+// the module image's loop device when the table itself no longer shows it (a cleaned copy).
+static bool collect_unmount_targets(const char *path, const char *loop, struct strv *out) {
     struct zd_mount *m;
     size_t count;
-    bool ok = zd_mountinfo_parse(text, n, &m, &count);
-    free(text);
-    if (!ok) {
-        LOGW("malformed /proc/%d/mountinfo", pid);
-        return false;
-    }
-    const char *ksu_source = NULL;
-    if (zd_root_get() == ROOT_KERNELSU) {
-        for (size_t i = 0; i < count; i++) {
-            if (strcmp(m[i].mount_point, "/data/adb/modules") == 0) {
-                if (m[i].source && strncmp(m[i].source, "/dev/block/loop", 15) == 0) ksu_source = m[i].source;
-                break;
-            }
-        }
-    }
+    if (!read_mounts(path, &m, &count)) return false;
+    if (loop == NULL) loop = find_loop_source(m, count);
     struct zd_mount **sel = calloc(count + 1, sizeof(*sel));
     if (sel == NULL) abort();
     size_t ns = 0;
-    for (size_t i = 0; i < count; i++) {
-        bool hit = strncmp(m[i].root, "/adb/modules", 12) == 0 ||
-                   strncmp(m[i].mount_point, "/data/adb/modules", 17) == 0 ||
-                   (ksu_source && m[i].source && strcmp(m[i].source, ksu_source) == 0);
-        for (const char *r = "magisk\0KSU\0APatch\0kpatch\0"; !hit && m[i].source && *r; r += strlen(r) + 1)
-            hit = strcmp(m[i].source, r) == 0;
-        if (hit) sel[ns++] = &m[i];
-    }
+    for (size_t i = 0; i < count; i++)
+        if (is_root_mount(&m[i], loop)) sel[ns++] = &m[i];
     // Mount ids are unique: no ties.
     qsort(sel, ns, sizeof(*sel), cmp_mnt_desc);
     for (size_t i = 0; i < ns; i++) {
@@ -130,6 +143,130 @@ static bool collect_unmount_targets(int pid, struct strv *out) {
     return true;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Late module mounts (NyaZygisk 8a8e7bc): Clean is a slave copy, so what init mounts after the
+// snapshot (LSPosed's dex2oat wrappers over the ART APEX, an overlay that kept Zygote's mounts)
+// shows up in it. Before Clean is handed out, init's table is checked - only when a poll on
+// /proc/1/mountinfo says it changed, so most app starts read nothing - and new root mounts are
+// detached inside Clean. No thread or timer runs in between.
+
+static pthread_mutex_t g_refresh = PTHREAD_MUTEX_INITIALIZER;
+static int g_init_mi = -1; // /proc/1/mountinfo, only polled
+static uint64_t *g_sig;    // root mounts init had when Clean was last cleaned
+static size_t g_nsig;
+static char *g_loop;       // init's module loop device, NULL without one
+static bool g_retry;       // the last check failed: check again without waiting for a change
+
+static uint64_t mount_sig(const struct zd_mount *m) {
+    uint32_t h = 2166136261u;
+    for (const char *c = m->mount_point; *c; c++) h = (h ^ (uint8_t) *c) * 16777619u;
+    return (uint64_t) (uint32_t) m->mnt_id << 32 | h;
+}
+
+// init's root mounts as signatures (mount id and path, so a reused id still counts as new).
+static bool init_root_sigs(uint64_t **sig, size_t *n, char **loop) {
+    struct zd_mount *m;
+    size_t count;
+    char path[32];
+    snprintf(path, sizeof(path), "/proc/%d/mountinfo", ZD_INIT_PID);
+    if (!read_mounts(path, &m, &count)) return false;
+    const char *l = find_loop_source(m, count);
+    uint64_t *v = calloc(count + 1, sizeof(*v));
+    if (v == NULL) abort();
+    size_t k = 0;
+    for (size_t i = 0; i < count; i++)
+        if (is_root_mount(&m[i], l)) v[k++] = mount_sig(&m[i]);
+    *loop = l ? xstrdup(l) : NULL;
+    zd_mountinfo_free(m, count);
+    *sig = v;
+    *n = k;
+    return true;
+}
+
+// Called before Clean is built, so a mount racing the build is seen by the next poll.
+static void snapshot_init(void) {
+    pthread_mutex_lock(&g_refresh);
+    char path[32];
+    snprintf(path, sizeof(path), "/proc/%d/mountinfo", ZD_INIT_PID);
+    if (g_init_mi < 0) g_init_mi = open(path, O_RDONLY | O_CLOEXEC);
+    struct pollfd p = {g_init_mi, POLLPRI, 0};
+    if (g_init_mi >= 0) (void) poll(&p, 1, 0); // consume a pending change: the read below covers it
+    free(g_sig), free(g_loop);
+    g_sig = NULL, g_nsig = 0, g_loop = NULL;
+    g_retry = g_init_mi >= 0 && !init_root_sigs(&g_sig, &g_nsig, &g_loop);
+    pthread_mutex_unlock(&g_refresh);
+}
+
+struct refresh_job {
+    int ns_fd;
+    const char *loop;
+    size_t removed;
+    bool ok;
+};
+
+// setns(CLONE_NEWNS) is refused to a thread sharing its filesystem context; this short-lived
+// thread gets its own and then lives in Clean until it returns.
+static void *refresh_thread(void *arg) {
+    struct refresh_job *j = arg;
+    if (unshare(CLONE_FS) != 0 || setns(j->ns_fd, CLONE_NEWNS) != 0) {
+        LOGW("Cannot enter the Clean namespace to refresh it: %s", strerror(errno));
+        return NULL;
+    }
+    // The task's own table: /proc/self is the thread group leader, still in the daemon's.
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/self/task/%d/mountinfo", (int) gettid());
+    struct strv t = {0};
+    j->ok = collect_unmount_targets(path, j->loop, &t);
+    for (size_t i = 0; j->ok && i < t.n; i++) {
+        if (umount2(t.v[i], MNT_DETACH) == 0) j->removed++;
+        else LOGD("Clean refresh: %s: %s", t.v[i], strerror(errno));
+    }
+    strv_free(&t);
+    return NULL;
+}
+
+static bool has_new_sig(const uint64_t *cur, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        size_t k = 0;
+        while (k < g_nsig && g_sig[k] != cur[i]) k++;
+        if (k == g_nsig) return true;
+    }
+    return false;
+}
+
+void zd_ns_clean_refresh(void) {
+    pthread_mutex_lock(&g_refresh);
+    struct pollfd p = {g_init_mi, POLLPRI, 0};
+    uint64_t *cur = NULL;
+    size_t n = 0;
+    char *loop = NULL;
+    if (g_init_mi < 0 || (!g_retry && poll(&p, 1, 0) <= 0)) goto out; // init's table unchanged
+    if (!init_root_sigs(&cur, &n, &loop)) {
+        g_retry = true;
+        goto out;
+    }
+    g_retry = false;
+    if (!has_new_sig(cur, n)) goto out;
+    void *ref;
+    int ns = zd_ns_get(NS_CLEAN, &ref);
+    if (ns < 0) goto out; // nothing cached yet: the next save takes a fresh snapshot
+    struct refresh_job j = {ns, loop, 0, false};
+    pthread_t th;
+    if (pthread_create(&th, NULL, refresh_thread, &j) == 0) pthread_join(th, NULL);
+    zd_ns_put(ref);
+    if (!j.ok) {
+        g_retry = true; // the next app start tries again
+        goto out;
+    }
+    LOGI("Clean namespace refreshed: %zu late module mount(s) detached", j.removed);
+    free(g_sig), free(g_loop);
+    g_sig = cur, g_nsig = n, g_loop = loop;
+    cur = NULL, loop = NULL;
+out:
+    free(cur), free(loop);
+    pthread_mutex_unlock(&g_refresh);
+}
+
 bool zd_ns_save(int pid, int type) {
     pthread_rwlock_rdlock(&g_lock);
     bool cached = g_ns[type] != NULL;
@@ -138,8 +275,11 @@ bool zd_ns_save(int pid, int type) {
 
     char ns_path[64];
     snprintf(ns_path, sizeof(ns_path), "/proc/%d/ns/mnt", pid);
+    char mi_path[64];
+    snprintf(mi_path, sizeof(mi_path), "/proc/%d/mountinfo", pid);
+    if (type == NS_CLEAN) snapshot_init();
     struct strv targets = {0};
-    if (type == NS_CLEAN && !collect_unmount_targets(pid, &targets)) return false;
+    if (type == NS_CLEAN && !collect_unmount_targets(mi_path, NULL, &targets)) return false;
     // CLOEXEC: the child only forks (never execs), and a companion spawned meanwhile must not
     // hold the writer.
     int p[2];

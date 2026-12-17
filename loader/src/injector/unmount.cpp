@@ -60,6 +60,55 @@ static std::string_view get_next_token(std::string_view& str) {
     return token;
 }
 
+// mountinfo writes space, tab, newline and backslash in paths as \ooo (NyaZygisk 8a8e7bc).
+static std::string unescape_mountinfo(std::string_view raw) {
+    std::string out(raw);
+    size_t w = 0;
+    for (size_t i = 0; i < out.size(); ++w) {
+        if (out[i] == '\\' && i + 3 < out.size() &&
+            out[i + 1] >= '0' && out[i + 1] <= '3' && out[i + 2] >= '0' && out[i + 2] <= '7' &&
+            out[i + 3] >= '0' && out[i + 3] <= '7') {
+            out[w] = static_cast<char>(((out[i + 1] - '0') << 6) | ((out[i + 2] - '0') << 3) |
+                                       (out[i + 3] - '0'));
+            i += 4;
+        } else {
+            out[w] = out[i++];
+        }
+    }
+    out.resize(w);
+    return out;
+}
+
+static bool is_adb_path(std::string_view p) {
+    return p == "/data/adb" || starts_with(p, "/data/adb/");
+}
+
+// An overlayfs whose lower, upper, work or data layer lives under /data/adb (a module overlay).
+// Overlay options escape ',' ':' and '\\' with a backslash; such paths are left as written,
+// which only means a module path with a comma or colon in it is not recognized.
+static bool is_adb_overlay(std::string_view type, std::string_view opts) {
+    if (type != "overlay" && type != "overlayfs") return false;
+    while (!opts.empty()) {
+        size_t c = opts.find(',');
+        std::string_view opt = opts.substr(0, c);
+        opts = c == std::string_view::npos ? std::string_view() : opts.substr(c + 1);
+        size_t eq = opt.find('=');
+        if (eq == std::string_view::npos) continue;
+        std::string_view key = opt.substr(0, eq), val = opt.substr(eq + 1);
+        if (key == "lowerdir") {
+            while (!val.empty()) {
+                size_t k = val.find(':');
+                if (is_adb_path(unescape_mountinfo(val.substr(0, k)))) return true;
+                val = k == std::string_view::npos ? std::string_view() : val.substr(k + 1);
+            }
+        } else if ((key == "lowerdir+" || key == "datadir+" || key == "upperdir" ||
+                    key == "workdir") && is_adb_path(unescape_mountinfo(val))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<mount_info> parse_mount_info(const char* pid) {
     std::string path = "/proc/";
     path += pid;
@@ -101,8 +150,8 @@ std::vector<mount_info> parse_mount_info(const char* pid) {
         std::string_view id_sv = get_next_token(part1);
         std::string_view parent_sv = get_next_token(part1);
         std::string_view device_sv = get_next_token(part1);
-        info.root = get_next_token(part1);
-        info.target = get_next_token(part1);
+        info.root = unescape_mountinfo(get_next_token(part1));
+        info.target = unescape_mountinfo(get_next_token(part1));
         info.vfs_options = part1; // Remaining string is vfs_options
 
         // Parse integers using fast_atoi (avoids sscanf overhead)
@@ -119,7 +168,7 @@ std::vector<mount_info> parse_mount_info(const char* pid) {
 
         // 4. Parse the second part of the line.
         info.type = get_next_token(part2);
-        info.source = get_next_token(part2);
+        info.source = unescape_mountinfo(get_next_token(part2));
         info.fs_options = part2; // Remaining string is fs_options
 
         result.push_back(std::move(info));
@@ -138,14 +187,16 @@ std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round) {
         return traces;
     }
 
-    std::string_view mount_source_name;
-    bool is_kernelsu = false;
+    std::string_view mount_source_name, alt_source_name;
+    bool loop_modules = false;
 
     if (info_flags & PROCESS_ROOT_IS_APATCH) {
         mount_source_name = "APatch";
+        alt_source_name = "kpatch";
+        loop_modules = true;
     } else if (info_flags & PROCESS_ROOT_IS_KSU) {
         mount_source_name = "KSU";
-        is_kernelsu = true;
+        loop_modules = true;
     } else if (info_flags & PROCESS_ROOT_IS_MAGISK) {
         mount_source_name = "magisk";
     } else {
@@ -153,12 +204,14 @@ std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round) {
         return traces;
     }
 
-    std::string_view kernel_su_module_source;
-    if (is_kernelsu) {
+    // KernelSU and APatch can keep modules in an image on a loop device: its bind mounts name
+    // the loop device, not /data/adb.
+    std::string_view module_loop_source;
+    if (loop_modules) {
         for (const auto& info : mount_infos) {
             if (info.target == "/data/adb/modules" && starts_with(info.source, "/dev/block/loop")) {
-                kernel_su_module_source = info.source;
-                LOGV("detected KernelSU loop device module source: %s", info.source.c_str());
+                module_loop_source = info.source;
+                LOGV("detected loop device module source: %s", info.source.c_str());
                 break;
             }
         }
@@ -166,11 +219,13 @@ std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round) {
 
     std::vector<const mount_info*> found;
     for (const auto& info : mount_infos) {
+        if (info.target == "/") continue;
         const bool should_unmount =
-            starts_with(info.root, "/adb/modules") ||
-            starts_with(info.target, "/data/adb/modules") || 
-            (info.source == mount_source_name) ||
-            (!kernel_su_module_source.empty() && info.source == kernel_su_module_source);
+            starts_with(info.root, "/adb/modules") || starts_with(info.root, "/data/adb/modules") ||
+            starts_with(info.target, "/data/adb/modules") || info.source == mount_source_name ||
+            (!alt_source_name.empty() && info.source == alt_source_name) ||
+            (!module_loop_source.empty() && info.source == module_loop_source) ||
+            is_adb_overlay(info.type, info.fs_options);
 
         if (should_unmount) {
             found.push_back(&info);

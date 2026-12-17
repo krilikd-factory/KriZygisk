@@ -278,6 +278,7 @@ enum : uint32_t {
     SERVER_FORK_AND_SPECIALIZE = (1u << 3),
     DO_REVERT_UNMOUNT = (1u << 4),
     SKIP_CLOSE_LOG_PIPE = (1u << 5),
+    MOUNT_NS_UPDATED = (1u << 6),
 };
 
 #define DCL_PRE_POST(name)                                                                         \
@@ -368,6 +369,8 @@ struct HookContext {
     bool linker_trace_cleaned = false;
     bool skip_hooking_unloader = false;
     size_t zygote_unmounted_times = 0;
+    // The daemon has confirmed both mount namespaces for this Zygote (CacheMountNamespace).
+    bool mount_ns_cached = false;
     // The kernel owns per-app unmounting (PROCESS_KERNEL_HIDING seen): Zygote is left as is.
     bool kernel_hiding = false;
     std::vector<lsplt::MapInfo> cached_map_infos = {};

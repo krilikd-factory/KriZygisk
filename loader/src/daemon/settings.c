@@ -295,8 +295,58 @@ char *zd_zn_describe(const char *content, size_t n, struct strv *unsupported) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// mountinfo.rs: the four fields the daemon uses, taken as written (no unescaping); a malformed
-// line fails the whole read.
+// mountinfo.rs: the fields the daemon uses, paths with their \ooo escapes decoded (NyaZygisk
+// 8a8e7bc: umount2 needs the real path); a malformed line fails the whole read.
+
+// In place: \ooo (three octal digits, first 0-3) becomes the byte.
+static char *unescape_dup(const char *f, size_t n) {
+    char *s = xstrndup(f, n), *w = s;
+    for (const char *r = s; *r;) {
+        if (r[0] == '\\' && r[1] >= '0' && r[1] <= '3' && r[2] >= '0' && r[2] <= '7' && r[3] >= '0' &&
+            r[3] <= '7') {
+            *w++ = (char) (((r[1] - '0') << 6) | ((r[2] - '0') << 3) | (r[3] - '0'));
+            r += 4;
+        } else {
+            *w++ = *r++;
+        }
+    }
+    *w = 0;
+    return s;
+}
+
+static bool is_adb_path(const char *f, size_t n) {
+    char *p = unescape_dup(f, n);
+    bool hit = strcmp(p, "/data/adb") == 0 || strncmp(p, "/data/adb/", 10) == 0;
+    free(p);
+    return hit;
+}
+
+// An overlayfs with a layer under /data/adb: a module overlay (NyaZygisk 8a8e7bc). Paths with
+// a backslash-escaped ',' or ':' are not split correctly and so not recognized.
+static bool adb_overlay(const char *type, size_t tn, const char *o, size_t on) {
+    if (!eq_lit(type, tn, "overlay") && !eq_lit(type, tn, "overlayfs")) return false;
+    for (const char *end = o + on; o < end;) {
+        const char *c = memchr(o, ',', (size_t) (end - o)), *oe = c ? c : end;
+        const char *eq = memchr(o, '=', (size_t) (oe - o));
+        if (eq != NULL) {
+            size_t kn = (size_t) (eq - o);
+            const char *v = eq + 1;
+            if (eq_lit(o, kn, "lowerdir")) {
+                while (v < oe) {
+                    const char *k = memchr(v, ':', (size_t) (oe - v)), *ve = k ? k : oe;
+                    if (is_adb_path(v, (size_t) (ve - v))) return true;
+                    v = ve + 1;
+                }
+            } else if ((eq_lit(o, kn, "lowerdir+") || eq_lit(o, kn, "datadir+") || eq_lit(o, kn, "upperdir") ||
+                        eq_lit(o, kn, "workdir")) &&
+                       is_adb_path(v, (size_t) (oe - v))) {
+                return true;
+            }
+        }
+        o = oe + 1;
+    }
+    return false;
+}
 
 static bool next_field(const char **cur, const char *end, const char **f, size_t *n) {
     if (*cur > end) return false;
@@ -332,14 +382,15 @@ static bool parse_line(const char *l, size_t len, struct zd_mount *m) {
             if (!parse_int(num, nl, INT32_MIN, INT32_MAX, &v)) return false;
         }
     }
-    const char *src;
-    size_t sn;
-    if (!next_field(&cur, end, &f, &n)) return false; // fs type
+    const char *src, *type;
+    size_t sn, tn;
+    if (!next_field(&cur, end, &type, &tn)) return false;
     if (!next_field(&cur, end, &src, &sn)) return false;
     if (!next_field(&cur, end, &f, &n)) return false; // super options
-    m->root = xstrndup(root, rn);
-    m->mount_point = xstrndup(mp, mn);
-    m->source = (sn == 0 || eq_lit(src, sn, "none")) ? NULL : xstrndup(src, sn);
+    m->adb_overlay = adb_overlay(type, tn, f, n);
+    m->root = unescape_dup(root, rn);
+    m->mount_point = unescape_dup(mp, mn);
+    m->source = (sn == 0 || eq_lit(src, sn, "none")) ? NULL : unescape_dup(src, sn);
     return true;
 }
 

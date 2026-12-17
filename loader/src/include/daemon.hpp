@@ -97,7 +97,7 @@ inline std::vector<Module> ReadModules(uid_t uid) {
 
 inline uint32_t GetProcessFlags(uid_t uid) { return zkd_get_process_flags(uid); }
 
-inline void CacheMountNamespace(pid_t pid) { zkd_cache_mount_namespace(pid); }
+inline bool CacheMountNamespace(pid_t pid) { return zkd_cache_mount_namespace(pid); }
 
 inline int UpdateMountNamespace(MountNamespace type) {
     return zkd_update_mount_namespace(static_cast<zkd_mount_namespace>(type));

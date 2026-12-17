@@ -650,6 +650,13 @@ void ZygiskContext::app_specialize_pre() {
         flags |= DO_REVERT_UNMOUNT;
     }
 
+    // A plain isolated process (99000..99999) has no app data dir to resolve its owner's uid,
+    // so neither the DenyList, Magisk's root grants nor the exclusion list can name it: give it
+    // the clean view like webview_zygote's children, never the Root namespace (NyaZygisk 8a8e7bc).
+    if (is_isolated_aid && uid == static_cast<uid_t>(args.app->uid)) {
+        flags |= DO_REVERT_UNMOUNT;
+    }
+
     // User apps picked in the WebUI never load any module. The daemon only ever sets this
     // flag for regular app uids, so system_server and system apps are not affected.
     bool excluded = (info_flags & PROCESS_EXCLUDED) == PROCESS_EXCLUDED;
@@ -741,10 +748,10 @@ void ZygiskContext::nativeForkSystemServer_pre() {
     }
 
     fork_pre();
-    if (is_child()) {
-        zygiskd::CacheMountNamespace(getpid());
-        server_specialize_pre();
+    if (is_child() && !g_hook->mount_ns_cached) {
+        g_hook->mount_ns_cached = zygiskd::CacheMountNamespace(getpid());
     }
+    if (is_child()) server_specialize_pre();
     sanitize_fds();
 }
 
@@ -779,6 +786,9 @@ void ZygiskContext::nativeForkAndSpecialize_pre() {
     flags |= APP_FORK_AND_SPECIALIZE;
     // A restarted daemon has new shared memory: read its flags and skip map, not the old one's.
     zygiskd::ShmRevalidate();
+    // A Zygote injected after system_server started never forks it, so it caches the mount
+    // namespaces here, once (NyaZygisk 8a8e7bc); still root, which the daemon requires.
+    if (!g_hook->mount_ns_cached) g_hook->mount_ns_cached = zygiskd::CacheMountNamespace(getpid());
 
     if (!g_hook->kernel_hiding && g_hook->zygote_unmounted_times < 5 &&
         g_hook->zygote_traces.size() == 0) {

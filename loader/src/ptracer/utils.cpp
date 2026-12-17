@@ -82,6 +82,21 @@ std::vector<MapInfo> MapInfo::Scan(const std::string &pid) {
     return info;
 }
 
+// Kernels built without CONFIG_CROSS_MEMORY_ATTACH have no process_vm_* (ENOSYS); the tracer
+// may use /proc/<pid>/mem instead (NyaZygisk c624e58).
+static ssize_t proc_mem_io(int pid, uintptr_t addr, void *buf, size_t len, bool write) {
+    char path[32];
+    snprintf(path, sizeof(path), "/proc/%d/mem", pid);
+    int fd = open(path, (write ? O_WRONLY : O_RDONLY) | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t n = write ? pwrite64(fd, buf, len, static_cast<off64_t>(addr))
+                      : pread64(fd, buf, len, static_cast<off64_t>(addr));
+    int e = errno;
+    close(fd);
+    errno = e;
+    return n;
+}
+
 /**
  * @brief Writes data to another process's memory using process_vm_writev.
  * @return The number of bytes written, or -1 on error.
@@ -93,6 +108,8 @@ ssize_t write_proc(int pid, uintptr_t remote_addr, const void *buf, size_t len) 
     struct iovec remote{.iov_base = (void *) remote_addr, .iov_len = len};
 
     ssize_t bytes_written = process_vm_writev(pid, &local, 1, &remote, 1, 0);
+    if (bytes_written == -1 && errno == ENOSYS)
+        bytes_written = proc_mem_io(pid, remote_addr, const_cast<void *>(buf), len, true);
 
     if (bytes_written == -1) {
         PLOGE("process_vm_writev to addr 0x%" PRIxPTR, remote_addr);
@@ -112,6 +129,8 @@ ssize_t read_proc(int pid, uintptr_t remote_addr, void *buf, size_t len) {
     struct iovec remote{.iov_base = (void *) remote_addr, .iov_len = len};
 
     ssize_t bytes_read = process_vm_readv(pid, &local, 1, &remote, 1, 0);
+    if (bytes_read == -1 && errno == ENOSYS)
+        bytes_read = proc_mem_io(pid, remote_addr, buf, len, false);
 
     if (bytes_read == -1) {
         PLOGE("process_vm_readv from addr 0x%" PRIxPTR, remote_addr);

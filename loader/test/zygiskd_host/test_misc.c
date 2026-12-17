@@ -476,12 +476,38 @@ static void parses_the_fields_the_daemon_uses(void) {
     zd_mountinfo_free(v, n);
 }
 
-static void fields_are_taken_as_written(void) {
-    const char *t = "50 1 0:1 / /mnt/a\\040b rw - tmpfs tmpfs rw";
+static void escaped_paths_are_decoded(void) {
+    const char *t = "50 1 0:1 /a\\134b /mnt/a\\040b rw - tmpfs my\\011src rw\n"
+                    "51 1 0:1 / /mnt/x\\9y\\04 rw - tmpfs tmpfs rw";
     struct zd_mount *v;
     size_t n;
-    CHECK(zd_mountinfo_parse(t, strlen(t), &v, &n));
-    CHECK(strcmp(v[0].mount_point, "/mnt/a\\040b") == 0);
+    CHECK(zd_mountinfo_parse(t, strlen(t), &v, &n) && n == 2);
+    CHECK(strcmp(v[0].mount_point, "/mnt/a b") == 0, "%s", v[0].mount_point);
+    CHECK(strcmp(v[0].root, "/a\\b") == 0, "%s", v[0].root);
+    CHECK(v[0].source && strcmp(v[0].source, "my\tsrc") == 0);
+    CHECK(strcmp(v[1].mount_point, "/mnt/x\\9y\\04") == 0, "not an escape: kept as written");
+    zd_mountinfo_free(v, n);
+}
+
+static void adb_overlays_are_flagged(void) {
+    const char *t =
+            "60 1 0:70 / /system/etc rw - overlay overlay rw,lowerdir=/system/etc:/data/adb/modules/m/system/etc\n"
+            "61 1 0:71 / /vendor/lib rw - overlay overlay rw,lowerdir+=/data/adb/m,lowerdir+=/vendor/lib\n"
+            "62 1 0:72 / /product rw - overlay overlay rw,lowerdir=/product,datadir+=/data/adb/x\n"
+            "63 1 0:73 / /odm rw - overlay overlay rw,lowerdir=/odm,upperdir=/data/adbx/u,workdir=/data/w\n"
+            "64 1 0:74 / /mnt/t rw - tmpfs tmpfs rw,lowerdir=/data/adb/m\n"
+            "65 1 0:75 / /oem rw - overlayfs overlayfs ro,upperdir=/data/adb,workdir=/data/adb/w\n"
+            "66 1 0:76 / /mnt/s rw - overlay overlay rw,lowerdir=/mnt/a\\040/data/adb/q";
+    struct zd_mount *v;
+    size_t n;
+    CHECK(zd_mountinfo_parse(t, strlen(t), &v, &n) && n == 7);
+    CHECK(v[0].adb_overlay, "a lowerdir layer under /data/adb");
+    CHECK(v[1].adb_overlay, "lowerdir+");
+    CHECK(v[2].adb_overlay, "datadir+");
+    CHECK(!v[3].adb_overlay, "/data/adbx is not /data/adb");
+    CHECK(!v[4].adb_overlay, "only overlay file systems");
+    CHECK(v[5].adb_overlay, "overlayfs, /data/adb itself");
+    CHECK(!v[6].adb_overlay, "a path that only contains /data/adb");
     zd_mountinfo_free(v, n);
 }
 
@@ -755,7 +781,8 @@ const struct test_case tests_misc[] = {
         {"pool_tests::full_queue_hands_the_job_back", full_queue_hands_the_job_back},
         {"pool_tests::small_stacks_run_jobs_and_retire_hook_fires_once_per_extra_worker", small_stacks_run_jobs_and_retire_hook_fires_once_per_extra_worker},
         {"mountinfo_tests::parses_the_fields_the_daemon_uses", parses_the_fields_the_daemon_uses},
-        {"mountinfo_tests::fields_are_taken_as_written", fields_are_taken_as_written},
+        {"mountinfo_tests::escaped_paths_are_decoded", escaped_paths_are_decoded},
+        {"mountinfo_tests::adb_overlays_are_flagged", adb_overlays_are_flagged},
         {"mountinfo_tests::a_malformed_line_fails_the_whole_read", a_malformed_line_fails_the_whole_read},
         {"fdpass_tests::one_fd_stream_and_dgram", one_fd_stream_and_dgram},
         {"fdpass_tests::extra_fds_are_closed", extra_fds_are_closed},
