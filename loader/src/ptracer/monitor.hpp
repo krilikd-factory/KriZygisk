@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <set>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -177,8 +177,22 @@ private:
         int signal_fd_ = -1;
         int status_ = 0;
         bool trace_init_ = true;
-        std::set<pid_t> process_;
-        std::set<pid_t> stub_processes_;
+        // A few pids at a time: a flat vector reuses vector<int> code already linked, std::set
+        // pulled in ~1.3 KB of red-black tree code. Order does not matter to any caller.
+        struct PidSet {
+            std::vector<pid_t> v;
+            size_t count(pid_t p) const { return std::find(v.begin(), v.end(), p) != v.end(); }
+            void insert(pid_t p) { if (!count(p)) v.push_back(p); }
+            void emplace(pid_t p) { insert(p); }
+            void erase(pid_t p) {
+                auto it = std::find(v.begin(), v.end(), p);
+                if (it != v.end()) { *it = v.back(); v.pop_back(); }
+            }
+            auto begin() const { return v.begin(); }
+            auto end() const { return v.end(); }
+        };
+        PidSet process_;
+        PidSet stub_processes_;
     };
 
     // KRILIKD exec gate (/dev/krilikd_exec_gate, opt-in kernel feature): when present the
