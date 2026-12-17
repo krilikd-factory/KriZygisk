@@ -1,5 +1,17 @@
 # KriZygisk
 
+## v4.4
+
+- 📱 ColorOS/OxygenOS: OnePlus props (safe resetprop) apply on a OnePlus whose vendor fields say OPPO or realme (was "conflicting", no writes); a plain OPPO/realme phone is still left alone.
+- 🧾 Debug report: `system.txt` names the ColorOS/OxygenOS version, build id and brand/model.
+
+---
+
+- 📱 ColorOS/OxygenOS: свойства OnePlus (безопасный resetprop) применяются на OnePlus, у которого в полях vendor указан OPPO или realme (раньше «conflicting» и ни одной записи); обычный OPPO/realme по-прежнему не трогается.
+- 🧾 Отладочный отчёт: в `system.txt` есть версия ColorOS/OxygenOS, номер сборки и бренд/модель.
+
+---
+
 ## v4.3
 
 - 🧩 ZN in native services (opt-in `zn_services=1`, WebUI: Apps → Experimental): a Zygisk Next module whose `zn_modules.txt` names a native service loads into it too; the service's own Bionic is resolved remotely, the module is handed over by descriptor; Zygote, app_process and init are never treated as services.

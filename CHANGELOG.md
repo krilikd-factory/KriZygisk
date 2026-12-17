@@ -7,6 +7,15 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.4
+
+**ColorOS and OxygenOS: OnePlus props apply on OnePlus phones with OPPO vendor fields; debug reports name the ROM.**
+
+- 📱 ColorOS and OxygenOS
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v4.4.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.4)
+
 ## 🧬 KriZygisk v4.3
 
 **New in KriZygisk: ZN modules in native services, a resident init bridge instead of tracing init, spoof.prop and live restart marks. The new parts are off until you turn them on.**

@@ -15,7 +15,8 @@
 #   - sys.boot_completed=1 already: no waiting and no polling - a call before that only says
 #     waiting_boot and the boot-completed stage runs the pass;
 #   - at least two read-only system signals agree the device is a OnePlus, none disagrees
-#     (an override this script could make is never one of the signals);
+#     (an override this script could make is never one of the signals; OPPO/realme, the same
+#     ColorOS family, count neither way, so OPPO vendor fields on a OnePlus do not block it);
 #   - resetprop is present.
 # Per key: an absent property is never created (skipped_absent); resetprop and getprop must
 # read the same value before anything is decided (error_read_mismatch otherwise); a correct
@@ -70,6 +71,7 @@ device_gate() {
     case "$v" in
       '') ;;
       oneplus) yes=$((yes + 1)) ;;
+      oppo|realme) ;;
       *) no=$((no + 1)) ;;
     esac
   done
