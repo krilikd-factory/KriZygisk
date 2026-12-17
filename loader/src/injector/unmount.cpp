@@ -178,10 +178,11 @@ std::vector<mount_info> parse_mount_info(const char* pid) {
     return result;
 }
 
-std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round) {
+std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round,
+                                            const char* proc_target) {
     std::vector<mount_info> traces;
 
-    auto mount_infos = parse_mount_info("self");
+    auto mount_infos = parse_mount_info(proc_target != nullptr ? proc_target : "self");
     if (mount_infos.empty()) {
         LOGV("mount info is empty or could not be parsed.");
         return traces;

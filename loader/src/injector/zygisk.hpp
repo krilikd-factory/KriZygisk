@@ -71,4 +71,6 @@ void send_seccomp_event_if_needed();
 
 void trigger_zygote_hooks();
 
-std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round);
+// `proc_target` names the /proc entry whose mountinfo is read ("self", "self/task/<tid>").
+std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round,
+                                            const char *proc_target = "self");

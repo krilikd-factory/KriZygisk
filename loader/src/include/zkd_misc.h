@@ -26,6 +26,10 @@ void zkd_file_readline(bool trim, FILE *fp, bool (*fn)(const char *line, size_t 
 #define ZKD_MEMFD_MAPS_PREFIX "/memfd:"
 #define ZKD_ZYGISK_MODULE_MAPS_PREFIX ZKD_MEMFD_MAPS_PREFIX ZKD_ZYGISK_MODULE_MEMFD_NAME
 #define ZKD_ZN_MODULE_MAPS_PREFIX ZKD_MEMFD_MAPS_PREFIX ZKD_ZN_MODULE_MEMFD_NAME
+// Kernels without memfd_create get an unlinked file "<work dir>/.<name>.XXXXXX" instead
+// (library_tmpfile in zygiskd.c); maps shows it as ".../.<name>.XXXXXX (deleted)".
+#define ZKD_ZYGISK_MODULE_FALLBACK_MAPS_PREFIX "/." ZKD_ZYGISK_MODULE_MEMFD_NAME "."
+#define ZKD_ZN_MODULE_FALLBACK_MAPS_PREFIX "/." ZKD_ZN_MODULE_MEMFD_NAME "."
 
 /// dlopen()s a library from a memory-backed descriptor (android_dlopen_ext with
 /// ANDROID_DLEXT_USE_LIBRARY_FD). `name` may be NULL or "" for ZKD_ZYGISK_MODULE_MAPS_PREFIX.
