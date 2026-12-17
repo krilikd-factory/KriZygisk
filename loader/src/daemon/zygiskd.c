@@ -16,6 +16,7 @@
 #include <sys/syscall.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -62,6 +63,7 @@ enum action {
     REPORT_LAUNCH_TIME,
     READ_MODULES_UID,
     REPORT_MODULE_LOADS2,
+    GET_ZN_FILE_PLAN,
     ACTION_COUNT,
 };
 
@@ -745,6 +747,10 @@ static bool send_startup_info(const struct snapshot *s) {
             zd_module_json(&list, s->m[i].name, "zygisk", "zygote", false);
         }
         // Zygisk Next modules (zn_modules.txt).
+        size_t zcn = 0;
+        char *zcfg = read_text(ZD_CONFIG_PATH, &zcn);
+        const bool zn_services = zcfg && zd_parse_zn_services(zcfg, zcn);
+        free(zcfg);
         DIR *d = opendir(ZD_MODULES_DIR);
         struct dirent *e;
         while (d && (e = readdir(d)) != NULL) {
@@ -765,13 +771,14 @@ static bool send_startup_info(const struct snapshot *s) {
                     if (t.n >= 2 && strv_has(&t, "companion")) companion = true;
                     strv_free(&t);
                 }
-                // Native/init targets never request a plan; say so instead of listing them as
-                // if they would load.
+                // Targets that never get a plan (native services while zn_services is off, init
+                // always): say so instead of listing them as if they would load.
                 struct strv unsupported = {0};
-                char *target = zd_zn_describe(content, n, &unsupported);
+                char *target = zd_zn_describe_ex(content, n, zn_services, &unsupported);
                 for (size_t i = 0; i < unsupported.n; i++)
-                    LOGW("ZN module %s: target `%s` is unsupported (KriZygisk injects only Zygote and hyos_spawner)",
-                         name, unsupported.v[i]);
+                    LOGW("ZN module %s: target `%s` is unsupported (%s)", name, unsupported.v[i],
+                         zn_services ? "init is never injected"
+                                     : "Zygote and hyos_spawner only; zn_services=1 adds native services");
                 if (count++) sb_addc(&list, ',');
                 zd_module_json(&list, name, "next", target, companion);
                 strv_free(&unsupported);
@@ -1166,11 +1173,82 @@ static bool process_matches(const char *first, const char *name, const char *pat
             return strstr(name, "zygote") || strstr(name, "app_process");
         return strcmp(name, t) == 0;
     }
-    if (strncmp(first, "path=", 5) == 0) return strcmp(path, first + 5) == 0;
+    if (strncmp(first, "path=", 5) == 0) {
+        if (strcmp(path, first + 5) == 0) return true;
+        if (path[0] == '\0') return false;
+        // A service path in zn_modules.txt may be a symlink (/system/bin/artd -> APEX) or the
+        // process path may be one: compare what both resolve to.
+        char *ct = realpath(first + 5, NULL), *cp = ct ? realpath(path, NULL) : NULL;
+        bool same = ct && ((cp && strcmp(ct, cp) == 0) || strcmp(ct, path) == 0);
+        free(ct), free(cp);
+        return same;
+    }
     return false;
 }
 
-static size_t scan_zn_modules(const char *name, const char *path, struct plan_entry **out) {
+// Native services (ZN_OTHER) cannot map a memfd made by the daemon in their own SELinux domain:
+// the library goes to <work dir>/zn_libs as a system_file instead, read-only, and the descriptor
+// of that file is handed out (NyaZygisk zygiskd.rs create_staged_library_fd). The name carries a
+// hash of the source path, so two modules with the same file name never meet; the copy is made
+// under a private name and renamed into place after it was opened, so a concurrent request never
+// sees a half-written file.
+static int create_staged_library_fd(const char *path) {
+    static atomic_uint seq;
+    static const char label[] = "u:object_r:system_file:s0";
+    char *dir = xasprintf("%s/zn_libs", g_tmp);
+    if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+        int e = errno;
+        free(dir);
+        errno = e;
+        return -1;
+    }
+    chmod(dir, 0555); // root writes through CAP_DAC_OVERRIDE
+    lsetxattr(dir, "security.selinux", label, sizeof(label), 0);
+    uint64_t h = 14695981039346656037ULL;
+    for (const unsigned char *c = (const unsigned char *) path; *c; c++) h = (h ^ *c) * 1099511628211ULL;
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    char *dst = xasprintf("%s/%016llx_%s", dir, (unsigned long long) h, base);
+    char *tmp = xasprintf("%s/.%016llx_%s.new.%d.%u", dir, (unsigned long long) h, base, getpid(),
+                          atomic_fetch_add(&seq, 1));
+    free(dir);
+    int fd = -1, in = open(path, O_RDONLY | O_CLOEXEC);
+    int out = in < 0 ? -1 : open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    bool ok = out >= 0;
+    char *buf = ok ? malloc(64 * 1024) : NULL;
+    if (ok && buf == NULL) abort();
+    while (ok) {
+        ssize_t r = read(in, buf, 64 * 1024);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) {
+            ok = r == 0;
+            break;
+        }
+        ok = zd_write_all(out, buf, (size_t) r);
+    }
+    free(buf);
+    int e = errno;
+    if (out >= 0) close(out);
+    if (in >= 0) close(in);
+    if (ok) {
+        chmod(tmp, 0644);
+        lsetxattr(tmp, "security.selinux", label, sizeof(label), 0);
+        fd = open(tmp, O_RDONLY | O_CLOEXEC);
+        e = errno;
+        if (fd >= 0 && rename(tmp, dst) != 0) {
+            e = errno;
+            close(fd);
+            fd = -1;
+        }
+        if (fd >= 0) lsetxattr(dst, "security.selinux", label, sizeof(label), 0);
+    }
+    if (fd < 0) unlink(tmp);
+    free(tmp), free(dst);
+    errno = e;
+    return fd;
+}
+
+static size_t scan_zn_modules(const char *name, const char *path, bool staged, struct plan_entry **out) {
     *out = NULL;
     size_t n = 0, cap = 0;
     DIR *d = opendir(ZD_MODULES_DIR);
@@ -1219,9 +1297,10 @@ static size_t scan_zn_modules(const char *name, const char *path, struct plan_en
             } else if (!is_elf_matching_arch(canon_lib)) {
                 LOGV("Skipping ZN module lib `%s`: architecture mismatch", canon_lib);
             } else if (!strv_has(&seen, canon_lib)) {
-                int fd = create_library_fd(canon_lib, ZN_MODULE_MEMFD_NAME);
+                int fd = staged ? create_staged_library_fd(canon_lib)
+                                : create_library_fd(canon_lib, ZN_MODULE_MEMFD_NAME);
                 if (fd < 0) {
-                    LOGW("Failed to create memfd for ZN module `%s`: %s", canon_lib, strerror(errno));
+                    LOGW("Failed to prepare a descriptor for ZN module `%s`: %s", canon_lib, strerror(errno));
                 } else {
                     LOGD("ZN: prepared module `%s` for %s (companion=%s)", canon_lib, name,
                          companion ? "true" : "false");
@@ -1583,7 +1662,9 @@ static bool handle_get_module_dir(int fd) {
     return true;
 }
 
-static bool handle_get_zn_plan(int fd) {
+// staged: GetZnFilePlan, asked by the injector for a native service (root only, gate table);
+// the libraries come as files in zn_libs, and only with zn_services=1 in config.prop.
+static bool handle_get_zn_plan(int fd, bool staged) {
     size_t nl, pl;
     char *name = zd_read_string(fd, &nl);
     if (name == NULL) return fail("read string: %s", io_str());
@@ -1592,16 +1673,18 @@ static bool handle_get_zn_plan(int fd) {
         free(name);
         return fail("read string: %s", io_str());
     }
-    LOGD("GetZnPlan request for process: name=%s, path=%s", name, path);
+    LOGD("%s request for process: name=%s, path=%s", staged ? "GetZnFilePlan" : "GetZnPlan", name, path);
     // Zygisk only (config.prop zygisk_only=1, read at each request: Zygote starts and
     // hyos_spawner ask once each): an empty plan, so no ZN module, hook or companion anywhere.
     size_t cn = 0;
     char *cfg = read_text(ZD_CONFIG_PATH, &cn);
     bool zygisk_only = cfg && zd_parse_zygisk_only(cfg, cn);
+    bool services_off = staged && !(cfg && zd_parse_zn_services(cfg, cn));
     free(cfg);
     struct plan_entry *v = NULL;
-    size_t n = zygisk_only ? 0 : scan_zn_modules(name, path, &v);
+    size_t n = zygisk_only || services_off ? 0 : scan_zn_modules(name, path, staged, &v);
     if (zygisk_only) LOGI("Zygisk only: no ZN module for %s", name);
+    else if (services_off) LOGI("zn_services is off: no ZN module for native service %s", name);
     bool ok = zd_write_usize(fd, n);
     for (size_t i = 0; i < n; i++) {
         ok = ok && zd_write_string(fd, v[i].lib, strlen(v[i].lib)) && zd_write_u8(fd, v[i].companion ? 1 : 0) &&
@@ -1785,6 +1868,7 @@ static const uint8_t gate[ACTION_COUNT] = {
         [REPORT_LAUNCH_TIME] = G_ROOT,
         [READ_MODULES_UID] = G_TRUSTED | G_USIZE,
         [REPORT_MODULE_LOADS2] = G_TRUSTED | G_U8,
+        [GET_ZN_FILE_PLAN] = G_ROOT | G_USIZE,
 };
 // Action names for the log, in action order (zd_nth).
 static const char names[] =
@@ -1792,7 +1876,7 @@ static const char names[] =
         "ReadModules\0RequestCompanionSocket\0GetModuleDir\0ZygoteRestart\0"
         "SystemServerStarted\0GetSharedMemoryFd\0RequestZnCompanionSocket\0GetZnPlan\0"
         "ReportZnModule\0RefreshModules\0RegisterZnCompanionBroker\0ReportModuleLoads\0"
-        "ReportLaunchTime\0ReadModulesUid\0ReportModuleLoads2";
+        "ReportLaunchTime\0ReadModulesUid\0ReportModuleLoads2\0GetZnFilePlan";
 
 static bool handle(int fd) {
     uint8_t action;
@@ -1873,7 +1957,8 @@ static bool handle(int fd) {
                 WR(zd_write_u8(fd, 0));
             }
             return true;
-        case GET_ZN_PLAN: return handle_get_zn_plan(fd);
+        case GET_ZN_PLAN: return handle_get_zn_plan(fd, false);
+        case GET_ZN_FILE_PLAN: return handle_get_zn_plan(fd, true);
         case REPORT_ZN_MODULE: return handle_report_zn_module(fd);
         case REPORT_MODULE_LOADS: return handle_report_module_loads(fd, false);
         case REPORT_MODULE_LOADS2: return handle_report_module_loads(fd, true);

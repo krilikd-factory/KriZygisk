@@ -42,6 +42,8 @@ bool config_anonymous_memory();
 bool config_custom_linker();
 // The last snapshot's anonymous_memory, whoever took it (Zygote's own view right before a fork).
 bool config_snapshot_anonymous_memory();
+// Makes the given switches this process's snapshot (ZN_OTHER: sent by the injector).
+void set_config_snapshot(bool anonymous_memory, bool custom_linker);
 
 struct SavedCfiShadow {
     uintptr_t dst_addr = 0;

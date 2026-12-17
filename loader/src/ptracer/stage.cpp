@@ -321,6 +321,9 @@ bool bootstrap_monitor(const std::string &moddir) {
 
     install_lib(moddir + "/lib64/libzygisk.so", work_dir + "/lib64/libzygisk.so");
     install_lib(moddir + "/lib/libzygisk.so", work_dir + "/lib/libzygisk.so");
+    // The init lifecycle bridge (init_agent=1); installed always, loaded only when switched on.
+    install_lib(moddir + "/lib64/libsys_bridge.so", work_dir + "/lib64/libsys_bridge.so");
+    install_lib(moddir + "/lib/libsys_bridge.so", work_dir + "/lib/libsys_bridge.so");
 
     std::string self_exe = resolve_self_exe();
     if (self_exe.empty()) return false;

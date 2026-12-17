@@ -246,6 +246,7 @@ fi
 
 extract "$ZIPFILE" 'module.prop'               "$MODPATH"
 extract "$ZIPFILE" 'safe-resetprop.sh'         "$MODPATH"
+extract "$ZIPFILE" 'spoof-props.sh'            "$MODPATH"
 extract "$ZIPFILE" 'post-fs-data.sh'           "$MODPATH"
 extract "$ZIPFILE" 'late-load.sh'              "$MODPATH"
 extract "$ZIPFILE" 'post-mount.sh'             "$MODPATH"
@@ -282,11 +283,16 @@ if [ -f "$WORK_DIR/config.prop" ]; then
   chown system:system "$WORK_DIR/config.prop"
 fi
 
-# KriZygisk ships no spoof.prop and never applies one. A spoof.prop left by an earlier
-# NyaZygisk install is kept (it is the user's file) but no longer read; the only property
-# writer is the opt-in safe profile (safe-resetprop.sh, OFF by default).
+# spoof.prop (inherited from NyaZygisk) is the user's list: a template is placed in the work
+# directory when there is none, an existing one is kept. It is applied only with spoof_props=1
+# in config.prop (spoof-props.sh, OFF by default); the template is not kept in the module.
+if [ ! -f "$WORK_DIR/spoof.prop" ]; then
+  extract "$ZIPFILE" 'spoof.prop' "$TMPDIR"
+  [ -f "$TMPDIR/spoof.prop" ] && mv "$TMPDIR/spoof.prop" "$WORK_DIR/spoof.prop"
+elif ! grep -qx 'spoof_props=1' "$WORK_DIR/config.prop" 2>/dev/null; then
+  krz_note "spoof.prop is kept; applied only with spoof_props=1" "spoof.prop сохранён; применяется только при spoof_props=1"
+fi
 if [ -f "$WORK_DIR/spoof.prop" ]; then
-  krz_note "an earlier spoof.prop is kept, but KriZygisk does not apply it" "старый spoof.prop оставлен, но KriZygisk его не применяет"
   chmod 0600 "$WORK_DIR/spoof.prop"
   chcon u:object_r:system_file:s0 "$WORK_DIR/spoof.prop"
   chown root:root "$WORK_DIR/spoof.prop"
@@ -301,24 +307,28 @@ if [ "$ARCH" = "x64" ]; then
   extract "$ZIPFILE" 'bin/x86_64/zygiskd' "$MODPATH/bin" true
   mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
   extract "$ZIPFILE" 'lib/x86_64/libzygisk.so' "$MODPATH/lib64" true
+  extract "$ZIPFILE" 'lib/x86_64/libsys_bridge.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/x86_64/libzygisk_ptrace.so' "$MODPATH/bin" true
   mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
 elif [ "$ARCH" = "arm" ]; then
   extract "$ZIPFILE" 'bin/armeabi-v7a/zygiskd' "$MODPATH/bin" true
   mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd32"
   extract "$ZIPFILE" 'lib/armeabi-v7a/libzygisk.so' "$MODPATH/lib" true
+  extract "$ZIPFILE" 'lib/armeabi-v7a/libsys_bridge.so' "$MODPATH/lib" true
   extract "$ZIPFILE" 'lib/armeabi-v7a/libzygisk_ptrace.so' "$MODPATH/bin" true
   mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace32"
 elif [ "$ARCH" = "arm64" ]; then
   extract "$ZIPFILE" 'bin/arm64-v8a/zygiskd' "$MODPATH/bin" true
   mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
   extract "$ZIPFILE" 'lib/arm64-v8a/libzygisk.so' "$MODPATH/lib64" true
+  extract "$ZIPFILE" 'lib/arm64-v8a/libsys_bridge.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/arm64-v8a/libzygisk_ptrace.so' "$MODPATH/bin" true
   mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
 elif [ "$ARCH" = "riscv64" ]; then
   extract "$ZIPFILE" 'bin/riscv64/zygiskd' "$MODPATH/bin" true
   mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
   extract "$ZIPFILE" 'lib/riscv64/libzygisk.so' "$MODPATH/lib64" true
+  extract "$ZIPFILE" 'lib/riscv64/libsys_bridge.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/riscv64/libzygisk_ptrace.so' "$MODPATH/bin" true
   mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
 fi

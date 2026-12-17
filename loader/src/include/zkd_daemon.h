@@ -37,6 +37,7 @@ enum zkd_action {
     ZKD_REPORT_LAUNCH_TIME,
     ZKD_READ_MODULES_UID,
     ZKD_REPORT_MODULE_LOADS2,
+    ZKD_GET_ZN_FILE_PLAN,
 };
 
 /// Per-module result codes for zkd_report_module_loads (zd.h LOAD_*). 5-7 name why a module was
@@ -105,6 +106,11 @@ int zkd_connect_zn_companion_via_broker(int broker_fd);
 size_t zkd_get_zn_plan(const char *process_name, size_t name_len, const char *process_path,
                        size_t path_len, uint8_t retry, struct zkd_zn_plan_entry **out);
 void zkd_free_zn_plan(struct zkd_zn_plan_entry *plan, size_t count, bool close_fds);
+
+/// The same for a native service (ZN_OTHER, root only, zn_services=1): the descriptors are of
+/// read-only system_file copies in <work dir>/zn_libs instead of memfds.
+size_t zkd_get_zn_file_plan(const char *process_name, size_t name_len, const char *process_path,
+                            size_t path_len, uint8_t retry, struct zkd_zn_plan_entry **out);
 
 /// Tells the daemon whether a ZN module's onModuleLoaded ran in this process; waits for the ack.
 void zkd_report_zn_module(const char *lib_path, size_t len, bool injected);

@@ -6,10 +6,13 @@
 #include "daemon.hpp"
 #include "dl.hpp"
 #include "module_loader.hpp"
+#include "solist.hpp"
 #include "zygisk.hpp"
 #include "zygisk_next_api.h"
+#include "zkd_socket.h"
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -47,14 +50,20 @@ std::string getProcessName() {
     return pos == std::string::npos ? p : p.substr(pos + 1);
 }
 
-bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unloaded_on_fail) {
+// report_to_daemon: false in a native service (ZN_OTHER), which reports over its bootstrap socket
+// instead; precreated_broker: the companion broker the injector registered for that service.
+bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unloaded_on_fail,
+               bool report_to_daemon = true, int precreated_broker = -1) {
+    auto report = [&](bool ok) {
+        if (report_to_daemon) zygiskd::ReportZnModule(entry.lib_path, ok);
+    };
     *via_system = false;
     *unloaded_on_fail = false;
     void* lib = modloader::Dlopen(entry.lib_fd.get(), kZnModuleMemfdName, via_system,
                                   entry.lib_path.c_str());
     if (!lib) {
         LOGE("ZN: load %s (fd %d) failed", entry.lib_path.c_str(), entry.lib_fd.get());
-        zygiskd::ReportZnModule(entry.lib_path, false);
+        report(false);
         return false;
     }
 
@@ -62,7 +71,7 @@ bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unload
     if (!m || !m->onModuleLoaded) {
         LOGE("ZN: %s does not export zn_module", entry.lib_path.c_str());
         *unloaded_on_fail = modloader::Dlclose(lib);
-        zygiskd::ReportZnModule(entry.lib_path, false);
+        report(false);
         return false;
     }
 
@@ -70,7 +79,7 @@ bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unload
         LOGW("ZN: %s requires API version %d, supported 1..%d", entry.lib_path.c_str(),
              m->target_api_version, ZYGISK_NEXT_API_VERSION);
         *unloaded_on_fail = modloader::Dlclose(lib);
-        zygiskd::ReportZnModule(entry.lib_path, false);
+        report(false);
         return false;
     }
 
@@ -82,6 +91,14 @@ bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unload
     if (entry.companion && m->target_api_version < 3) {
         LOGW("ZN: %s targets API %d (< 3), so no companion",
              entry.lib_path.c_str(), m->target_api_version);
+    } else if (entry.companion && precreated_broker >= 0) {
+        // A native service cannot reach cp64.sock: the injector made a socketpair in the
+        // service's context and registered the other end with the daemon (NyaZygisk b0e1477).
+        int raw = fcntl(precreated_broker, F_DUPFD_CLOEXEC, 0);
+        if (raw >= 0) {
+            handle->companion_broker_fd = raw;
+            LOGD("ZN: pre-registered companion broker fd=%d for %s", raw, entry.lib_path.c_str());
+        }
     } else if (entry.companion && m->target_api_version >= 3 && zn::isHyosRuntime()) {
         // Specialized hyos_spawner children drop to an app UID and appdomain SELinux
         // context, where neither DAC nor SEPolicy allows connecting to cp64.sock.
@@ -119,7 +136,7 @@ bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unload
     const bool ok = kz_call_module(reinterpret_cast<void (*)(void*, void*)>(m->onModuleLoaded),
                                    handle, const_cast<ZygiskNextAPI*>(api));
     if (!ok) LOGE("ZN: a C++ exception escaped onModuleLoaded of %s", entry.lib_path.c_str());
-    zygiskd::ReportZnModule(entry.lib_path, ok);
+    report(ok);
     return true;
 }
 
@@ -165,6 +182,87 @@ void loadAllModules(unsigned char connect_retry) {
     if (system_loaded > 0) {
         clean_linker_trace(kZnModuleMemfdName, system_loaded, system_unloaded, /*unload_soinfo=*/true);
     }
+}
+
+bool loadModulesFromBootstrapFd(int boot_fd) {
+    if (boot_fd < 0) return false;
+    struct timeval tv{.tv_sec = 5, .tv_usec = 0};
+    setsockopt(boot_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(boot_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    // Header: anonymous_memory, custom_linker, PLT engine (0 YukiPLT, 1 ByteHook, 2 LSPlt).
+    uint8_t header[3] = {};
+    if (zkd_xread(boot_fd, header, sizeof(header)) != static_cast<ssize_t>(sizeof(header))) {
+        LOGE("ZN bootstrap: failed to read config header");
+        return false;
+    }
+    set_config_snapshot(header[0] != 0, header[1] != 0);
+#ifndef __riscv
+    zn::hook::setPltEngine(header[2] == 2   ? zn::hook::PltEngine::kLsplt
+                           : header[2] == 1 ? zn::hook::PltEngine::kByteHook
+                                            : zn::hook::PltEngine::kYukiPlt);
+#else
+    zn::hook::setPltEngine(zn::hook::PltEngine::kLsplt);
+#endif
+
+    size_t count = zkd_read_usize(boot_fd);
+    if (count == 0 || count > 256) {
+        LOGW("ZN bootstrap: invalid/empty module count %zu", count);
+        return false;
+    }
+    struct BootItem {
+        zygiskd::ZnPlanEntry entry;
+        UniqueFd broker_fd;
+    };
+    std::vector<BootItem> items;
+    items.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        char* raw_path = zkd_read_string(boot_fd, nullptr);
+        uint8_t companion = zkd_read_u8(boot_fd);
+        int lib_fd = zkd_recv_fd(boot_fd);
+        int broker_fd = -1;
+        if (companion && zkd_read_u8(boot_fd) != 0) broker_fd = zkd_recv_fd(boot_fd);
+        std::string lib_path = raw_path ? raw_path : "";
+        free(raw_path);
+        if (lib_path.empty() || lib_fd < 0) {
+            if (lib_fd >= 0) close(lib_fd);
+            if (broker_fd >= 0) close(broker_fd);
+            continue;
+        }
+        items.push_back(BootItem{zygiskd::ZnPlanEntry(std::move(lib_path), companion != 0, lib_fd),
+                                 UniqueFd(broker_fd)});
+    }
+
+    size_t system_loaded = 0, system_unloaded = 0;
+    const bool anon_mem = config_anonymous_memory();
+    std::vector<std::pair<std::string, bool>> reports;
+    reports.reserve(items.size());
+    for (auto& item : items) {
+        bool via_system = false, unloaded_on_fail = false;
+        bool loaded = loadEntry(item.entry, &via_system, &unloaded_on_fail, false, item.broker_fd.get());
+        reports.emplace_back(item.entry.lib_path, loaded);
+        if (loaded) {
+            if (via_system) {
+                system_loaded++;
+                if (anon_mem) spoof_fd_maps(item.entry.lib_fd.get(), /*private_only=*/true);
+            }
+        } else if (via_system) {
+            system_loaded++;
+            if (unloaded_on_fail) system_unloaded++;
+        }
+    }
+    // The injector reports each result to the daemon (zn_modules_state, WebUI).
+    for (const auto& [path, loaded] : reports) {
+        if (!zkd_write_string(boot_fd, path.data(), path.size()) || !zkd_write_u8(boot_fd, loaded ? 1 : 0))
+            break;
+    }
+    if (system_loaded > 0) {
+        // A staged file records ".../zn_libs/..." as its path, a memfd the memfd name.
+        bool dropped = Linker::dropSoPath(kZnModuleMemfdName, true, nullptr, nullptr);
+        if (!dropped) dropped = Linker::dropSoPath("/zn_libs/", true, nullptr, nullptr);
+        Linker::resetCounters(system_loaded, dropped ? system_loaded : system_unloaded);
+    }
+    return true;
 }
 
 }  // namespace zn

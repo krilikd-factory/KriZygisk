@@ -9,6 +9,7 @@
 #include "main.hpp"
 #include "types.hpp"
 #include "zygote_abi.hpp"
+#include "zn_targets.hpp"
 
 // Helper to check ptrace status.
 static inline bool stopped_with(int status, int sig, int event) {
@@ -153,6 +154,9 @@ private:
         // A task the exec gate holds right after execve(): seize it, let the gate go, and
         // run the same identification and hand-off as for a ptrace exec event.
         void adoptGated(int pid);
+        // init_agent: a child of init about to exec a target. Seized with PTRACE_O_TRACEEXEC so
+        // its exec is identified like any other; true if it is traced now.
+        bool adoptBeforeExec(int pid);
         int GetFd() override;
         void HandleEvent(EventLoop &, uint32_t) override;
         // Stop request: interrupt init and every process still traced (stubs, candidates),
@@ -190,6 +194,24 @@ private:
         void release(int pid);
         void close_gate();
         bool open() const { return fd_ >= 0; }
+
+    private:
+        AppMonitor &monitor_;
+        int fd_ = -1;
+    };
+
+    // init_agent=1 (off by default; upstream NyaZygisk): libsys_bridge.so lives in init and,
+    // before init (or a child of it) execs a Zygote, hyos_spawner or ZN service, sends a datagram
+    // here and waits up to a second. The child is seized right then, so its exec arrives as a
+    // normal PTRACE_EVENT_EXEC, and init itself is never traced.
+    class InitBridgeHandler : public EventHandler {
+    public:
+        explicit InitBridgeHandler(AppMonitor &monitor) : monitor_(monitor) {}
+        bool Init();
+        int GetFd() override { return fd_; }
+        void HandleEvent(EventLoop &loop, uint32_t) override;
+        void Close();
+        ~InitBridgeHandler() override { Close(); }
 
     private:
         AppMonitor &monitor_;
@@ -235,6 +257,14 @@ private:
     };
 
     bool is_intentionally_detached() const;
+    // init_agent: install the bridge into init (tracer --init-agent); false falls back to ptrace.
+    bool start_init_agent();
+    void write_init_targets();
+    bool agent_mode_ = false;
+    // zn_services=1: the native services zn_modules.txt names (zn_targets.hpp). Read again
+    // when config.prop changes; force: also when it did not (start, rearm).
+    void refresh_zn_targets(bool force = false);
+    bool zn_services_active() const { return zn_services_ && !zn_targets_.empty(); }
     void try_auto_detach_init();
     // Exec gate mode: disarm the gate once Zygote is injected, arm it again when Zygote dies.
     void try_idle_gate();
@@ -257,6 +287,7 @@ private:
     SocketHandler socket_handler_;
     SigChldHandler ptrace_handler_;
     ExecGateHandler gate_handler_;
+    InitBridgeHandler bridge_handler_;
     ZygoteWatchHandler zygote_watch_;
     DetachTimerHandler detach_timer_;
     ZygoteAbiManager zygote_;
@@ -277,5 +308,9 @@ private:
     std::string post_section_;
     std::string last_written_status_;
     long initial_version_code_ = -1;
+    bool zn_services_ = false;
+    zn_targets::Targets zn_targets_;
+    struct timespec zn_cfg_mtime_ {};
+    bool zn_keep_logged_ = false;  // "kept for native services" said once per decision kind
 };
 

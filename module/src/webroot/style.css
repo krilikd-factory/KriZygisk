@@ -1341,6 +1341,13 @@ details.more[open] > summary::after { transform: rotate(-135deg); margin-top: 3p
 .act-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 details.more > summary .kv-value { font-size: 13px; }
 details.more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Apps page: the opt-in experimental switches fold under one slim row (opened when one is on). */
+details.exp > summary { list-style: none; cursor: pointer; }
+details.exp > summary::-webkit-details-marker { display: none; }
+details.exp > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); margin: -3px 6px 0 0; flex: 0 0 auto; }
+details.exp[open] > summary::after { transform: rotate(-135deg); margin-top: 3px; }
+details.exp > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toggle-row + details.exp { border-top: 1px solid var(--line); }
 .hero-safe { margin-top: 0; }
 .hero-safe[hidden] { display: none; }
 
