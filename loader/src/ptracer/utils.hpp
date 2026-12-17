@@ -75,11 +75,21 @@ std::string get_addr_mem_region(std::vector<MapInfo> &info, uintptr_t addr);
 
 void *find_module_base(const std::vector<MapInfo> &info, std::string_view suffix);
 
-void *find_func_addr(const std::vector<MapInfo> &local_info,
+void *find_func_addr(int pid, const std::vector<MapInfo> &local_info,
                      const std::vector<MapInfo> &remote_info, std::string_view module,
                      std::string_view func);
 
+inline void *find_func_addr(const std::vector<MapInfo> &local_info,
+                            const std::vector<MapInfo> &remote_info, std::string_view module,
+                            std::string_view func) {
+    return find_func_addr(-1, local_info, remote_info, module, func);
+}
+
+std::string read_remote_cstring(int pid, uintptr_t remote_addr, size_t max_len = 512);
+
 void align_stack(struct user_regs_struct &regs, long preserve = 0);
+
+uintptr_t push_bytes(int pid, struct user_regs_struct &regs, const void *data, size_t len);
 
 uintptr_t push_string(int pid, struct user_regs_struct &regs, const char *str);
 
@@ -96,6 +106,15 @@ void release_free_memory();
 bool wait_for_trace(int pid, int *status, int flags);
 
 std::string parse_status(int status);
+
+// init_agent bootstrap deadline (upstream NyaZygisk #91): the monitor sends SIGTERM to a tracer
+// that is still placing the bridge in init after 4 s. The handler only sets the flag; the tracer
+// honours it at safe checkpoints (before any change to init's registers, stack or signal mask)
+// and otherwise finishes and restores init first, so init is never left half-mutated.
+void request_ptrace_abort();
+bool is_ptrace_abort_requested();
+void set_remote_mutation_active(bool active);
+bool is_remote_mutation_active();
 
 // Decimal text of an int, the same as std::to_string(int). std::to_string lives in libc++'s
 // prebuilt string.cpp, whose exception tables would link the whole C++ exception runtime and

@@ -1,19 +1,12 @@
 # KriZygisk post for the Zygisk topic of the KRILIKD FACTORY group (t.me/KRILIKD) (sent only on the owner's command).
-# Format: "@title ...", "## <emoji> Section", "- bullet", "@footer ...". Lines starting with # are skipped.
-# Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
-# The workflow adds the version after "KriZygisk" itself: do not write it in @title.
-# end of the longest section if the post is too long (title, footer and links are always kept).
-@title 🧬 KriZygisk — приложения без модулей запускаются быстрее
-## 🍃 Запуск приложений
-- Приложение вне scope всех модулей стартует без обмена с демоном (при сомнении — как раньше)
-- Исправлено: после перезапуска демона Zygote и USAP читали старый кэш DenyList и исключений
-- Меньше обращений к демону: приложения без модулей его не ждут
-## 🛡 Установка и загрузка
-- Остатки других Zygisk удаляются точно по имени, обновление поверх себя распознаётся снова
-- Безопасная загрузка не оставляет старых статусов модулей
-## 🖥 WebUI и Action
-- Строка «Запуски»: медиана и сколько запусков обошлись без демона
-- Список исключённых приложений больше не может стереться при первом нажатии
-## 📦 Размер
-- ZIP меньше 1 МБ, +3,7–9,2 КБ на архитектуру, все движки хуков и Magisk на месте
-@footer ⚠️ Только один Zygisk. С v2.7–v4.1 обновляется поверх, настройки сохраняются. С встроенным YukiZygisk в YukiSU KriZygisk будет выключен.
+# Format: "@title 🧬 KriZygisk — всё из KriZygisk и всё, что умел NyaZygisk v2.7
+## 🧩 Новое (по умолчанию выключено)
+- ZN в нативных сервисах: модули Zygisk Next загружаются и в сервисы из zn_modules.txt (zn_services=1)
+- Мост в init вместо трассировки init всю загрузку (init_agent=1, со следующей загрузки)
+- spoof.prop снова есть, раз за загрузку и не в безопасном режиме (spoof_props=1)
+## 🖥 WebUI
+- «Перезапустите приложение» следит за реальными процессами и исчезает сама
+- Строка «Экспериментальное» на странице «Приложения»; только русский и английский
+## 🛡 Как раньше
+- С настройками по умолчанию работает как v4.2: шлюз exec KRILIKD, защита загрузки и от падений, все движки хуков
+@footer ⚠️ Только один Zygisk. С v2.7–v4.2 обновляется поверх, настройки сохраняются. Новое пока не проверено на телефоне — поэтому выключено по умолчанию.

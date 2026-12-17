@@ -54,3 +54,8 @@ allow system_server su memfd_file {getattr read write map execute}
 allow system_server system_server process execmem
 allow system_server system_server_tmpfs file {getattr read write map execute}
 allow system_server system_server memfd_file {getattr read write map execute}
+
+# init_agent (off by default): init and its children before execve, all u:r:init:s0, send
+# lifecycle datagrams to the monitor's abstract UNIX datagram socket, which the monitor creates
+# labelled u:r:init:s0 so nothing else needs a new type.
+allow init init unix_dgram_socket sendto

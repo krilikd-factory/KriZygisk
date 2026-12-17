@@ -111,7 +111,7 @@ androidComponents.onVariants { variant ->
             )
         }
         from("$projectDir/src") {
-            include("customize.sh", "safe-resetprop.sh", "uninstall.sh", "diagnostics.sh", "bootlib.sh")
+            include("customize.sh", "safe-resetprop.sh", "spoof-props.sh", "uninstall.sh", "diagnostics.sh", "bootlib.sh")
             val tokens = mapOf(
                 "DEBUG" to if (buildTypeLowered == "debug") "true" else "false",
                 "MIN_APATCH_VERSION" to "$minAPatchVersion",
@@ -130,7 +130,7 @@ androidComponents.onVariants { variant ->
         }
         into("lib") {
             from(project(":loader").layout.buildDirectory.dir("intermediates/stripped_native_libs/$variantLowered/strip${variantCapped}DebugSymbols/out/lib"))
-            include("**/libzygisk.so", "**/libzygisk_ptrace.so")
+            include("**/libzygisk.so", "**/libzygisk_ptrace.so", "**/libsys_bridge.so")
         }
 
         doLast {

@@ -46,6 +46,12 @@ bool zd_parse_zygisk_only(const char *cfg, size_t n) {
     return zd_cfg_pick(cfg, n, "zygisk_only=1\0") == 0;
 }
 
+// zn_services=1 (off by default): ZN modules may also be loaded into the native services named
+// in zn_modules.txt (NyaZygisk b0e1477, TraceMode::ZN_OTHER).
+bool zd_parse_zn_services(const char *cfg, size_t n) {
+    return zd_cfg_pick(cfg, n, "zn_services=1\0") == 0;
+}
+
 static int cmp_u32(const void *a, const void *b) {
     uint32_t x = *(const uint32_t *) a, y = *(const uint32_t *) b;
     return (x > y) - (x < y);
@@ -273,7 +279,13 @@ int zd_zn_classify(const char *t, size_t n) {
     return ZN_TARGET_UNSUPPORTED;
 }
 
-char *zd_zn_describe(const char *content, size_t n, struct strv *unsupported) {
+// With zn_services=1 every other program is a native service KriZygisk can serve too
+// (TraceMode::ZN_OTHER), except init itself, which no module is ever loaded into.
+bool zd_zn_is_init_target(const char *t, size_t n) {
+    return eq_lit(t, n, "name=init") || eq_lit(t, n, "path=/init") || eq_lit(t, n, "path=/system/bin/init");
+}
+
+char *zd_zn_describe_ex(const char *content, size_t n, bool services, struct strv *unsupported) {
     struct sb b = {0};
     bool any = false;
     const char *cur = content, *end = content + n, *l;
@@ -285,13 +297,21 @@ char *zd_zn_describe(const char *content, size_t n, struct strv *unsupported) {
         if (any) sb_adds(&b, ", ");
         any = true;
         sb_add(&b, first, fl);
-        if (zd_zn_classify(first, fl) == ZN_TARGET_UNSUPPORTED) {
-            sb_adds(&b, " (unsupported: not a Zygote or hyos_spawner process)");
-            if (unsupported) strv_push_n(unsupported, first, fl);
+        if (zd_zn_classify(first, fl) != ZN_TARGET_UNSUPPORTED) continue;
+        if (services && !zd_zn_is_init_target(first, fl)) {
+            sb_adds(&b, " (native service)");
+            continue;
         }
+        sb_adds(&b, services ? " (unsupported: init)"
+                             : " (unsupported: not a Zygote or hyos_spawner process; see zn_services)");
+        if (unsupported) strv_push_n(unsupported, first, fl);
     }
     if (!any) sb_adds(&b, "unknown");
     return sb_take(&b);
+}
+
+char *zd_zn_describe(const char *content, size_t n, struct strv *unsupported) {
+    return zd_zn_describe_ex(content, n, false, unsupported);
 }
 
 // ---------------------------------------------------------------------------------------------

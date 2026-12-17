@@ -7,6 +7,19 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v5.0
+
+**Everything KriZygisk had, plus everything NyaZygisk v2.7 could do: ZN modules in native services, a resident init bridge instead of tracing init, spoof.prop and live restart marks. The new parts are off until you turn them on.**
+
+- 🧩 ZN modules in native services
+- 🌉 Init bridge
+- 🪪 spoof.prop
+- 🖥 WebUI
+- 📦 Size
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v5.0.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v5.0)
+
 ## 🧬 KriZygisk v4.2
 
 **A careful release: a safer installer and boot guard, fewer background calls while apps start, a WebUI that cannot lose your app list, and a smaller release ZIP.**

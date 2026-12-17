@@ -121,6 +121,15 @@ void take_config_snapshot(bool for_child) {
     g_config_snapshot.taker = getpid();
 }
 
+// A native service (ZN_OTHER) usually may not read config.prop at all: the injector reads it and
+// sends the two switches over the bootstrap socket; they apply to this process like a snapshot.
+void set_config_snapshot(bool anonymous_memory, bool custom_linker) {
+    g_config_snapshot.anonymous_memory = anonymous_memory;
+    g_config_snapshot.custom_linker = custom_linker;
+    g_config_snapshot.for_child = false;
+    g_config_snapshot.taker = getpid();
+}
+
 bool config_snapshot_anonymous_memory() { return g_config_snapshot.anonymous_memory; }
 
 bool config_anonymous_memory() {

@@ -1,4 +1,5 @@
 #include "main.hpp"
+#include "utils.hpp"
 
 #include <err.h>
 #include <poll.h>
@@ -247,6 +248,10 @@ static volatile sig_atomic_t g_traced_pid = 0;
  *        interrupts the standalone tracer (e.g., Ctrl+C).
  */
 static void handle_interrupt(int /*sig*/) {
+    request_ptrace_abort();
+    // Never detach while a remote call has the tracee's registers, stack or signal mask changed
+    // (upstream #91): the injection finishes, restores them and exits on its own.
+    if (is_remote_mutation_active()) return;
     if (g_traced_pid > 0) {
         static constexpr char msg[] =
             "\n[!] interrupted, detaching from the tracee\n";
@@ -313,7 +318,7 @@ bool wait_for_monitor() {
 static void print_usage(const char *tool_name) {
     fprintf(stderr, "KriZygisk Tracer %s\n", ZKSU_VERSION);
     fprintf(stderr,
-            "usage: %s monitor | trace <pid> [--spawn | --standalone | --system_server] | ctl "
+            "usage: %s monitor | trace <pid> [--spawn | --standalone | --system_server | --zn-other | --init-agent] | ctl "
             "<start|stop|detach|exit|rearm|wait> | stage "
             "<post-fs-data|post-mount|service|hotinstall|late-load|soft-reboot> | status | "
             "version\n",
@@ -368,6 +373,10 @@ static int handle_trace(int argc, char **argv) {
             mode = TraceMode::STANDALONE;
         } else if (flag == "--system_server"sv) {
             mode = TraceMode::SYSTEM_SERVER;
+        } else if (flag == "--init-agent"sv) {
+            mode = TraceMode::INIT_AGENT;  // install libsys_bridge.so into PID 1 (init_agent=1)
+        } else if (flag == "--zn-other"sv) {
+            mode = TraceMode::ZN_OTHER;  // a native service the monitor parked (zn_services=1)
         } else {
             fprintf(stderr, "error: unknown flag: '%s'\n", argv[3]);
             print_usage(argv[0]);
@@ -377,8 +386,21 @@ static int handle_trace(int argc, char **argv) {
 
     // --- Signal Handling for safe exit ---
     g_traced_pid = pid;
-    signal(SIGINT, handle_interrupt);
-    signal(SIGTERM, handle_interrupt);
+    // init: a detach in the middle of a remote call would resume PID 1 on a fake return
+    // address, which is a kernel panic. SIGINT/SIGTERM only request a cooperative abort, taken
+    // at a safe checkpoint before init is changed (the monitor's 4 s bootstrap deadline); once
+    // the remote calls began, the job is finished and init restored first. No SA_RESTART, so a
+    // waitpid for init's first stop wakes up to see the request.
+    if (mode == TraceMode::INIT_AGENT) {
+        struct sigaction sa{};
+        sa.sa_handler = [](int) { request_ptrace_abort(); };
+        sigemptyset(&sa.sa_mask);
+        sigaction(SIGINT, &sa, nullptr);
+        sigaction(SIGTERM, &sa, nullptr);
+    } else {
+        signal(SIGINT, handle_interrupt);
+        signal(SIGTERM, handle_interrupt);
+    }
 
     // --- Flag Execution ---
     const char *target = mode == TraceMode::UNKNOWN ? "process" : "zygote";
@@ -394,6 +416,16 @@ static int handle_trace(int argc, char **argv) {
     } else if (mode == TraceMode::SYSTEM_SERVER) {
         target = "system_server";
         printf("injecting into system_server\n");
+    } else if (mode == TraceMode::INIT_AGENT) {
+        if (pid != 1) {
+            fprintf(stderr, "error: --init-agent only targets init (pid 1)\n");
+            return EXIT_FAILURE;
+        }
+        target = "init";
+        printf("installing the init lifecycle bridge into pid 1\n");
+    } else if (mode == TraceMode::ZN_OTHER) {
+        target = "native service";
+        printf("injecting ZN modules into native service %d\n", pid);
     }
 
     // Note on the heartbeat race: the tracee may reach zygiskd::PingHeartbeat() before the
@@ -412,7 +444,7 @@ static int handle_trace(int argc, char **argv) {
         // signal, and may belong to another tracer mid-injection (the seize then failed with
         // EPERM), whose remote call a stray SIGCONT would break.
         fprintf(stderr, "error: failed to trace %s, resuming process %d uninjected\n", target, pid);
-        if (mode == TraceMode::SPAWN) {
+        if (mode == TraceMode::SPAWN || mode == TraceMode::ZN_OTHER) {
             ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
             kill(pid, SIGCONT);
         }

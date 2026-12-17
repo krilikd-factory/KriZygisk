@@ -362,7 +362,7 @@ status() {
   if [ "$mm" ]; then cm='+'; cv="$mm"
     # Russian: the mode in words; English keeps the code (ASB and the report read the file itself).
     [ "$LRU" = 1 ] && case "$mm" in exec_gate) cv='шлюз exec ядра' ;; ptrace_init) cv='ptrace (init)' ;;
-      ptrace_init_detached) cv='ptrace, init отпущен' ;; ptrace_init_after_gate_safemode) cv='ptrace (шлюз выключен ядром)' ;; esac
+      ptrace_init_detached) cv='ptrace, init отпущен' ;; init_agent) cv='мост в init' ;; ptrace_init_after_gate_safemode) cv='ptrace (шлюз выключен ядром)' ;; esac
   else cm='?'; UNK=1; cv=$(L 'не определено' 'not determined'); fi
   # A KRILIKD exec gate is there but was not taken (open / protocol / refused): still works, by ptrace.
   gf=$(value "$rp" monitor_gate_fallback)

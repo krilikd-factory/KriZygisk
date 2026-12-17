@@ -60,6 +60,18 @@ target_compile_options(libzygisk_ptrace.so PRIVATE -fno-threadsafe-statics -funw
 target_link_options(libzygisk_ptrace.so PRIVATE "-Wl,-mllvm,-enable-machine-outliner=never")
 target_link_libraries(libzygisk_ptrace.so log common)
 
+# The resident init lifecycle bridge (init_agent=1, off by default; upstream NyaZygisk): GOT/PLT
+# hooks on init's exec* calls that tell the monitor about Zygote and ZN service execs before they
+# happen, so init itself is never ptraced. Syscall-only and allocation-free (it runs in init and in
+# init's children before execve): no C++ runtime, and no LTO across the hook boundary.
+add_library(sys_bridge SHARED init_bridge/agent.cpp init_bridge/helper.cpp init_bridge/plt_hook.cpp)
+target_include_directories(sys_bridge PRIVATE include)
+target_compile_options(sys_bridge PRIVATE -fno-lto -fvisibility=hidden -fvisibility-inlines-hidden -fno-exceptions -fno-rtti)
+target_link_options(sys_bridge PRIVATE -fno-lto -nostdlib++ "-Wl,--as-needed" "-Wl,--hash-style=both")
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    target_compile_options(sys_bridge PRIVATE -mbranch-protection=standard)
+endif()
+
 add_subdirectory(daemon)
 
 # Release: no compiler/linker banner (.comment, not loaded, 204 bytes per file), as zygiskd's
@@ -67,7 +79,7 @@ add_subdirectory(daemon)
 # loaded: about 250 bytes per file), on armeabi-v7a no .ARM.attributes (the same, about 100
 # bytes). The build id and every allocated section stay as linked.
 if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" AND CMAKE_OBJCOPY)
-    foreach(kz_t zygisk libzygisk_ptrace.so)
+    foreach(kz_t zygisk libzygisk_ptrace.so sys_bridge)
         add_custom_command(TARGET ${kz_t} POST_BUILD
             COMMAND "${CMAKE_OBJCOPY}" --remove-section=.comment --remove-section=.riscv.attributes --remove-section=.ARM.attributes "$<TARGET_FILE:${kz_t}>")
     endforeach()

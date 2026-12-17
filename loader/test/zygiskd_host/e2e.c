@@ -738,6 +738,41 @@ static void zygisk_only_empties_zn_plan(void) {
     stop(&w);
 }
 
+// zn_services (NyaZygisk b0e1477): GetZnFilePlan, the native-service plan, is empty while the
+// switch is off; on, the library comes as a read-only copy in <work>/zn_libs, not a memfd.
+static void zn_file_plan_needs_zn_services(void) {
+    struct world w = world();
+    char *zt = xasprintf("%s/znmod/zn_modules.txt", w.modules);
+    put(zt, "name=zygote64 companion lib/libzn.so\npath=/system/bin/surfaceflinger lib/libzn.so\n");
+    start(&w);
+    struct zkd_zn_plan_entry *plan;
+    CHECK(zkd_get_zn_file_plan("surfaceflinger", 14, "/system/bin/surfaceflinger", 26, 1, &plan) == 0);
+    CHECK(has_log(&w, "zn_services is off: no ZN module for native service surfaceflinger"));
+    put(w.cfg, "zn_services=1\n");
+    size_t n = zkd_get_zn_file_plan("surfaceflinger", 14, "/system/bin/surfaceflinger", 26, 1, &plan);
+    CHECK(n == 1, "plan %zu", n);
+    if (n == 1) {
+        CHECK(!plan[0].companion);
+        char p[64], l[512];
+        snprintf(p, sizeof(p), "/proc/self/fd/%d", plan[0].lib_fd);
+        ssize_t r = readlink(p, l, sizeof(l) - 1);
+        l[r > 0 ? r : 0] = '\0';
+        char *dir = join(w.work, "zn_libs/");
+        CHECK(strncmp(l, dir, strlen(dir)) == 0 && strstr(l, "_libzn.so"), "%s", l);
+        struct stat st;
+        CHECK(fstat(plan[0].lib_fd, &st) == 0 && (st.st_mode & 07777) == 0644, "%o", st.st_mode);
+        CHECK(fcntl(plan[0].lib_fd, F_GETFL) >= 0 && (fcntl(plan[0].lib_fd, F_GETFL) & O_ACCMODE) == O_RDONLY);
+        free(dir);
+        zkd_free_zn_plan(plan, n, true);
+    }
+    // The zygote plan is not affected by the switch and stays a memfd.
+    n = zkd_get_zn_plan("zygote64", 8, "/system/bin/app_process64", 25, 1, &plan);
+    CHECK(n == 1, "plan %zu", n);
+    zkd_free_zn_plan(plan, n, true);
+    free(zt);
+    stop(&w);
+}
+
 // K13: launch.status from the reports of root peers; an app peer's report is dropped.
 static void launch_time_status(void) {
     struct world w = world();
@@ -1471,6 +1506,7 @@ const struct test_case tests_e2e[] = {
         {"e2e::untrusted_peer_is_refused", untrusted_peer_is_refused},
         {"e2e::zn_plan_and_report", zn_plan_and_report},
         {"e2e::zygisk_only_empties_zn_plan", zygisk_only_empties_zn_plan},
+        {"e2e::zn_file_plan_needs_zn_services", zn_file_plan_needs_zn_services},
         {"e2e::launch_time_status", launch_time_status},
         {"e2e::launch_status_write_cadence", launch_status_write_cadence},
         {"e2e::skip_happens_without_ipc", skip_happens_without_ipc},

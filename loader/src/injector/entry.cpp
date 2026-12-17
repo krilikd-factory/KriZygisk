@@ -1,4 +1,7 @@
 #include <dlfcn.h>
+#include <unistd.h>
+
+#include <cstdint>
 
 #include "daemon.hpp"
 #include "logging.hpp"
@@ -14,6 +17,27 @@ using namespace std;
 extern "C" [[gnu::visibility("default")]]
 void entry(void* addr, size_t size, const char* path, TraceMode mode) {
     LOGI("zygisk library injected, version %s [mode: %d]", ZKSU_VERSION, mode);
+
+    if (mode == TraceMode::ZN_OTHER) {
+        // A native service (zn_services=1): `path` carries the bootstrap socket's descriptor
+        // in the target instead of the work directory, which the service may not even reach.
+        int boot_fd = static_cast<int>(reinterpret_cast<uintptr_t>(path));
+        if (boot_fd >= 0) {
+            zn::loadModulesFromBootstrapFd(boot_fd);
+            close(boot_fd);
+        }
+        clean_linker_trace("libzygisk.so", 1, 0, true);
+        clean_libc_trace();
+        if (config_anonymous_memory()) {
+            modloader::WithImagesLocked(
+                [](void *) {
+                    spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
+                                       /*clear_write_permission=*/false);
+                },
+                nullptr);
+        }
+        return;
+    }
 
     zygiskd::Init(path);
     zn::initHookEngine();

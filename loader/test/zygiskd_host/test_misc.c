@@ -46,6 +46,13 @@ static void zygisk_only_off_by_default(void) {
     CHECK(zd_cfg_pick("q\n", 2, "x=1\0y=2\0") == -1);
 }
 
+static void zn_services_off_by_default(void) {
+    CHECK(!zd_parse_zn_services("", 0));
+    CHECK(zd_parse_zn_services("a=1\nzn_services=1\n", 18));
+    CHECK(!zd_parse_zn_services("zn_services=0\n", 14));
+    CHECK(!zd_parse_zn_services("zn_services=yes\n", 16));
+}
+
 static void launch_status_median_p90(void) {
     uint32_t ring[ZD_LAUNCH_WINDOW] = {0};
     char *t = zd_launch_status_text(ring, 0);
@@ -747,10 +754,19 @@ static void description_marks_unsupported_targets(void) {
     const char *content = "name=zygote companion lib/a.so\n\npath=/system/bin/surfaceflinger lib/b.so\nbogus\nname=hyos_spawner lib/c.so\n";
     struct strv un = {0};
     char *t = zd_zn_describe(content, strlen(content), &un);
-    CHECK(strcmp(t, "name=zygote, path=/system/bin/surfaceflinger (unsupported: not a Zygote or hyos_spawner process), name=hyos_spawner") == 0, "%s", t);
+    CHECK(strcmp(t, "name=zygote, path=/system/bin/surfaceflinger (unsupported: not a Zygote or hyos_spawner process; see zn_services), name=hyos_spawner") == 0, "%s", t);
     CHECK(un.n == 1 && strcmp(un.v[0], "path=/system/bin/surfaceflinger") == 0);
     free(t);
     strv_free(&un);
+    // zn_services=1: native services are served, init never.
+    const char *svc = "path=/system/bin/surfaceflinger lib/b.so\nname=init lib/d.so\nname=zygote lib/a.so\n";
+    t = zd_zn_describe_ex(svc, strlen(svc), true, &un);
+    CHECK(strcmp(t, "path=/system/bin/surfaceflinger (native service), name=init (unsupported: init), name=zygote") == 0, "%s", t);
+    CHECK(un.n == 1 && strcmp(un.v[0], "name=init") == 0);
+    free(t);
+    strv_free(&un);
+    CHECK(zd_zn_is_init_target("path=/system/bin/init", 21) && zd_zn_is_init_target("name=init", 9));
+    CHECK(!zd_zn_is_init_target("name=initx", 10) && !zd_zn_is_init_target("name=netd", 9));
     t = zd_zn_describe("", 0, NULL);
     CHECK(strcmp(t, "unknown") == 0);
     free(t);
@@ -763,6 +779,7 @@ const struct test_case tests_misc[] = {
         {"settings_tests::denylist_mode_values_and_default", denylist_mode_values_and_default},
         {"settings_tests::dmesg_log_off_by_default", dmesg_log_off_by_default},
         {"settings_tests::zygisk_only_off_by_default", zygisk_only_off_by_default},
+        {"settings_tests::zn_services_off_by_default", zn_services_off_by_default},
         {"settings_tests::launch_status_median_p90", launch_status_median_p90},
         {"settings_tests::load_result_codes", load_result_codes},
         {"settings_tests::elf_dirty_kb_estimate", elf_dirty_kb_estimate},

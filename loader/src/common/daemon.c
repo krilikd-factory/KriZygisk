@@ -405,15 +405,31 @@ void zkd_free_zn_plan(struct zkd_zn_plan_entry *plan, size_t count, bool close_f
     free(plan);
 }
 
+static size_t request_zn_plan(uint8_t action, const char *process_name, size_t name_len,
+                              const char *process_path, size_t path_len, uint8_t retry,
+                              struct zkd_zn_plan_entry **out);
+
 size_t zkd_get_zn_plan(const char *process_name, size_t name_len, const char *process_path,
                        size_t path_len, uint8_t retry, struct zkd_zn_plan_entry **out) {
+    return request_zn_plan(ZKD_GET_ZN_PLAN, process_name, name_len, process_path, path_len, retry, out);
+}
+
+size_t zkd_get_zn_file_plan(const char *process_name, size_t name_len, const char *process_path,
+                            size_t path_len, uint8_t retry, struct zkd_zn_plan_entry **out) {
+    return request_zn_plan(ZKD_GET_ZN_FILE_PLAN, process_name, name_len, process_path, path_len, retry,
+                           out);
+}
+
+static size_t request_zn_plan(uint8_t action, const char *process_name, size_t name_len,
+                              const char *process_path, size_t path_len, uint8_t retry,
+                              struct zkd_zn_plan_entry **out) {
     *out = NULL;
     int fd = zkd_connect(retry);
     if (fd == -1) {
         PLOGE("GetZnPlan: Connect");
         return 0;
     }
-    if (!zkd_write_u8(fd, ZKD_GET_ZN_PLAN) || !zkd_write_string(fd, process_name, name_len) ||
+    if (!zkd_write_u8(fd, action) || !zkd_write_string(fd, process_name, name_len) ||
         !zkd_write_string(fd, process_path, path_len)) {
         PLOGE("GetZnPlan: write request");
         close_keep_errno(fd);
