@@ -649,11 +649,19 @@ async function open(browser, opt) {
     ok(r === '6.1.99|35|arm64-v8a', 'Device tiles fall back to the ROM values without the daemon ' + r);
     await ctx.close();
   }
+  // ---- Global OnePlus (CPH) on the oplus base: OxygenOS with the build number, not ColorOS (Bugs 17.12)
+  {
+    const rom = 'ro.build.version.oplusrom.display=V16.0.10\nro.product.brand=OnePlus\nro.product.model=CPH2747\nro.build.display.id=CPH2747_16.0.10.601(EX01)\n';
+    const { p, ctx } = await open(browser, { status: { rom }, wait: 400, storage: { 'krizygisk.lang': 'en' } });
+    const r = await p.evaluate(() => document.getElementById('v-rom').textContent);
+    ok(r === 'OxygenOS 16.0.10.601', 'OnePlus CPH: OxygenOS ' + r);
+    await ctx.close();
+  }
   // ---- 32-bit Zygote next to the 64-bit one: one line in place of "every component is injected"
   {
     const ABI32 = 'ro.product.cpu.abilist32=armeabi-v7a,armeabi\n';
     const sub = async (o) => { const c = await open(browser, o); const r = await c.p.evaluate(() => ({ sub: document.getElementById('hero-sub').textContent, cls: document.getElementById('hero').className,
-      cmd: window.__cmds.some((x) => /---ROM---[\s\S]*cpu\\\.\(abi\|abilist32\)/.test(x)) })); await c.ctx.close(); return r; };
+      cmd: window.__cmds.some((x) => /---ROM---[\s\S]*cpu\\\.abi\|cpu\\\.abilist32/.test(x)) })); await c.ctx.close(); return r; };
     let r = await sub({ status: { rom: ABI32 }, storage: { 'krizygisk.lang': 'ru' } });
     ok(r.sub === '32-bit приложения без модулей' && /tone-ok/.test(r.cls) && r.cmd, '32-bit Zygote: one line, still green (ru) ' + JSON.stringify(r));
     r = await sub({ status: { rom: ABI32, prop: PROP + 'zygote_32_status=unsupported\n' }, storage: { 'krizygisk.lang': 'en' } });
