@@ -317,6 +317,7 @@ KZ_CAPS="$T/no-caps" st
 ok "CAPS5 no caps file: no kernel row" '! grep -q "KRILIKD caps" <<<"$out"'
 rm -rf "$T/x"; arc=$(KZ_CAPS="$CF/current.txt" run export); mkdir -p "$T/x" && tar -xzf "$arc" -C "$T/x"
 ok "CAPS6 report export: the kernel line in system.txt" 'grep -qx "kernel: KRILIKD caps contract 1, EXECGATE yes" "$T/x"/report-*/system.txt'
+ok "ROM1 report export: ColorOS skin, build and device in system.txt" 'grep -qx "rom=fake-ro.build.version.oplusrom.display build=fake-ro.build.display.id device=fake-ro.product.brand/fake-ro.product.model" "$T/x"/report-*/system.txt'
 rm -rf "$T/x" "$arc"
 
 # Exec gate kernel module (K6, KRILIKD-kernel docs/EXEC_GATE_LKM.md): loaded only from a file
