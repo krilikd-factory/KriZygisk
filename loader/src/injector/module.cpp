@@ -1,6 +1,7 @@
 #include "module.hpp"
 
 #include <android/dlext.h>
+#include <cstdio>
 #include <cstring>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -718,6 +719,13 @@ void ZygiskContext::nativeSpecializeAppProcess_pre() {
     // USAP and app-zygote children are forked without nativeForkAndSpecialize_pre: a daemon
     // restarted since then has new memory (flags, skip map). Unmapped again in _post.
     zygiskd::ShmRevalidate();
+    // A USAP whose Zygote never cached the mount namespaces asks for them here, from the
+    // parent Zygote rather than this process, so the daemon never reads this app's
+    // /proc/<pid>/mountinfo and its inode ctime stays as it was (NyaZygisk 8a8e7bc).
+    if (!g_hook->mount_ns_cached) {
+        const pid_t ppid = getppid();
+        if (ppid > 1 && zygiskd::CacheMountNamespace(ppid)) g_hook->mount_ns_cached = true;
+    }
     app_specialize_pre();
 }
 
@@ -873,7 +881,12 @@ bool ZygiskContext::clean_module_mount_traces() {
         PROCESS_ROOT_IS_MAGISK | PROCESS_ROOT_IS_KSU | PROCESS_ROOT_IS_APATCH;
     // Without a known root implementation module mounts cannot be told from system ones.
     if (g_ctx == nullptr || (g_ctx->info_flags & kKnownRoots) == 0) return false;
-    auto traces = check_zygote_traces(g_ctx->info_flags, 0);
+    // The thread's own entry (/proc/self/task/<tid>/mountinfo), not /proc/self/mountinfo: the
+    // tgid-level procfs inode is never instantiated, so its ctime stays as it was. Unlike
+    // /proc/thread-self this also exists before Linux 3.17 (NyaZygisk 8a8e7bc).
+    char proc_target[48];
+    snprintf(proc_target, sizeof(proc_target), "self/task/%ld", static_cast<long>(gettid()));
+    auto traces = check_zygote_traces(g_ctx->info_flags, 0, proc_target);
     if (traces.empty()) return false;
     // unshare() keeps MS_SHARED peer groups and Android makes the tree slave only after it
     // returns: without this a detach here would propagate back to zygote's namespace.
