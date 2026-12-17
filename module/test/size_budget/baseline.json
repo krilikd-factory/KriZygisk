@@ -8,7 +8,7 @@
   "emulated-soft-reboot.sh": 236,
   "hotinstall.sh": 344,
   "late-load.sh": 234,
-  "lib/arm64-v8a/libzygisk.so": 312616,
+  "lib/arm64-v8a/libzygisk.so": 314376,
   "lib/arm64-v8a/libzygisk_ptrace.so": 82856,
   "module.prop": 352,
   "post-fs-data.sh": 288,
@@ -20,7 +20,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11546,
-  "webroot/script.js": 52715,
+  "webroot/script.js": 52628,
   "webroot/style.css": 25702
  },
  "armeabi-v7a": {
@@ -32,7 +32,7 @@
   "emulated-soft-reboot.sh": 236,
   "hotinstall.sh": 344,
   "late-load.sh": 234,
-  "lib/armeabi-v7a/libzygisk.so": 203048,
+  "lib/armeabi-v7a/libzygisk.so": 204388,
   "lib/armeabi-v7a/libzygisk_ptrace.so": 59396,
   "module.prop": 352,
   "post-fs-data.sh": 288,
@@ -44,7 +44,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11546,
-  "webroot/script.js": 52715,
+  "webroot/script.js": 52628,
   "webroot/style.css": 25702
  },
  "riscv64": {
@@ -56,7 +56,7 @@
   "emulated-soft-reboot.sh": 236,
   "hotinstall.sh": 344,
   "late-load.sh": 234,
-  "lib/riscv64/libzygisk.so": 193432,
+  "lib/riscv64/libzygisk.so": 194760,
   "lib/riscv64/libzygisk_ptrace.so": 74064,
   "module.prop": 352,
   "post-fs-data.sh": 288,
@@ -68,7 +68,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11546,
-  "webroot/script.js": 52715,
+  "webroot/script.js": 52628,
   "webroot/style.css": 25702
  },
  "x86_64": {
@@ -80,7 +80,7 @@
   "emulated-soft-reboot.sh": 236,
   "hotinstall.sh": 344,
   "late-load.sh": 234,
-  "lib/x86_64/libzygisk.so": 349896,
+  "lib/x86_64/libzygisk.so": 351672,
   "lib/x86_64/libzygisk_ptrace.so": 87088,
   "module.prop": 352,
   "post-fs-data.sh": 288,
@@ -92,7 +92,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11546,
-  "webroot/script.js": 52715,
+  "webroot/script.js": 52628,
   "webroot/style.css": 25702
  }
 }
