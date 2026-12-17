@@ -3,7 +3,7 @@
 # Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
 # end of the longest section if the post is too long (title, footer and links are always kept).
 # The workflow adds the version after "KriZygisk" itself: do not write it in @title.
-@title 🧬 KriZygisk — всё из KriZygisk и всё, что умел NyaZygisk v2.7
+@title 🧬 KriZygisk — модули в нативных сервисах, мост в init и spoof.prop
 ## 🧩 Новое (по умолчанию выключено)
 - ZN в нативных сервисах: модули Zygisk Next загружаются и в сервисы из zn_modules.txt
 - Мост в init вместо трассировки init всю загрузку (со следующей загрузки)
@@ -14,7 +14,6 @@
 - Только русский и английский
 ## 🪶 Легче
 - Трассировщик меньше на 0,9–1,4 КБ без потери функций
-- Остальные доработки NyaZygisk v2.7 (maps на старых ядрах, чтение mountinfo) тоже перенесены
 ## 🛡 Как раньше
 - С настройками по умолчанию работает как v4.2: шлюз exec KRILIKD, защита загрузки и от падений, все движки хуков
 @footer ⚠️ Только один Zygisk. С v2.7–v4.2 обновляется поверх, настройки сохраняются. Новое пока не проверено на телефоне — поэтому выключено по умолчанию.
