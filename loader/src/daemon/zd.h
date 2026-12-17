@@ -31,6 +31,8 @@ extern const char *zd_path_config, *zd_path_config_dir, *zd_path_packages, *zd_p
 #define ZD_MAGISK_DB zd_path_magisk_db
 #define ZD_MAGISK_WAL zd_path_magisk_wal
 #define ZD_USER_DE zd_path_user_de
+extern int zd_init_pid; // $ZD_INIT_PID, else 1
+#define ZD_INIT_PID zd_init_pid
 #else
 #define ZD_CONFIG_PATH "/data/system_de/nyazygisk/config.prop"
 #define ZD_CONFIG_DIR "/data/system_de/nyazygisk"
@@ -40,6 +42,7 @@ extern const char *zd_path_config, *zd_path_config_dir, *zd_path_packages, *zd_p
 #define ZD_MAGISK_DB "/data/adb/magisk.db"
 #define ZD_MAGISK_WAL ZD_MAGISK_DB "-wal"
 #define ZD_USER_DE "/data/user_de/0"
+#define ZD_INIT_PID 1
 #endif
 
 #if defined(__LP64__)
@@ -288,6 +291,7 @@ char *zd_zn_describe(const char *content, size_t n, struct strv *unsupported);
 struct zd_mount {
     int32_t mnt_id;
     char *root, *mount_point, *source; // source NULL for "none" or ""
+    bool adb_overlay;                  // overlayfs with a layer under /data/adb
 };
 /// Every line, or false when one is malformed.
 bool zd_mountinfo_parse(const char *text, size_t n, struct zd_mount **out, size_t *count);
@@ -577,6 +581,8 @@ void zd_ns_reset(void);
 int zd_ns_get(int type, void **ref);
 void zd_ns_put(void *ref);
 bool zd_ns_save(int pid, int type);
+/// When init's mount table changed: detaches the root mounts init gained since from Clean.
+void zd_ns_clean_refresh(void);
 
 void zd_companion_entry(int fd);
 void zd_zn_companion_entry(const char *lib_path, int fd);

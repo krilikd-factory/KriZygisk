@@ -163,7 +163,10 @@ DCL_HOOK_FUNC(int, fork) {
 DCL_HOOK_FUNC(static int, unshare, int flags) {
     int saved_errno = errno;
     bool clean_after_unshare = false;
-    if (g_ctx && (flags & CLONE_NEWNS) && !(g_ctx->flags & SERVER_FORK_AND_SPECIALIZE)) {
+    // Once per process: a second unshare must not switch namespaces again (NyaZygisk 8a8e7bc).
+    if (g_ctx && (flags & CLONE_NEWNS) && !(g_ctx->flags & SERVER_FORK_AND_SPECIALIZE) &&
+        !(g_ctx->flags & MOUNT_NS_UPDATED)) {
+        g_ctx->flags |= MOUNT_NS_UPDATED;
         bool should_unmount = !(g_ctx->info_flags & (PROCESS_IS_MANAGER | PROCESS_GRANTED_ROOT)) &&
                               (g_ctx->flags & DO_REVERT_UNMOUNT);
         // With kernel-level hiding the kernel unmounts the apps on the root manager's "umount
@@ -176,21 +179,17 @@ DCL_HOOK_FUNC(static int, unshare, int flags) {
         if (!should_unmount && g_hook->zygote_unmounted_times > 0) {
             ZygiskContext::update_mount_namespace(zygiskd::MountNamespace::Root);
         }
-        // WARNING: we may miss traces (with low possibility) due to lack of unmounted times.
-        // However, checking via `check_zygote_traces` frequently is unnecessary for most users.
-        bool is_zygote_clean =
-            g_hook->zygote_unmounted_times > 0 && g_hook->zygote_traces.size() == 0;
-        if (should_unmount && !is_zygote_clean) {
-            ZygiskContext::update_mount_namespace(zygiskd::MountNamespace::Clean);
+        // The daemon detaches module mounts that init gains after the snapshot (LSPosed's
+        // dex2oat wrappers, overlays that kept Zygote's mounts) from its Clean namespace when it
+        // hands it out (NyaZygisk 8a8e7bc), so the switch is enough. Only when there is no
+        // Clean namespace does this process scan and clean its own copy after the unshare.
+        if (should_unmount) {
+            clean_after_unshare = !ZygiskContext::update_mount_namespace(zygiskd::MountNamespace::Clean);
         }
-        clean_after_unshare = should_unmount;
     }
 
     errno = saved_errno;
     const int ret = old_unshare(flags);
-    // NyaZygisk d09fb45: the zygote verdict holds for the whole boot, so a module that mounts
-    // over the system later (LSPosed's dex2oat wrappers) stayed visible to DenyList apps.
-    // Re-check in this process' new private namespace only.
     if (ret == 0 && clean_after_unshare) {
         const int post_errno = errno;
         ZygiskContext::clean_module_mount_traces();

@@ -11,8 +11,10 @@ const char *zd_path_tombstones = "/nonexistent-kz/data/tombstones";
 const char *zd_path_magisk_db = "/nonexistent-kz/data/adb/magisk.db";
 const char *zd_path_magisk_wal = "/nonexistent-kz/data/adb/magisk.db-wal";
 const char *zd_path_user_de = "/nonexistent-kz/data/user_de/0";
+int zd_init_pid = 1;
 
 __attribute__((constructor)) static void host_paths(void) {
+    if (getenv("ZD_INIT_PID")) zd_init_pid = atoi(getenv("ZD_INIT_PID"));
     const char *root = getenv("ZD_ROOT");
     if (root == NULL) return;
     zd_path_config = xasprintf("%s/data/system_de/nyazygisk/config.prop", root);
