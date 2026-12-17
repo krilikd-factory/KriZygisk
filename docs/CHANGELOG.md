@@ -1,5 +1,23 @@
 # KriZygisk
 
+## v5.0
+
+- 🧩 ZN in native services (from NyaZygisk v2.7, opt-in `zn_services=1`, WebUI: Apps → Experimental): a Zygisk Next module whose `zn_modules.txt` names a native service loads into it too; the service's own Bionic is resolved remotely, the module is handed over by descriptor; Zygote, app_process and init are never treated as services.
+- 🌉 Init bridge (from NyaZygisk v2.7, opt-in `init_agent=1`, from the next boot): a small resident `libsys_bridge.so` in init reports watched execs over a socket instead of init being traced all boot; if it cannot be placed, init is traced as before. Not used with the KRILIKD exec gate.
+- 🪪 spoof.prop (from NyaZygisk v2.7, opt-in `spoof_props=1`): the editable property list is applied once per boot after boot completion, never in Safe mode; absent vendor keys are not created. The OnePlus profile is unchanged.
+- 🖥 WebUI: "Restart app" follows the app's real processes and goes away once the app restarted (from NyaZygisk); Experimental row on the Apps page; Russian and English only.
+- 📦 With default settings v5.0 behaves like v4.2. Installed size grows by the new init bridge library and the tracer code for the new paths (see the release notes).
+
+---
+
+- 🧩 ZN в нативных сервисах (из NyaZygisk v2.7, по желанию `zn_services=1`, WebUI: Приложения → Экспериментальное): модуль Zygisk Next, чей `zn_modules.txt` называет нативный сервис, загружается и в него; Bionic сервиса находится удалённо, модуль передаётся дескриптором; Zygote, app_process и init сервисами не считаются.
+- 🌉 Мост в init (из NyaZygisk v2.7, по желанию `init_agent=1`, со следующей загрузки): маленький резидентный `libsys_bridge.so` в init сообщает через сокет об exec отслеживаемых программ вместо трассировки init всю загрузку; если мост не поставился, init трассируется как раньше. Со шлюзом exec KRILIKD не используется.
+- 🪪 spoof.prop (из NyaZygisk v2.7, по желанию `spoof_props=1`): редактируемый список свойств применяется раз за загрузку после её завершения, никогда в безопасном режиме; отсутствующие ключи производителей не создаются. Профиль OnePlus не изменился.
+- 🖥 WebUI: «Перезапустите приложение» следит за реальными процессами и исчезает после перезапуска приложения (из NyaZygisk); строка «Экспериментальное» на странице «Приложения»; только русский и английский.
+- 📦 С настройками по умолчанию v5.0 ведёт себя как v4.2. Установленный размер растёт на библиотеку моста в init и код трассировщика для новых путей (подробности в заметках к релизу).
+
+---
+
 ## v4.2
 
 - 🛡 Installer: leftover folders are removed by name, never word by word (a folder with spaces in /data/adb could take a whole directory with it); an update of KriZygisk over itself is recognised again; a hot update is offered only over an earlier KriZygisk.

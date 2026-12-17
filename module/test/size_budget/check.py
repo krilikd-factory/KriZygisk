@@ -52,8 +52,9 @@ def installer_rules(text):
         if 'webroot/*' not in m.group(0):
             raise SystemExit('customize.sh: unknown unzip into $MODPATH: ' + m.group(0))
     for a in ABIS:
-        if len(per_abi[a]) != 3:
-            raise SystemExit('customize.sh: expected 3 binaries for %s, found %s' % (a, per_abi[a]))
+        # zygiskd, libzygisk.so, libzygisk_ptrace.so and libsys_bridge.so (the init bridge).
+        if len(per_abi[a]) != 4:
+            raise SystemExit('customize.sh: expected 4 binaries for %s, found %s' % (a, per_abi[a]))
     if len(common) < 10:
         raise SystemExit('customize.sh: only %d common files found; the parser is out of date' % len(common))
     return common, per_abi

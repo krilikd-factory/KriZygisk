@@ -47,6 +47,7 @@ async function open(browser, opt) {
       if (/diagnostics\.sh export/.test(cmd)) return o.report || { code: 0, stdout: '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz\n' };
       if (/diagnostics\.sh selftest/.test(cmd)) return o.selftest || { code: 0, stdout: 'verdict=ok\nreason=\n' };
       if (/diagnostics\.sh status/.test(cmd)) return o.statusText || { code: 0, stdout: 'KriZygisk v2.7\nResult: working\n' };
+      if (/tick=/.test(cmd) && window.__PROCS) return { code: 0, stdout: (/---PROCS---/.test(cmd) ? '---PROCS---\n' : '') + window.__PROCS };
       return { code: 0, stdout: '' };
     };
     // bridge: 'promise' (default; WebUI X style), 'callback' (KernelSU / APatch: exec(cmd, opts, cb)
@@ -871,6 +872,35 @@ async function open(browser, opt) {
     await p.click('label.app-row:has(input[data-pkg="org.very.long.package.name.that.keeps.going.and.going.forever.app"]) .switch'); await p.waitForTimeout(200);
     const after = await shown();
     ok(before.length === 0 && after.join() === 'org.very.long.package.name.that.keeps.going.and.going.forever.app', `restart badge only on changed apps: ${before} / ${after}`);
+    await ctx.close();
+  }
+
+  // ---- live restart badges (upstream ee71991): with /proc start ticks the badge shows only while
+  // a process older than the change runs, goes once the app restarted, and an undone change before
+  // a restart clears it; an unmount change marks the running excluded apps; one poll timer at most.
+  {
+    const LONG = 'org.very.long.package.name.that.keeps.going.and.going.forever.app';
+    const procs = (t, list) => `tick=${t}\nbtime=1700000000\n` + list.map(([a, st]) => `proc=${a}:${st}\n`).join('');
+    const { p, ctx, errs } = await open(browser, { apps: APPS + '---PROCS---\n' + procs(1000, [[10124, 500], [10123, 400]]), storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+    await p.evaluate((x) => { window.__PROCS = x; }, procs(1200, [[10124, 500], [10123, 400]]));
+    await p.click('.tabbar button[data-tab="apps"]'); await p.waitForTimeout(200);
+    const shown = () => p.evaluate(() => [...document.querySelectorAll('[data-pending-for]')].filter((b) => b.getClientRects().length).map((b) => b.dataset.pendingFor).join());
+    const sw = (pkg) => p.click(`label.app-row:has(input[data-pkg="${pkg}"]) .switch`);
+    const b0 = await shown();
+    await sw(LONG); await p.waitForTimeout(200);
+    const b1 = await shown();
+    await sw(LONG); await p.waitForTimeout(200);
+    const b2 = await shown();
+    await sw(LONG); await p.waitForTimeout(200);
+    const stored = await p.evaluate(() => localStorage.getItem('krizygisk.pending_restart'));
+    await p.evaluate((x) => { window.__PROCS = x; }, procs(1400, [[10124, 1300], [10123, 400]]));
+    await p.waitForTimeout(2800);
+    const b3 = await shown();
+    await p.evaluate((x) => { window.__PROCS = x; }, procs(1500, [[10124, 1300], [10123, 400]]));
+    await p.click('label[for="exclude-unmount"] .switch'); await p.waitForTimeout(250);
+    const b4 = await shown();
+    ok(b0 === '' && b1 === LONG && b2 === '' && /"btime":"1700000000"/.test(stored || '') && b3 === '' && b4 === 'com.example.app,' + LONG && !errs.length,
+      `live restart badges: ${JSON.stringify([b0, b1, b2, stored, b3, b4])} ${errs}`);
     await ctx.close();
   }
 

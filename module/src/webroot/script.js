@@ -21,16 +21,23 @@ const GOOD_STATUSES = new Set(["running", "injected", "tracing", "detached"]);
 const BAD_STATUSES = new Set(["stopped", "exited", "crashed", "not_injected"]);
 // config.prop switches shown as toggles: name (the label's i18n key; the input id is the name
 // with "-" for "_"), config key when it is not the name, whether a missing key means on, and
-// for the slim rows the placeholder they replace (t1 Settings, t2 Apps): their markup is built
+// for the slim rows the placeholder they replace (t1 Settings, t2 Apps, t3 Apps experimental
+// group): their markup is built
 // here instead of a copy per row in index.html (page order within each placeholder).
 // zygisk_only (K21): no Zygisk Next module in any process from the next Zygote start; it sits on
 // the Apps page because the Settings page has to fit one screen.
+// zn_services (upstream b0e1477, off by default): ZN modules may also load into the native
+// services their zn_modules.txt names; the monitor picks the change up at the next exec.
+// init_agent (upstream, off by default): the resident init bridge instead of tracing init, from
+// the next monitor start (boot).
 const TOGGLES = [
   ["anonymous_memory", 0, 0, 1],
   ["custom_linker", 0, 0, 1],
   ["detach_init", "detach_init_after_boot", 0, 1],
   ["crash_protection", 0, 1, 1],
   ["zygisk_only", 0, 0, 2],
+  ["zn_services", 0, 0, 3],
+  ["init_agent", 0, 0, 3],
   ["canary", 0, 0, 2],
   ["dmesg_log"],
   ["exclude_unmount", 0, 1],
@@ -76,6 +83,10 @@ const I18N = {
     detach_init_hint: "После загрузки init отпускается — меньше нагрузки",
     crash_protection_hint: "Модуль, уронивший Zygote, выключается до перезагрузки",
     zygisk_only_hint: "Модули Zygisk Next не загружаются",
+    zn_services_hint: "Также в сервисах, экспериментально",
+    init_agent_hint: "Вместо трассировки init, после перезагрузки",
+    exp_title: "Экспериментальное",
+    exp_hint: "ZN в сервисах, мост в init",
     canary_hint: "Новый модуль сначала работает без system_server",
     set_engine: "Движок",
     set_protect: "Защита",
@@ -154,11 +165,13 @@ const I18N = {
     anonymous_memory: "Анонимная память",
     custom_linker: "Собственный компоновщик",
     zygisk_only: "Только Zygisk (без ZN)",
+    zn_services: "ZN в сервисах",
+    init_agent: "Мост в init",
     detach_init: "Снимать трассировку после загрузки",
     plt_engine: "Движок PLT-хуков",
     app_exclude: "Исключение приложений",
-    app_exclude_hint: "Отмеченные приложения не загружают модули Zygisk со следующего запуска.",
-    exclude_unmount: "Отключать монтирования для исключённых",
+    app_exclude_hint: "Без модулей Zygisk со следующего запуска.",
+    exclude_unmount: "Размонтировать у исключённых",
     exclude_unmount_hint: "Скрыть монтирования, как DenyList",
     search_apps: "Поиск по названию или пакету",
     user_apps: "Пользовательские приложения",
@@ -279,6 +292,10 @@ const I18N = {
     detach_init_hint: "init is released after boot: less load",
     crash_protection_hint: "A module that crashed Zygote is off until reboot",
     zygisk_only_hint: "Zygisk Next modules are not loaded",
+    zn_services_hint: "Also in services, experimental",
+    init_agent_hint: "Replaces init tracing, after reboot",
+    exp_title: "Experimental",
+    exp_hint: "ZN in services, init bridge",
     canary_hint: "A new module first runs without system_server",
     set_engine: "Engine",
     set_protect: "Protection",
@@ -357,6 +374,8 @@ const I18N = {
     anonymous_memory: "Anonymous memory",
     custom_linker: "Custom linker",
     zygisk_only: "Zygisk only (no ZN modules)",
+    zn_services: "ZN in native services",
+    init_agent: "Init bridge",
     detach_init: "Release init after boot",
     plt_engine: "PLT hook engine",
     app_exclude: "App exclusion",
@@ -472,6 +491,15 @@ let appFilter = "all";
 let excludedApps = new Set();
 let savedExcluded = new Set();
 let initialExcluded = null;
+// Live restart tracking (upstream ee71991): pendingSince maps an app id to the kernel starttime
+// tick of the config.prop write that changed it while it ran; the badge goes once every process
+// of the app started after that tick (restarted) or exited. The ticks come from /proc with each
+// apps/exclusion write; without them (no /proc data) the badge falls back to "changed since the
+// page opened". Kept per boot (btime) in localStorage so a reopened page still knows.
+const PENDING_STORAGE_KEY = "krizygisk.pending_restart";
+let procsKnown = false, bootId = "", procPollTimer = null, procsRefreshing = false;
+let runningOldest = new Map(), runningNewest = new Map(), pendingSince = new Map(), baselineById = new Map();
+let savedExcludeUnmount = true;
 // Set once config.prop has been read: until then excludedApps is empty, not the saved list, so
 // the app rows are not shown and a toggle cannot overwrite exclude_apps with it.
 let configLoaded = false;
@@ -516,7 +544,7 @@ function setTheme(theme) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  [1, 2].forEach((slot) => {
+  [1, 2, 3].forEach((slot) => {
     $("t" + slot).outerHTML = TOGGLES.filter((x) => x[3] === slot).map(([name, , on]) =>
       `<label class="toggle-row slim" for="${toggleId(name)}"><span class="toggle-text"><span class="strong" data-i18n="${name}"></span>` +
       (I18N.ru[name + "_hint"] ? `<span class="hint" data-i18n="${name}_hint"></span>` : "") + "</span>" +
@@ -599,6 +627,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("btn-reload").addEventListener("click", () => {
     refresh(true);
+  });
+  document.addEventListener("visibilitychange", () => {
+    syncProcPoll();
+    if (!document.hidden && appsState === "ready") refreshRunningProcs();
   });
   TOGGLES.forEach(([name, key]) => {
     $(toggleId(name)).addEventListener("change", (event) => saveToggle(event.target, key || name).then(renderSetHero));
@@ -772,6 +804,8 @@ function setTab(tab) {
     }
   });
   window.scrollTo(0, 0);
+  syncProcPoll();
+  if (tab === "apps" && appsState === "ready") refreshRunningProcs();
 }
 
 function parseProp(text) {
@@ -1457,6 +1491,7 @@ async function refresh(showSuccessToast) {
         const v = config[key || name];
         $(toggleId(name)).checked = on ? v !== "0" : v === "1";
       });
+      if (TOGGLES.some((x) => x[3] === 3 && $(toggleId(x[0])).checked)) $("exp-group").open = true;
       currentDenylistMode = ["0", "1", "2"].includes(config.denylist_mode) ? config.denylist_mode : "2";
       updateDenylistButtons();
       currentPltEngine = ["yukiplt", "bytehook", "lsplt"].includes(config.plt_engine)
@@ -1472,6 +1507,7 @@ async function refresh(showSuccessToast) {
         (config.exclude_apps || "").split(",").map((p) => p.trim()).filter(Boolean),
       );
       excludedApps = new Set(savedExcluded);
+      savedExcludeUnmount = config.exclude_unmount !== "0";
       if (!initialExcluded) {
         initialExcluded = new Set(savedExcluded);
       }
@@ -1530,6 +1566,8 @@ function renderOverview() {
   // for compatibility, the label says what actually happens.
   if (monitor === "tracing" && snapshot.monitorMode === "exec_gate") {
     $("v-monitor").textContent = t("exec_gate");
+  } else if (monitor === "tracing" && snapshot.monitorMode === "init_agent") {
+    $("v-monitor").textContent = t("init_agent");
   }
   // KRILIKD caps list EXECGATE, yet /dev/krilikd_exec_gate is missing: ptrace works, say why.
   if (data.monitor_gate_fallback === "no_node") {
@@ -1723,14 +1761,15 @@ function setConfigValue(key, value) {
   if (!exec || !/^[A-Za-z0-9_.,]*$/.test(value)) {
     return Promise.resolve({ code: 1 });
   }
-  return exec(
+  const cmd =
     `mkdir -p ${CONFIG_DIR} && ` +
     `{ if [ -f ${CONFIG_PATH} ]; then grep -v '^${key}=' ${CONFIG_PATH}; fi; ` +
     `printf '${key}=${value}\\n'; } > ${CONFIG_PATH}.tmp && ` +
     `mv ${CONFIG_PATH}.tmp ${CONFIG_PATH} && chmod 0644 ${CONFIG_PATH} && ` +
     `(chcon u:object_r:system_file:s0 ${CONFIG_PATH} 2>/dev/null || true) && ` +
-    `(chown system:system ${CONFIG_PATH} 2>/dev/null || true)`,
-  );
+    `(chown system:system ${CONFIG_PATH} 2>/dev/null || true)`;
+  // An exclusion write also reads the tick it happened at and the running apps (live badges).
+  return exec(key === "exclude_apps" || key === "exclude_unmount" ? `${cmd} && echo "---PROCS---" && {\n${runningProcsCommand()}\n}` : cmd);
 }
 
 // Queues a write; getValue runs when the write starts, so it always sees the latest state.
@@ -1742,6 +1781,10 @@ function queueConfigWrite(key, getValue) {
 
 async function saveToggle(input, key) {
   const enabled = input.checked;
+  const unmount = key === "exclude_unmount";
+  // Unmounting applies to the excluded apps: the running ones need a restart, unless reverted.
+  const excludedRunning = () => userApps.filter((app) => app.appId !== null && excludedApps.has(app.pkg) && !isLocked(app));
+  if (unmount) excludedRunning().forEach((app) => ensureAppBaseline(app.appId, app.pkg));
   input.disabled = true;
   const result = await queueConfigWrite(key, () => (enabled ? "1" : "0"));
   input.disabled = false;
@@ -1749,9 +1792,18 @@ async function saveToggle(input, key) {
   if (result.code !== 0) {
     input.checked = !enabled;
     showToast("save_failed", true);
-  } else {
-    showToast("saved");
+    return;
   }
+  if (unmount) {
+    savedExcludeUnmount = enabled;
+    const tick = applyRunningProcsOutput(procSection(result));
+    const apps = excludedRunning();
+    apps.forEach((app) => updatePendingForAppId(app.appId, true, enabled, tick));
+    savePendingStorage();
+    syncProcPoll();
+    syncAppRows(apps.map((app) => app.pkg));
+  }
+  showToast("saved");
 }
 
 // ---------------------------------------------------------------------------
@@ -1762,7 +1814,149 @@ function appsCommand() {
     'pm list packages -3 2>/dev/null',
     'echo "---UIDS---"',
     `cut -d' ' -f1,2 ${PACKAGES_LIST_PATH} 2>/dev/null`,
+    'echo "---PROCS---"',
+    runningProcsCommand(),
   ].join("\n");
+}
+
+// The current kernel starttime tick (of a fresh child, so after any write before it), the boot
+// time, and every running user-app process as app_id:starttime, all in one clock-tick domain.
+function runningProcsCommand() {
+  return [
+    'sh -c \'read -r _s < /proc/self/stat 2>/dev/null || exit 0; case "$_s" in *") "*) _s=${_s##*) }; set -- $_s; echo "tick=${20}";; esac\'',
+    'while read -r _k _v _; do [ "$_k" = "btime" ] && { echo "btime=$_v"; break; }; done < /proc/stat 2>/dev/null',
+    'for _e in $(stat -c "%u:%n" /proc/[0-9]* 2>/dev/null || true); do',
+    '  _u=${_e%%:*}; case "$_u" in ""|*[!0-9]*) continue;; esac; _a=$((_u % 100000))',
+    '  if [ "$_a" -ge 10000 ] && [ "$_a" -le 19999 ] && read -r _s < "${_e#*:}/stat" 2>/dev/null; then',
+    '    case "$_s" in *") "*) _s=${_s##*) }; set -- $_s; echo "proc=$_a:${20}";; esac',
+    '  fi',
+    'done',
+    'true',
+  ].join("\n");
+}
+
+const procSection = (result) => String((result && result.stdout) || "").split("---PROCS---")[1] || "";
+
+function loadPendingStorage() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PENDING_STORAGE_KEY) || "null");
+    if (!saved || saved.btime !== bootId || !Array.isArray(saved.entries)) {
+      localStorage.removeItem(PENDING_STORAGE_KEY);
+      return;
+    }
+    saved.entries.forEach(([id, tick]) => {
+      id = Number(id); tick = Number(tick);
+      if (Number.isFinite(id) && Number.isFinite(tick) && !(pendingSince.get(id) >= tick)) pendingSince.set(id, tick);
+    });
+  } catch (_) {}
+}
+
+function savePendingStorage() {
+  if (!bootId) return;
+  try {
+    const entries = [...pendingSince.entries()].filter(([, tick]) => Number.isFinite(tick));
+    if (entries.length) localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify({ btime: bootId, entries }));
+    else localStorage.removeItem(PENDING_STORAGE_KEY);
+  } catch (_) {}
+}
+
+// What a running app started with, recorded before the first change in this session, so a
+// change undone before a restart clears the badge again.
+function ensureAppBaseline(appId, pkg) {
+  if (appId === null || !runningOldest.has(appId)) {
+    baselineById.delete(appId);
+  } else if (!baselineById.has(appId) && !pendingSince.has(appId)) {
+    baselineById.set(appId, { maxTick: runningNewest.get(appId), excluded: savedExcluded.has(pkg), unmount: savedExcludeUnmount });
+  }
+}
+
+function updatePendingForAppId(appId, excluded, unmount, writeTick) {
+  if (appId === null || !runningOldest.has(appId)) {
+    pendingSince.delete(appId);
+    baselineById.delete(appId);
+    return;
+  }
+  const base = baselineById.get(appId);
+  if (base && runningNewest.get(appId) <= base.maxTick && base.excluded === excluded && (!excluded || base.unmount === unmount)) {
+    pendingSince.delete(appId);   // back to exactly what the running process started with
+    return;
+  }
+  const tick = Number.isFinite(writeTick) ? writeTick : Infinity;
+  if (runningOldest.get(appId) <= tick) pendingSince.set(appId, tick);
+  else pendingSince.delete(appId);
+}
+
+// Reads runningProcsCommand() output into the running maps and drops the apps restarted or
+// stopped since their change. Returns the write's tick (null without /proc data).
+function applyRunningProcsOutput(text) {
+  let tick = null, btime = "";
+  const oldest = new Map(), newest = new Map();
+  String(text || "").split(/\r?\n/).forEach((raw) => {
+    const line = raw.trim();
+    if (line.startsWith("tick=")) {
+      if (Number.isFinite(Number(line.slice(5)))) tick = Number(line.slice(5));
+    } else if (line.startsWith("btime=")) {
+      btime = line.slice(6).trim();
+    } else if (line.startsWith("proc=")) {
+      const [id, start] = line.slice(5).split(":").map(Number);
+      if (Number.isFinite(id) && Number.isFinite(start)) {
+        if (!(oldest.get(id) <= start)) oldest.set(id, start);
+        if (!(newest.get(id) >= start)) newest.set(id, start);
+      }
+    }
+  });
+  if (tick === null && !btime) return null;
+  procsKnown = true;
+  if (btime && btime !== bootId) {
+    if (bootId) { pendingSince.clear(); baselineById.clear(); }
+    bootId = btime;
+    loadPendingStorage();
+  }
+  runningOldest = oldest;
+  runningNewest = newest;
+  let changed = false;
+  for (const [id, since] of [...pendingSince]) {
+    if (!oldest.has(id) || (Number.isFinite(since) && oldest.get(id) > since)) {
+      pendingSince.delete(id);
+      baselineById.delete(id);
+      changed = true;
+    }
+  }
+  for (const [id, base] of [...baselineById]) {
+    if (!oldest.has(id) || oldest.get(id) > base.maxTick) baselineById.delete(id);
+  }
+  if (changed) savePendingStorage();
+  syncProcPoll();
+  return tick;
+}
+
+async function refreshRunningProcs() {
+  const exec = getExec();
+  if (procsRefreshing || !exec || !procsKnown) return;
+  procsRefreshing = true;
+  try {
+    const before = [...pendingSince.keys()];
+    const result = await exec(runningProcsCommand());
+    if (result && result.stdout) {
+      applyRunningProcsOutput(result.stdout);
+      const gone = before.filter((id) => !pendingSince.has(id)).flatMap((id) => appIdGroups.get(id) || []);
+      if (gone.length) syncAppRows(gone);
+    }
+  } catch (_) {
+  } finally {
+    procsRefreshing = false;
+  }
+}
+
+// While a badge shows on the open Apps page, /proc is read again every 2.5 s (a timeout chain).
+function syncProcPoll() {
+  const want = procsKnown && currentTab === "apps" && !document.hidden && appsState === "ready" && pendingSince.size > 0;
+  if (want && !procPollTimer) {
+    procPollTimer = setTimeout(() => { procPollTimer = null; refreshRunningProcs().finally(syncProcPoll); }, 2500);
+  } else if (!want && procPollTimer) {
+    clearTimeout(procPollTimer);
+    procPollTimer = null;
+  }
 }
 
 // Uses the KernelSU WebUI package API for display names when the manager provides it.
@@ -1799,7 +1993,8 @@ async function loadApps() {
     return;
   }
 
-  const [pmPart, uidPart = ""] = result.stdout.split("---UIDS---");
+  const [pmPart, restPart = ""] = result.stdout.split("---UIDS---");
+  const [uidPart = "", procPart = ""] = restPart.split("---PROCS---");
   const packages = pmPart
     .split(/\r?\n/)
     .map((line) => line.trim().replace(/^package:/, ""))
@@ -1831,6 +2026,7 @@ async function loadApps() {
     appId: appIdOf.has(pkg) ? appIdOf.get(pkg) : null,
   }));
   appsState = "ready";
+  applyRunningProcsOutput(procPart);
   renderApps();
 }
 
@@ -1853,7 +2049,10 @@ function excludedUserCount() {
 }
 
 function isPending(pkg) {
-  return Boolean(initialExcluded) && excludedApps.has(pkg) !== initialExcluded.has(pkg);
+  if (!procsKnown) return Boolean(initialExcluded) && excludedApps.has(pkg) !== initialExcluded.has(pkg);
+  const app = userApps.find((item) => item.pkg === pkg);
+  const id = app ? app.appId : null;
+  return id !== null && pendingSince.has(id) && runningOldest.get(id) <= pendingSince.get(id);
 }
 
 function renderAppCounts() {
@@ -1941,6 +2140,7 @@ async function toggleApp(pkg, excluded) {
   if (isLocked(app) || !configLoaded) {
     return;
   }
+  ensureAppBaseline(app.appId, pkg);
   const group = groupOf(app);
   group.forEach((member) => {
     if (excluded) {
@@ -1949,6 +2149,7 @@ async function toggleApp(pkg, excluded) {
       excludedApps.delete(member);
     }
   });
+  updatePendingForAppId(app.appId, excluded, savedExcludeUnmount, Infinity);
   syncAppRows(group);
 
   // Drop packages that are no longer installed so the list never holds invisible entries.
@@ -1963,10 +2164,15 @@ async function toggleApp(pkg, excluded) {
 
   if (result.code !== 0) {
     excludedApps = new Set(savedExcluded);
+    updatePendingForAppId(app.appId, savedExcluded.has(pkg), savedExcludeUnmount, null);
     renderApps();
     showToast("save_failed", true);
     return;
   }
   savedExcluded = new Set(written ? written.split(",") : []);
+  updatePendingForAppId(app.appId, savedExcluded.has(pkg), savedExcludeUnmount, applyRunningProcsOutput(procSection(result)));
+  savePendingStorage();
+  syncProcPoll();
+  syncAppRows(group);
   showToast("saved");
 }

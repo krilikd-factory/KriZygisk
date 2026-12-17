@@ -229,6 +229,7 @@ const char *zd_nth(const char *s, unsigned i);
 uint8_t zd_parse_denylist_mode(const char *cfg, size_t n);
 bool zd_parse_dmesg_log(const char *cfg, size_t n);
 bool zd_parse_zygisk_only(const char *cfg, size_t n);
+bool zd_parse_zn_services(const char *cfg, size_t n);
 /// Launch-time samples kept for launch.status (a ring; the oldest is replaced).
 #define ZD_LAUNCH_WINDOW 64
 char *zd_launch_status_text(const uint32_t *ring, uint32_t total);
@@ -286,6 +287,9 @@ enum { ZN_TARGET_ZYGOTE, ZN_TARGET_HYOS, ZN_TARGET_UNSUPPORTED };
 int zd_zn_classify(const char *t, size_t n);
 /// The WebUI's target text (malloc'd); unsupported targets are added to `unsupported`.
 char *zd_zn_describe(const char *content, size_t n, struct strv *unsupported);
+// As zd_zn_describe; with services (zn_services=1) other programs are native services, init is not.
+char *zd_zn_describe_ex(const char *content, size_t n, bool services, struct strv *unsupported);
+bool zd_zn_is_init_target(const char *t, size_t n);
 
 // mountinfo.c
 struct zd_mount {

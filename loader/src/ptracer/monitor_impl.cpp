@@ -21,6 +21,7 @@
 #include "gate_proto.hpp"
 #include "krilikd_caps.hpp"
 #include "logging.hpp"
+#include "init_bridge_protocol.hpp"
 #include "monitor.hpp"
 #include "utils.hpp"
 
@@ -44,6 +45,19 @@ bool is_detach_init_enabled() {
     return on;
 }
 
+// init_agent=1 in config.prop (off by default): the resident init bridge replaces tracing init.
+bool is_init_agent_enabled() {
+    std::string config = zygiskd::GetTmpPath() + "/config.prop";
+    bool on = false;
+    if (auto fp = xopen_file(config.c_str(), "re")) {
+        file_readline(true, fp.get(), [&](std::string_view line) {
+            if (line == "init_agent=1") on = true;
+            return !on;
+        });
+    }
+    return on;
+}
+
 }  // namespace
 
 // --- AppMonitor Method Implementations ---
@@ -53,6 +67,7 @@ AppMonitor::AppMonitor()
       socket_handler_(*this),
       ptrace_handler_(*this),
       gate_handler_(*this),
+      bridge_handler_(*this),
       zygote_watch_(*this),
       detach_timer_(*this),
 #if defined(__LP64__)
@@ -70,7 +85,7 @@ AppMonitor::AppMonitor()
 }
 
 bool AppMonitor::is_intentionally_detached() const {
-    return !gate_mode_ && (tracing_state_ == STOPPING || tracing_state_ == STOPPED) &&
+    return !gate_mode_ && !agent_mode_ && (tracing_state_ == STOPPING || tracing_state_ == STOPPED) &&
            monitor_stop_reason_ == kDetachedAfterBootReason;
 }
 
@@ -100,6 +115,65 @@ void AppMonitor::reset_boot_milestones() {
     detach_timer_.Disarm();
 }
 
+void AppMonitor::refresh_zn_targets(bool force) {
+    const std::string config = zygiskd::GetTmpPath() + "/config.prop";
+    struct stat st {};
+    const bool have = stat(config.c_str(), &st) == 0;
+    if (!force && have && st.st_mtim.tv_sec == zn_cfg_mtime_.tv_sec &&
+        st.st_mtim.tv_nsec == zn_cfg_mtime_.tv_nsec) {
+        return;
+    }
+    zn_cfg_mtime_ = have ? st.st_mtim : timespec{};
+    bool on = false;
+    if (auto fp = xopen_file(config.c_str(), "re")) {
+        file_readline(true, fp.get(), [&](std::string_view line) {
+            if (line == "zn_services=1") on = true;
+            return !on;
+        });
+    }
+    const bool was_active = zn_services_active();
+    const zn_targets::Targets old_targets = zn_targets_;
+    zn_services_ = on;
+    zn_targets_ = {};
+    if (on) {
+        std::string root = get_module_dir();
+        auto slash = root.rfind('/');
+        root = slash == std::string::npos || slash == 0 ? std::string("/data/adb/modules") : root.substr(0, slash);
+        zn_targets_ = zn_targets::load(root);
+        LOGI("zn_services: %zu name and %zu path target(s)", zn_targets_.names.size(),
+             zn_targets_.paths.size());
+        if (gate_mode_ && gate_handler_.open()) {
+            for (const auto &p : zn_targets::watch_paths(zn_targets_)) {
+                std::string cmd = "watch " + p;
+                if (!gate_handler_.command(cmd.c_str())) LOGW("exec gate: cannot watch %s", p.c_str());
+            }
+        }
+    }
+    if (was_active != zn_services_active()) zn_keep_logged_ = false;
+    const bool changed = was_active != zn_services_active() ||
+                         old_targets.names != zn_targets_.names || old_targets.paths != zn_targets_.paths;
+    if (agent_mode_ && changed) {
+        write_init_targets();
+        // The resident bridge reads init_targets when it is configured: configure it again.
+        const char *tracer = zygote_.prepare_aux_injection();
+        auto child = tracer ? fork_dont_care() : -1;
+        if (child == 0) {
+            execl(tracer, basename(tracer), "trace", "1", "--init-agent", nullptr);
+            _exit(1);
+        }
+    }
+    // Native services can be started at any time: init stays traced, the gate armed.
+    if (zn_services_active()) {
+        if (gate_mode_ && gate_idle_ && gate_handler_.command("arm")) {
+            gate_idle_ = false;
+            zygote_watch_.Clear();
+            LOGI("exec gate armed again for native services");
+        } else if (!gate_mode_ && is_intentionally_detached()) {
+            request_start();
+        }
+    }
+}
+
 // Release PID 1 once boot is done: Zygote injected, system_server up (and hyos_spawner on
 // HyperOS). Only in ptrace mode - with the exec gate init is never traced - and only when the
 // injected Zygote can be watched through a pidfd, so that its restart is still caught.
@@ -108,8 +182,14 @@ void AppMonitor::try_auto_detach_init() {
         try_idle_gate();  // the gate's counterpart: disarm it instead of releasing init
         return;
     }
+    if (agent_mode_) return;  // init is not traced: nothing to release
     if (tracing_state_ != TRACING || !is_detach_init_enabled()) return;
     if (!zygote_.get_status().zygote_injected || !system_server_started_) return;
+    if (zn_services_active()) {
+        if (!zn_keep_logged_) LOGI("detach_init_after_boot: init stays traced for ZN native services");
+        zn_keep_logged_ = true;
+        return;
+    }
 #if defined(__LP64__)
     if (hyos_spawner_present_ && !hyos_spawner_ready_) {
         LOGI("detach_init_after_boot: waiting for hyos_spawner before releasing init");
@@ -152,6 +232,11 @@ void AppMonitor::try_idle_gate() {
 #endif
     auto decision = gate_idle::decide(s);
     if (decision == gate_idle::Idle::NotApplicable) return;
+    if (zn_services_active()) {
+        if (!zn_keep_logged_) LOGI("exec gate: kept armed for ZN native services");
+        zn_keep_logged_ = true;
+        return;
+    }
     if (decision == gate_idle::Idle::WaitHyos) {
         LOGI("exec gate: waiting for hyos_spawner before disarming");
         detach_timer_.Arm(kHyosSpawnerWaitSeconds);
@@ -581,10 +666,13 @@ void AppMonitor::run() {
     // monitor that then exits having unbound the socket of the one still tracing.
     // With the KRILIKD exec gate the kernel reports Zygote execs, so init is never traced;
     // without it (any other kernel, or exec_gate=off) the monitor traces init as before.
+    refresh_zn_targets(true);  // before the gate: its watch list includes the service paths
     gate_mode_ = gate_handler_.Init();
+    // The exec gate wins: with it the kernel reports execs, and nothing is loaded into init.
+    if (!gate_mode_ && is_init_agent_enabled()) agent_mode_ = start_init_agent();
     write_monitor_mode();
     update_status();  // monitor_gate_fallback, when a present gate was not taken
-    if (!ptrace_handler_.Init(!gate_mode_)) {
+    if (!ptrace_handler_.Init(!gate_mode_ && !agent_mode_)) {
         LOGE("failed to initialise the ptrace handler, exiting...");
         return;
     }
@@ -592,6 +680,16 @@ void AppMonitor::run() {
     if (gate_mode_) {
         event_loop_.RegisterHandler(gate_handler_, EPOLLIN | EPOLLET);
         LOGI("exec gate armed, init not traced");
+    }
+    if (agent_mode_) {
+        event_loop_.RegisterHandler(bridge_handler_, EPOLLIN | EPOLLET);
+        LOGI("init bridge active, init not traced");
+        // A Zygote init started while the bridge was being placed sent no event (upstream #91
+        // recovers it in a bounded live-attach window): attach to it now, once, as rearm does.
+        if (!zygote_.running_zygotes().empty()) {
+            LOGW("init_agent: zygote started during the bridge bootstrap, attaching live");
+            zygote_.rearm();
+        }
     }
     // Both modes: the hyos_spawner wait and the check after a Zygote restart.
     if (detach_timer_.Init()) {
@@ -606,6 +704,13 @@ void AppMonitor::run() {
 }
 
 void AppMonitor::request_start() {
+    if (agent_mode_) {
+        // Stopped: the bridge's events were answered without adopting anything.
+        tracing_state_ = TRACING;
+        monitor_stop_reason_.clear();
+        update_status();
+        return;
+    }
     if (gate_mode_) {
         if (tracing_state_ != TRACING && gate_handler_.command("arm")) {
             LOGI("exec gate re-armed");
@@ -633,6 +738,19 @@ void AppMonitor::request_start() {
 }
 
 void AppMonitor::request_stop(std::string reason) {
+    if (agent_mode_) {
+        if (tracing_state_ == TRACING) {
+            LOGI("stop requested: init bridge events are passed through");
+            detach_timer_.Disarm();
+            zygote_watch_.Clear();
+            tracing_state_ = STOPPING;
+            monitor_stop_reason_ = std::move(reason);
+            ptrace_handler_.InterruptAll();  // candidates and stubs are let go at their next stop
+            tracing_state_ = STOPPED;
+            update_status();
+        }
+        return;
+    }
     if (gate_mode_) {
         if (tracing_state_ == TRACING) {
             LOGI("stop requested: exec gate disarmed");
@@ -671,6 +789,7 @@ void AppMonitor::request_exit() {
 
 RearmResult AppMonitor::request_rearm() {
     LOGI("rearm requested");
+    refresh_zn_targets(true);
 
     // A rearm asks for injection, so lift a stop the monitor put itself into after a
     // crash loop or a daemon that died with the previous root session. A release of init
@@ -726,7 +845,7 @@ void AppMonitor::on_gate_safemode() {
 // "ptrace_init_detached" or "ptrace_init_after_gate_safemode"), for the Action button, the
 // report and other readers (status contract in README.md; module/test/diagnostics checks it).
 void AppMonitor::write_monitor_mode(const char *mode) {
-    if (mode == nullptr) mode = gate_mode_ ? "exec_gate" : "ptrace_init";
+    if (mode == nullptr) mode = gate_mode_ ? "exec_gate" : agent_mode_ ? "init_agent" : "ptrace_init";
     std::string path = zygiskd::GetTmpPath() + "/monitor_mode";
     std::string tmp = path + ".tmp";
     if (auto fp = xopen_file(tmp.c_str(), "we")) {
@@ -806,6 +925,13 @@ bool AppMonitor::ExecGateHandler::Init() {
 #if defined(__LP64__)
     ok = ok && command("watch /system_ext/bin/hyos_spawner") && command("watch /system/bin/hyos_spawner");
 #endif
+    if (ok && monitor_.zn_services_active()) {
+        // Best effort: a path the gate refuses is still caught when init is traced.
+        for (const auto &p : zn_targets::watch_paths(monitor_.zn_targets_)) {
+            std::string cmd = "watch " + p;
+            if (!command(cmd.c_str())) LOGW("exec gate: cannot watch native service %s", p.c_str());
+        }
+    }
     ok = ok && command("arm");
     if (!ok) {
         LOGW("exec gate unusable; tracing init");
@@ -831,6 +957,182 @@ void AppMonitor::ExecGateHandler::HandleEvent(EventLoop &, uint32_t) {
             monitor_.on_gate_safemode();
             return;  // the descriptor is closed now
         }
+    }
+}
+
+// --- init_agent (resident init lifecycle bridge) ---
+
+// <work>/init_targets: the native services the bridge reports besides Zygote, hyos_spawner and
+// stub_zygote, which it always reports. Empty unless zn_services is on.
+void AppMonitor::write_init_targets() {
+    std::string text;
+    if (zn_services_active()) {
+        for (const auto &n : zn_targets_.names) text += "name=" + n + "\n";
+        for (const auto &p : zn_targets_.paths) text += "path=" + p + "\n";
+    }
+    const std::string path = zygiskd::GetTmpPath() + init_bridge::kTargetsFileName;
+    const std::string tmp = path + ".tmp";
+    int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        PLOGE("write %s", tmp.c_str());
+        return;
+    }
+    bool ok = write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size());
+    fchmod(fd, 0644);
+    close(fd);
+    if (!ok || rename(tmp.c_str(), path.c_str()) != 0) {
+        PLOGE("publish %s", path.c_str());
+        unlink(tmp.c_str());
+    }
+}
+
+bool AppMonitor::start_init_agent() {
+    const std::string bridge = zygiskd::GetTmpPath() + "/lib" LP_SELECT("", "64") "/" +
+                               init_bridge::kBridgeLibName;
+    if (access(bridge.c_str(), R_OK) != 0) {
+        LOGW("init_agent: %s missing, tracing init", bridge.c_str());
+        return false;
+    }
+    write_init_targets();
+    // The receiver first: a bridge configured before it exists only meets ECONNREFUSED and
+    // lets every exec pass, so nothing is held while it is not listening.
+    if (!bridge_handler_.Init()) return false;
+    const char *tracer = zygote_.prepare_aux_injection();
+    if (tracer == nullptr) {
+        LOGW("init_agent: no tracer/daemon, tracing init");
+        bridge_handler_.Close();
+        return false;
+    }
+    pid_t child = fork();
+    if (child == 0) {
+        execl(tracer, basename(tracer), "trace", "1", "--init-agent", nullptr);
+        _exit(127);
+    }
+    if (child < 0) {
+        PLOGE("fork init bridge injector");
+        bridge_handler_.Close();
+        return false;
+    }
+    // Bounded wait (SIGCHLD is not blocked yet, so a plain waitpid works). After the 4 s
+    // bootstrap deadline (upstream #91) the injector gets one SIGTERM, never SIGKILL: before it
+    // changed init it detaches cleanly and fails, so init is traced as before; already in a remote
+    // call, it finishes and restores init first. Either way it is then waited for to the end.
+    int status = 0;
+    pid_t r = 0;
+    for (int i = 0; i < 80 && (r = waitpid(child, &status, WNOHANG)) == 0; ++i) usleep(50 * 1000);
+    if (r == 0) {
+        LOGW("init_agent: injector still running after 4 s, requesting a cooperative abort");
+        kill(child, SIGTERM);
+        while ((r = waitpid(child, &status, 0)) == -1 && errno == EINTR) {}
+    }
+    const bool ok = r == child && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
+                    has_library_mapped(1, init_bridge::kBridgeLibName);
+    if (!ok) {
+        LOGW("init_agent: bridge not installed (%s), tracing init",
+             r == child ? parse_status(status).c_str() : "lost");
+        // A bridge left in init without a receiver passes every exec straight through.
+        bridge_handler_.Close();
+        return false;
+    }
+    LOGI("init_agent: lifecycle bridge installed in init");
+    return true;
+}
+
+bool AppMonitor::InitBridgeHandler::Init() {
+    char name[32];
+    init_bridge::format_abstract_socket_name(zygiskd::GetTmpPath(), name);
+    // Labelled as init, so init and its children (u:r:init:s0) may send to it.
+    const bool selinux = access("/sys/fs/selinux/enforce", F_OK) == 0;
+    auto set_sockcreate = [](const char *v, size_t n) {
+        int fd = open("/proc/thread-self/attr/sockcreate", O_WRONLY | O_CLOEXEC);
+        if (fd < 0) return false;
+        bool ok = write(fd, v, n) == static_cast<ssize_t>(n);
+        close(fd);
+        return ok;
+    };
+    bool labelled = selinux && set_sockcreate("u:r:init:s0", 11);
+    fd_ = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    int e = errno;
+    if (labelled) set_sockcreate("\n", 1);
+    if (fd_ < 0) {
+        errno = e;
+        PLOGE("init bridge socket");
+        return false;
+    }
+    int one = 1;
+    setsockopt(fd_, SOL_SOCKET, SO_PASSCRED, &one, sizeof(one));
+    struct sockaddr_un addr {};
+    addr.sun_family = AF_UNIX;
+    memcpy(addr.sun_path, name, init_bridge::kAbstractSocketNameLen);
+    if (bind(fd_, reinterpret_cast<sockaddr *>(&addr),
+             static_cast<socklen_t>(sizeof(sa_family_t) + init_bridge::kAbstractSocketNameLen)) != 0) {
+        PLOGE("bind init bridge socket");
+        Close();
+        return false;
+    }
+    return true;
+}
+
+void AppMonitor::InitBridgeHandler::Close() {
+    if (fd_ >= 0) close(fd_);
+    fd_ = -1;
+}
+
+void AppMonitor::InitBridgeHandler::HandleEvent(EventLoop &, uint32_t) {
+    for (;;) {
+        init_bridge::Event ev {};
+        struct sockaddr_un peer {};
+        struct iovec iov {.iov_base = &ev, .iov_len = sizeof(ev)};
+        union {
+            char buf[CMSG_SPACE(sizeof(struct ucred))];
+            struct cmsghdr align;
+        } ctrl {};
+        struct msghdr msg {};
+        msg.msg_name = &peer;
+        msg.msg_namelen = sizeof(peer);
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = ctrl.buf;
+        msg.msg_controllen = sizeof(ctrl.buf);
+        ssize_t n = recvmsg(fd_, &msg, MSG_DONTWAIT | MSG_TRUNC);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;  // EAGAIN: drained
+        }
+        auto ack = [&] {
+            if (msg.msg_namelen > sizeof(sa_family_t)) {
+                const uint8_t proceed = init_bridge::Proceed;
+                sendto(fd_, &proceed, 1, MSG_DONTWAIT, reinterpret_cast<sockaddr *>(&peer),
+                       msg.msg_namelen);
+            }
+        };
+        struct ucred *cred = nullptr;
+        for (auto *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+            if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_CREDENTIALS) {
+                cred = reinterpret_cast<struct ucred *>(CMSG_DATA(c));
+            }
+        }
+        if (n != static_cast<ssize_t>(sizeof(ev)) || (msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) ||
+            cred == nullptr || ev.magic != init_bridge::kMagic || ev.version != init_bridge::kVersion) {
+            LOGW("init bridge: ignored a malformed datagram (%zd bytes)", n);
+            ack();
+            continue;
+        }
+        if (ev.kind != init_bridge::BeforeExec) {
+            ack();  // ChildReaped from an older resident bridge: Zygote exits come from a pidfd
+            continue;
+        }
+        ev.path[sizeof(ev.path) - 1] = '\0';
+        // Only a direct child of init counts; the kernel vouches for the pid, not the payload.
+        const pid_t pid = cred->pid;
+        if (pid > 1 && get_ppid(pid) == 1 && monitor_.tracing_state_ == TRACING) {
+            if (monitor_.ptrace_handler_.adoptBeforeExec(pid)) {
+                LOGV("init bridge: adopted %d before exec of %s", pid, ev.path);
+            }
+        } else {
+            LOGV("init bridge: let %d (%s) go", pid, ev.path);
+        }
+        ack();
     }
 }
 
@@ -1005,6 +1307,18 @@ void AppMonitor::SigChldHandler::InterruptAll() {
 }
 AppMonitor::SigChldHandler::~SigChldHandler() {
     if (signal_fd_ >= 0) close(signal_fd_);
+}
+
+bool AppMonitor::SigChldHandler::adoptBeforeExec(int pid) {
+    if (process_.count(pid) || stub_processes_.count(pid)) return true;
+    // No stop now: the child runs on to execve() and reports PTRACE_EVENT_EXEC, which
+    // handleTracedProcess() routes to the same identification as the init-tracing path.
+    if (ptrace(PTRACE_SEIZE, pid, 0, PTRACE_O_TRACEEXEC) != 0) {
+        PLOGE("seize init child %d", pid);
+        return false;
+    }
+    process_.insert(pid);
+    return true;
 }
 
 void AppMonitor::SigChldHandler::adoptGated(int pid) {
@@ -1418,7 +1732,20 @@ bool AppMonitor::SigChldHandler::handleExecEvent(int pid, int &status) {
         bool is_hyos_spawner = false;
 #endif
 
-        if (!is_zygote && !is_hyos_spawner) {
+        bool is_zn_service = false;
+        if (!is_zygote && !is_hyos_spawner && pid != 1) {
+            monitor_.refresh_zn_targets();
+            if (monitor_.zn_services_active() && zn_targets::matches(monitor_.zn_targets_, clean_prog)) {
+                if (zn_targets::elf_class_matches_self(pid)) {
+                    is_zn_service = true;
+                } else {
+                    LOGI("native service %d (%s) is of the other ABI, not injected", pid,
+                         clean_prog.c_str());
+                }
+            }
+        }
+
+        if (!is_zygote && !is_hyos_spawner && !is_zn_service) {
 #if defined(__LP64__)
             // A 32-bit Zygote next to this one (app_process32, or Tango's arm32 translator):
             // KriZygisk installs the primary ABI only, so its apps run without modules. It is
@@ -1435,12 +1762,13 @@ bool AppMonitor::SigChldHandler::handleExecEvent(int pid, int &status) {
         }
 
         const char *tracer;
-        if (is_hyos_spawner) {
+        if (is_hyos_spawner || is_zn_service) {
             // Not check_and_prepare_injection(): that would count hyos_spawner execs
             // in the Zygote crash-loop counter and reset zygote_injected.
             tracer = monitor_.get_abi_manager().prepare_aux_injection();
             if (!tracer) {
-                LOGE("daemon unavailable, skipping hyos_spawner %d", pid);
+                LOGE("daemon unavailable, skipping %s %d",
+                     is_zn_service ? "native service" : "hyos_spawner", pid);
                 break;
             }
         } else {
@@ -1453,7 +1781,7 @@ bool AppMonitor::SigChldHandler::handleExecEvent(int pid, int &status) {
 
         // --- Target Handover Sequence ---
         LOGI("intercepted %s %d, halting for injector hand-off",
-             is_hyos_spawner ? "hyos_spawner" : "zygote", pid);
+             is_zn_service ? clean_prog.c_str() : is_hyos_spawner ? "hyos_spawner" : "zygote", pid);
 
         // Force the process into a standard SIGSTOP state.
         kill(pid, SIGSTOP);
@@ -1488,7 +1816,10 @@ bool AppMonitor::SigChldHandler::handleExecEvent(int pid, int &status) {
             // Fork and execute the external injector daemon.
             auto p = fork_dont_care();
             if (p == 0) {
-                if (is_hyos_spawner) {
+                if (is_zn_service) {
+                    execl(tracer, basename(tracer), "trace", int_to_string(pid).c_str(),
+                          "--zn-other", nullptr);
+                } else if (is_hyos_spawner) {
                     execl(tracer, basename(tracer), "trace", int_to_string(pid).c_str(),
                           nullptr);
                 } else {
@@ -1506,8 +1837,13 @@ bool AppMonitor::SigChldHandler::handleExecEvent(int pid, int &status) {
                 kill(pid, SIGCONT);
             }
 
-            if (is_hyos_spawner) monitor_.mark_hyos_spawner_ready();
-            else monitor_.reset_boot_milestones();
+            if (is_zn_service) {
+                // not a boot milestone: the services come and go independently of Zygote
+            } else if (is_hyos_spawner) {
+                monitor_.mark_hyos_spawner_ready();
+            } else {
+                monitor_.reset_boot_milestones();
+            }
             handled = true;
         } else {
             LOGE("target %d did not stop (%s), released", pid,

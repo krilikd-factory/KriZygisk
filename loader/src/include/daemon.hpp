@@ -132,6 +132,22 @@ inline std::vector<ZnPlanEntry> GetZnPlan(const std::string& process_name,
     return entries;
 }
 
+// The plan for a native service (ZN_OTHER): libraries as read-only system_file copies.
+inline std::vector<ZnPlanEntry> GetZnFilePlan(const std::string& process_name,
+                                              const std::string& process_path, uint8_t retry = 1) {
+    zkd_zn_plan_entry* raw = nullptr;
+    size_t n = zkd_get_zn_file_plan(process_name.data(), process_name.size(), process_path.data(),
+                                    process_path.size(), retry, &raw);
+    std::vector<ZnPlanEntry> entries(n);
+    for (size_t i = 0; i < n; i++) {
+        entries[i].lib_path = raw[i].lib_path;
+        entries[i].companion = raw[i].companion;
+        entries[i].lib_fd = UniqueFd(raw[i].lib_fd);
+    }
+    zkd_free_zn_plan(raw, n, false);
+    return entries;
+}
+
 // Tells the daemon whether a ZN module's onModuleLoaded ran in this process.
 inline void ReportZnModule(const std::string& lib_path, bool injected) {
     zkd_report_zn_module(lib_path.data(), lib_path.size(), injected);

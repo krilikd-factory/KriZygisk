@@ -134,10 +134,10 @@ At every install the installer also removes what removed Zygisk implementations 
 - **Overview.** Monitor, Zygote and daemon state and KriZygisk's own memory use; the modules labelled `Zygisk` / `ZN` with targets, companions, state and cost. Tap a module to choose the apps it runs in. After an update it offers **Apply**; in safe mode, **Try again**.
 - **Settings.** PLT hook engine, DenyList mode, anonymous memory, custom linker, Release init after boot and crash protection.
 - **Device.** ROM, kernel, ABI, hiding mode and the ASB module (version and state, read only); log to dmesg; *Save report to Downloads* and the 10-second check; the median app start time and how many sampled starts skipped the daemon; the `config.prop` watcher.
-- **Apps.** The exclusion list (search and filter; apps sharing a UID are grouped, apps that need a restart are marked), **Zygisk only** (`zygisk_only=1`: no Zygisk Next module, hook or companion in processes started afterwards), **Trial run for new modules** and **Find the crashing module**.
+- **Apps.** The exclusion list (search and filter; apps sharing a UID are grouped, apps that need a restart are marked), **Zygisk only** (`zygisk_only=1`: no Zygisk Next module, hook or companion in processes started afterwards), **Trial run for new modules**, **Experimental** (ZN in native services and the init bridge, folded; it opens when one is on) and **Find the crashing module**. A *Restart app* mark follows the app's real processes: it goes away by itself once the app has restarted or stopped, and comes back if the app still runs on the old setting.
 - **Theme and language.** Dark (AMOLED), light or Liquid Glass, and Russian or English, from the header. Until you pick a theme the page follows the system.
 
-Settings are stored in `/data/system_de/nyazygisk/config.prop` and apply to apps started afterwards. Status is read when the page opens and when you tap Reload; nothing refreshes in the background.
+Settings are stored in `/data/system_de/nyazygisk/config.prop` and apply to apps started afterwards. Status is read when the page opens and when you tap Reload; nothing refreshes in the background, except that while a *Restart app* mark shows on the open Apps page, the app processes are read again every 2.5 s.
 
 ### ⚗️ Default options
 
@@ -146,6 +146,14 @@ A first install writes three keys to a new `config.prop`; an update keeps your s
 - **Anonymous memory** (`anonymous_memory=1`) turns module mappings in `/proc/self/maps` into anonymous ones. If the system UI fails to start or the card shows `🛰️ Monitor ❌`, turn it off first.
 - **Custom linker** (`custom_linker=1`) loads modules with the built-in ELF loader, so they never enter the system linker's solist. It falls back to the system linker when needed.
 - **Release init after boot** (`detach_init_after_boot=1`): once Zygote and system_server are up, the monitor stops tracing init and watches the injected Zygote through a pidfd; if Zygote restarts, init is traced again. Not used with the exec gate.
+
+### 🧪 Opt-in, off by default
+
+Carried over from NyaZygisk v2.7 so that nothing it could do is lost. Each one is off until you turn it on, and each can be turned off again without a reinstall.
+
+- **ZN in native services** (`zn_services=1`; WebUI: Apps → Experimental). A Zygisk Next module whose `zn_modules.txt` names a native service (`name=surfaceflinger`, `path=/system/bin/...`) is loaded into that service as well as into Zygote. The monitor stops the service right after its exec, loads the module through the target's own linker and lets it run; Zygote, app_process and init are never treated as services. Takes effect at the service's next start; the file plan the daemon gives out is empty while the switch is off.
+- **Init bridge** (`init_agent=1`; WebUI: Apps → Experimental). Instead of tracing init with ptrace for the whole boot, the monitor loads a small resident `libsys_bridge.so` into init once; init then reports each exec of a watched program over a socket, and the monitor attaches only to that child. If the bridge cannot be placed, the monitor traces init as before. Applies from the next boot; not used with the KRILIKD exec gate.
+- **spoof.prop** (`spoof_props=1` in config.prop, no WebUI switch). The editable property list in `/data/system_de/nyazygisk/spoof.prop` (a template is placed there on install; an existing one is kept) is applied once per boot after boot completion: verified boot, vbmeta and bootloader keys. Warranty and lock-state keys of other vendors are only rewritten when the ROM already has them. Nothing is written in KriZygisk Safe mode. Such keys can upset OTA or TEE checks on some ROMs, which is why it is off; the fixed OnePlus profile (`safe-resetprop.sh`) is separate and unchanged.
 
 ## 🛟 Crash protection, boot guard and diagnostics
 

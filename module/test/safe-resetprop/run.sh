@@ -234,7 +234,7 @@ STAGE="$HERE/../../../loader/src/ptracer/stage.cpp"; SRC="$HERE/../../src"
 grep -q 'moddir + "/safe-resetprop.sh"' "$STAGE" && grep -q 'run_shell_script(moddir, script, "boot", async)' "$STAGE" \
   && grep -q 'sh "$MODDIR/safe-resetprop.sh" boot' "$SRC/boot-completed.sh" \
   && grep -q 'resetprop -w sys.boot_completed 0 && .*sh "$MODDIR/safe-resetprop.sh" boot' "$SRC/service.sh" \
-  && [ ! -e "$SRC/spoof-props.sh" ] && ok "10 one pass per boot from the existing stages; no spoof-props.sh ships" || bad "10 stage wiring"
+  && ok "10 one pass per boot from the existing stages" || bad "10 stage wiring"
 
 # 11. The status never says applied when nothing was written.
 setup t11 "$ONEPLUS" "ro.debuggable=0
@@ -245,6 +245,33 @@ run boot
 
 setup tid "$ONEPLUS" "$DEBUG_PROPS" ""; run boot
 grep -E 'serial|imei|model|brand|manufacturer|OnePlus' "$C/work/safe-resetprop.status" && bad "status leaks device identity" || ok "status: no device identity strings"
+
+# 12. spoof-props.sh (the spoof.prop list, inherited): nothing without spoof_props=1, nothing in
+#     Safe mode or before boot completion; with the switch the list is applied once per boot and
+#     the existing-only keys are never created.
+SPOOF="$SRC/spoof-props.sh"
+srun() { MOCK_DB="$C/db" MOCK_LOG="$C/log" SRP_WORK_DIR="$C/work" SRP_PROC="$C/proc" SRP_SAFE_MARK="$C/safe_mode" \
+  PATH="$T/bin:$PATH" "$SHELL_UNDER_TEST" "$SPOOF" "$@" > "$C/out" 2>&1; }
+LIST="ro.boot.verifiedbootstate=green
+ro.boot.warranty_bit=0
+ro.boot.vbmeta.digest=$(printf 'ab%.0s' $(seq 1 32))"
+setup t12a "$ONEPLUS" "ro.boot.verifiedbootstate=orange" ""
+printf '%s\n' "$LIST" > "$C/work/spoof.prop"; srun boot
+[ "$(writes)" = 0 ] && [ "$(reads)" = 0 ] && ok "12 spoof-props: no switch, nothing read or written" || bad "12 no switch writes=$(writes)"
+setup t12b "$ONEPLUS" "ro.boot.verifiedbootstate=orange" "spoof_props=1
+"
+printf '%s\n' "$LIST" > "$C/work/spoof.prop"; touch "$C/safe_mode"; srun boot
+[ "$(writes)" = 0 ] && ok "12 spoof-props: Safe mode boot, zero writes" || bad "12 safe writes=$(writes)"
+rm -f "$C/safe_mode"; sed -i 's/^sys.boot_completed=1$/sys.boot_completed=0/' "$C/db"; srun boot
+[ "$(writes)" = 0 ] && [ ! -e "$C/work/spoof-props.boot" ] && ok "12 spoof-props: before boot completion, zero writes, boot not marked" || bad "12 early writes=$(writes)"
+sed -i 's/^sys.boot_completed=0$/sys.boot_completed=1/' "$C/db"; srun boot
+grep -q '^WRITE ro.boot.verifiedbootstate=green$' "$C/log" && grep -q '^WRITE ro.boot.vbmeta.digest=abab' "$C/log" \
+  && ! grep -q '^WRITE ro.boot.warranty_bit' "$C/log" && [ "$(writes)" = 2 ] \
+  && ok "12 spoof-props: switch on, list applied, absent existing-only key not created" || bad "12 apply writes=$(writes) $(cat "$C/log")"
+: > "$C/log"; srun boot
+[ "$(writes)" = 0 ] && ok "12 spoof-props: one pass per boot" || bad "12 repeat writes=$(writes)"
+grep -q 'sh "$MODDIR/spoof-props.sh" boot' "$SRC/boot-completed.sh" && grep -q 'safe-resetprop.sh" boot && sh "$MODDIR/spoof-props.sh" boot' "$SRC/service.sh" \
+  && ok "12 spoof-props: wired into the boot-completed and Magisk stages" || bad "12 stage wiring"
 
 echo "safe-resetprop ($SHELL_UNDER_TEST): $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
