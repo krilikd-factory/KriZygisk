@@ -80,6 +80,11 @@ public:
      */
     const std::string& getLibraryPath() const { return library_path_; }
 
+    /**
+     * @brief Gets the runtime load bias (dlpi_addr) of the loaded library.
+     */
+    uintptr_t getLoadBias() const { return reinterpret_cast<uintptr_t>(base_address_); }
+
 private:
     /**
      * @brief Finds the file offset of a symbol using the most efficient available method.

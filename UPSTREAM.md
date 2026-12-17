@@ -706,6 +706,19 @@ YukiZygisk `d80f608`..`2646a0b`, ZNNext `65fbc29`..`2a3ab86`. Nothing taken; no 
 | YukiZygisk `2646a0b` keep VMA padding flags, mm_users contention in text remap | - | Their LKM's clean text VMA remap (declined with `623f8ff` in the v3.9 review). KriZygisk does not remap library text. |
 | ZNNext `2a3ab86` match loader mappings exactly | - | Their Rust daemon's `is_loader_map_path`; KriZygisk's daemon does not read maps. The ptracer's `libzygisk.so` lookup (`ptracer.cpp`) uses the range only in modes where no other copy can be mapped (a fresh `app_process` at entry; standalone re-arm stops if any copy is mapped), and then collects by dev+inode. `has_library_mapped` must keep matching a `(deleted)` copy, and another Zygisk's `libzygisk.so` would pass an exact name test too. |
 
+## Upstream review after v4.2, part 2 (2026-12-17)
+
+NyaZygisk `c624e58`..`ca09bcd`.
+
+| Upstream commit | Taken | Left out, and why |
+|---|---|---|
+| `c1f805e` emit system phdrs before custom images, pass the real ZN module path | yes | `linker::MyIteratePhdr` now calls the system `dl_iterate_phdr` first, then the custom images, then libzygisk's unwind-only entry (KriZygisk's own addition, kept last). A ZN module that takes the first entry whose `dlpi_addr != AT_BASE` as the host binary no longer gets its own base. `modloader::Dlopen` takes the real ZN path for the custom linker's `dladdr` / `dl_iterate_phdr` names; the memfd label stays for the system-linker fallback. Null guards on both interposers. Linker self-test assertions taken (compiled for arm64 and x86_64; the bionic chroot run was not available here). |
+| `ca09bcd` ZN_OTHER FD payload and dlopen namespace | guard only | KriZygisk has no ZN_OTHER mode (ZN in artd / installd is deferred since the v2.7 review), so the ptracer return-address change and the staged-file race do not apply; the daemon passes module FDs as memfds. Every `zkd_send_fd` (1-byte payload) is read by `zd_recv_fd_cloexec` (1 byte), so the 1-vs-4 byte mismatch does not occur. Taken: `api_connectCompanion` fails closed when the process has no daemon tmp path instead of connecting to `/cp64.sock`. |
+| `3d1ac5f` solist on Android 16 without vDSO, 32-bit layout, guarded unmap | yes | `findHeuristicOffsets` accepts `somain->next == solinker`, skips 32-bit `old_name_`, checks page alignment and scan bounds, verifies `link_map_head.l_addr` against the linker's load bias (`ElfImage::getLoadBias`, the `dlpi_addr` KriZygisk already reads); `Linker::initialize` is transactional; `dropSoPath` / `clean_linker_trace` return the real unlink status and `hook.cpp` keeps libzygisk mapped if it is still in solist. `findSymbolNameByPrefix` prefers the exact name, then a `prefix.` ThinLTO suffix, then the first prefix match (KriZygisk's linear `.symtab` scan kept, no symbol cache); `elf_sym_host` expects that order now. KriZygisk keeps its `qsort`. |
+| `655c838`, `78b0c10` GrapheneOS 17 QPR2 Zygote JNI variants | already | In KriZygisk since the Android 17 QPR3 / 18 work. |
+| `c624e58` Linux 3.4 and pre-3.17 kernels (no memfd, EXITKILL, process_vm) | not yet | Affects Android 7.x devices on 3.4-3.10 kernels only (KriZygisk's floor is API 25). The memfd fallback, ptrace option fallbacks and `/proc/PID/mem` I/O touch the C daemon and the ptracer in many places; a separate stage with its own host tests. |
+| `8a8e7bc` refresh the Clean namespace on demand, no app mountinfo reads | - | Not taken. |
+
 ## Updating the hook engines (manual workflow)
 
 Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,

@@ -13,9 +13,10 @@ namespace linker {
 namespace {
 
 // ---- dl_iterate_phdr -------------------------------------------------------
-// Report each of our images, then defer to the real implementation for the
-// system-visible ones. Exception unwinding relies on this to find a module's
-// .eh_frame (and PT_GNU_EH_FRAME) via its program headers.
+// The real implementation first, so the main executable and system libraries come in bionic's
+// solist order: a ZN module that takes the first entry whose dlpi_addr != AT_BASE as the host
+// binary (artd) must not get its own base. Our images follow; exception unwinding finds a
+// module's .eh_frame (PT_GNU_EH_FRAME) there once the system list returns 0.
 
 struct IterateCtx {
     int (*cb)(dl_phdr_info *, size_t, void *);
@@ -64,6 +65,8 @@ const Self &GetSelf() {
 }
 
 int MyIteratePhdr(int (*cb)(dl_phdr_info *, size_t, void *), void *data) {
+    if (cb == nullptr) return 0;
+    if (int r = dl_iterate_phdr(cb, data)) return r;
     IterateCtx ctx{cb, data, 0, false};
     ForEachImage(EmitImage, &ctx);
     if (ctx.stop) return ctx.result;
@@ -73,13 +76,13 @@ int MyIteratePhdr(int (*cb)(dl_phdr_info *, size_t, void *), void *data) {
     info.dlpi_name = "";
     info.dlpi_phdr = self.phdr;
     info.dlpi_phnum = static_cast<ElfW(Half)>(self.phnum);
-    if (int r = cb(&info, sizeof(info), data)) return r;
-    return dl_iterate_phdr(cb, data);
+    return cb(&info, sizeof(info), data);
 }
 
 // ---- dladdr ----------------------------------------------------------------
 
 int MyDladdr(const void *addr, Dl_info *info) {
+    if (info == nullptr) return 0;
     std::shared_ptr<Image> img = FindImageByAddress(addr);
     if (img == nullptr) return dladdr(addr, info);
 
