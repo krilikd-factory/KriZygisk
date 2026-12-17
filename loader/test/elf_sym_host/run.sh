@@ -134,8 +134,9 @@ compare() {
     if ! diff <(grep -v '^AMBIG ' "$a") <(grep -v '^AMBIG ' "$b") > "$OUT/$n.diff"; then
         echo "FAIL $n: transcripts differ from $BASE"; head -20 "$OUT/$n.diff"; fail=1
     fi
-    # AMBIG: the reference gave one of the matches (hash order), the current sources the first
-    # defined FUNC/OBJECT symbol with a size in .symtab order, read here with llvm-readelf.
+    # AMBIG: the reference gave one of the matches (hash order), the current sources the exact
+    # name, else the first "prefix." (ThinLTO suffix), else the first prefix match - each among
+    # defined FUNC/OBJECT symbols with a size in .symtab order, read here with llvm-readelf.
     if ! python3 - "$a" "$b" "$OUT/$n/fx" > "$OUT/$n.ambig" <<'PY'; then
 import subprocess, sys
 old_t, new_t, fx = sys.argv[1:]
@@ -153,13 +154,14 @@ def matches(lib, prefix):
         if not in_symtab or len(f) < 8 or not f[0].endswith(":"):
             continue
         if f[6] != "UND" and f[3] in ("FUNC", "OBJECT") and int(f[2], 0) > 0 and f[7].startswith(prefix):
-            found.append(f"'{f[7]}'")
-    return found or ["''"]
+            found.append(f[7])
+    pref = [n for n in found if n == prefix] + [n for n in found if n.startswith(prefix + ".")] + found
+    return [f"'{n}'" for n in dict.fromkeys(pref)] or ["''"]
 bad = 0
 for key, got in sorted(new.items()):
     m = matches(*key)
     if got != m[0]:
-        print(f"FAIL {key[0]} prefix {key[1]}: {got}, want the first .symtab match {m[0]}"); bad = 1
+        print(f"FAIL {key[0]} prefix {key[1]}: {got}, want {m[0]} (exact, then a '.' suffix, then the first .symtab match)"); bad = 1
     if old.get(key) not in m:
         print(f"FAIL {key[0]} prefix {key[1]}: reference gave {old.get(key)}, not one of {m}"); bad = 1
     print(f"ok {key[0]} {key[1]}: {got} (reference {old.get(key)}, matches {len(m)})")

@@ -11,10 +11,11 @@
 // scrub its trace; `via_system` reports which path was taken.
 namespace modloader {
 
-// Load a module from a (mem)fd. `name` is the memfd label used for logging and,
-// on fallback, as the android_dlopen_ext soname. On success returns a handle
-// and sets *via_system to whether the system linker was used.
-void *Dlopen(int memfd, const char *name, bool *via_system);
+// Load a module from a (mem)fd. `name` is the memfd label, used on fallback as the
+// android_dlopen_ext soname (solist scrubbing matches it). `custom_name`, when non-empty, is the
+// name the custom linker reports through dl_iterate_phdr / dladdr (a ZN module's real path). On
+// success returns a handle and sets *via_system to whether the system linker was used.
+void *Dlopen(int memfd, const char *name, bool *via_system, const char *custom_name = nullptr);
 
 // dlsym / dlclose that route to whichever loader owns the handle.
 void *Dlsym(void *handle, const char *name);

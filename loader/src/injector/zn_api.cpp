@@ -137,6 +137,8 @@ int api_connectCompanion(void* handle) {
         // SEPolicy and 0550 workdir DAC), so fail closed without noisy AVC denials.
         if (hyosInChild()) return -1;
     }
+    // No daemon Init in this process: the fallback would connect to "/cp64.sock".
+    if (zygiskd::GetTmpPath().empty()) return -1;
     return zygiskd::ConnectZnCompanion(h->lib_path);
 }
 
