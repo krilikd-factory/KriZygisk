@@ -661,7 +661,7 @@ async function open(browser, opt) {
   {
     const ABI32 = 'ro.product.cpu.abilist32=armeabi-v7a,armeabi\n';
     const sub = async (o) => { const c = await open(browser, o); const r = await c.p.evaluate(() => ({ sub: document.getElementById('hero-sub').textContent, cls: document.getElementById('hero').className,
-      cmd: window.__cmds.some((x) => /---ROM---[\s\S]*cpu\\\.abi\|cpu\\\.abilist32/.test(x)) })); await c.ctx.close(); return r; };
+      cmd: window.__cmds.some((x) => /---ROM---[\s\S]*cpu\\\.\(abi\|abilist32\)/.test(x)) })); await c.ctx.close(); return r; };
     let r = await sub({ status: { rom: ABI32 }, storage: { 'krizygisk.lang': 'ru' } });
     ok(r.sub === '32-bit приложения без модулей' && /tone-ok/.test(r.cls) && r.cmd, '32-bit Zygote: one line, still green (ru) ' + JSON.stringify(r));
     r = await sub({ status: { rom: ABI32, prop: PROP + 'zygote_32_status=unsupported\n' }, storage: { 'krizygisk.lang': 'en' } });
