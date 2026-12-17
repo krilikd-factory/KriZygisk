@@ -649,6 +649,19 @@ async function open(browser, opt) {
     ok(r === '6.1.99|35|arm64-v8a', 'Device tiles fall back to the ROM values without the daemon ' + r);
     await ctx.close();
   }
+  // ---- Global OnePlus (CPH) on the oplus base: OxygenOS with the build number, not ColorOS (Bugs 17.12)
+  {
+    const rom = 'ro.build.version.oplusrom.display=V16.0.10\nro.product.brand=OnePlus\nro.product.model=CPH2747\nro.build.display.id=CPH2747_16.0.10.601(EX01)\n';
+    const { p, ctx } = await open(browser, { status: { rom }, wait: 400, storage: { 'krizygisk.lang': 'en' } });
+    const r = await p.evaluate(() => document.getElementById('v-rom').textContent);
+    ok(r === 'OxygenOS 16.0.10.601', 'OnePlus CPH: OxygenOS ' + r);
+    await ctx.close();
+    const rom17 = 'ro.build.version.oplusrom.display=V17.0.2\nro.product.brand=OnePlus\nro.product.model=CPH2745\nro.build.display.id=CPH2745_17.0.2.301(EX01)\n';
+    const o17 = await open(browser, { status: { rom: rom17 }, wait: 400, storage: { 'krizygisk.lang': 'en' } });
+    const r17 = await o17.p.evaluate(() => document.getElementById('v-rom').textContent);
+    ok(r17 === 'ColorOS 17.0.2', 'OnePlus CPH on 17: ColorOS ' + r17);
+    await o17.ctx.close();
+  }
   // ---- 32-bit Zygote next to the 64-bit one: one line in place of "every component is injected"
   {
     const ABI32 = 'ro.product.cpu.abilist32=armeabi-v7a,armeabi\n';
