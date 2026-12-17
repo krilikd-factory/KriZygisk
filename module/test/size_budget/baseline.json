@@ -20,7 +20,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11546,
-  "webroot/script.js": 52709,
+  "webroot/script.js": 52715,
   "webroot/style.css": 25702
  },
  "armeabi-v7a": {
@@ -44,7 +44,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11546,
-  "webroot/script.js": 52709,
+  "webroot/script.js": 52715,
   "webroot/style.css": 25702
  },
  "riscv64": {
@@ -68,7 +68,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11546,
-  "webroot/script.js": 52709,
+  "webroot/script.js": 52715,
   "webroot/style.css": 25702
  },
  "x86_64": {
@@ -92,7 +92,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11546,
-  "webroot/script.js": 52709,
+  "webroot/script.js": 52715,
   "webroot/style.css": 25702
  }
 }

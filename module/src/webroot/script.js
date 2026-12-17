@@ -901,6 +901,10 @@ function renderAsb(asb) {
 function formatRomInfo(rom) {
   const oplus = rom["ro.build.version.oplusrom.display"] || rom["ro.build.version.oplusrom"];
   if (oplus) {
+    // Global OnePlus (CPH) up to 16 is OxygenOS: CPH2747_16.0.10.601(EX01) -> 16.0.10.601. From 17 the
+    // same build id is ColorOS (owner's CPH2745_17.0.2.301), so the oplus name below stays.
+    const ox = /^oneplus$/i.test(rom["ro.product.brand"]) && /^CPH/.test(rom["ro.product.model"]) && /_(1[0-6][\d.]{4,})/.exec(rom["ro.build.display.id"]);
+    if (ox) return "OxygenOS " + ox[1];
     return /[a-z]{2,}/i.test(oplus) ? oplus : `ColorOS ${oplus.replace(/^V/i, "")}`;
   }
   const hyperos = rom["ro.mi.os.version.name"];
@@ -1310,7 +1314,7 @@ function unifiedStatusCommand() {
     'echo "---ROM---"',
     '{',
     // One getprop for all keys; SDK, ABI and kernel stand in for the daemon's values when it is not running.
-    "getprop | sed -nE '/^\\[(ro\\.build\\.version\\.(oplusrom|oplusrom\\.display|oneui|sdk)|ro\\.mi\\.os\\.version\\.name|ro\\.miui\\.ui\\.version\\.name|ro\\.product\\.cpu\\.(abi|abilist32))\\]:/s/^\\[([^]]*)\\]: \\[(.+)\\]$/\\1=\\2/p'",
+    "getprop | sed -nE '/^\\[ro\\.(build\\.(version\\.(oplusrom(\\.display)?|oneui|sdk)|display\\.id)|mi\\.os\\.version\\.name|miui\\.ui\\.version\\.name|product\\.(brand|model|cpu\\.(abi|abilist32)))\\]:/s/^\\[([^]]*)\\]: \\[(.+)\\]$/\\1=\\2/p'",
     'echo "uname_r=$(uname -r)"',
     '} | base64',
     'echo "---ASB---"',
