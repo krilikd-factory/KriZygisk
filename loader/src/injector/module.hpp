@@ -365,6 +365,7 @@ struct HookContext {
     bool should_spoof_maps = false;
     bool anonymous_memory_enabled = false;
     bool should_unmap = false;
+    bool linker_trace_cleaned = false;
     bool skip_hooking_unloader = false;
     size_t zygote_unmounted_times = 0;
     // The kernel owns per-app unmounting (PROCESS_KERNEL_HIDING seen): Zygote is left as is.

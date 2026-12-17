@@ -50,7 +50,8 @@ std::string getProcessName() {
 bool loadEntry(const zygiskd::ZnPlanEntry& entry, bool* via_system, bool* unloaded_on_fail) {
     *via_system = false;
     *unloaded_on_fail = false;
-    void* lib = modloader::Dlopen(entry.lib_fd.get(), kZnModuleMemfdName, via_system);
+    void* lib = modloader::Dlopen(entry.lib_fd.get(), kZnModuleMemfdName, via_system,
+                                  entry.lib_path.c_str());
     if (!lib) {
         LOGE("ZN: load %s (fd %d) failed", entry.lib_path.c_str(), entry.lib_fd.get());
         zygiskd::ReportZnModule(entry.lib_path, false);

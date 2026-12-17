@@ -287,11 +287,19 @@ ElfW(Addr) ElfImage::findSymbolByLinearScan(std::string_view symbol_name) const 
 }
 
 std::string_view ElfImage::findSymbolNameByPrefix(std::string_view prefix) const {
-    // The first match in .symtab order. The former cache was an unordered_map, so with more
-    // than one match it returned whichever its hash order put first.
-    const ElfW(Sym)* sym = scanSymtab(symtab_, symtab_count_, strtab_,
-                                      [&](std::string_view name) { return name.starts_with(prefix); });
-    return sym != nullptr ? std::string_view(&strtab_[sym->st_name]) : std::string_view();
+    // An exact name first, then a ThinLTO/clone suffix ("prefix.llvm.123", mixed .cfi copies),
+    // then any other name that starts with the prefix; each the first in .symtab order.
+    auto pick = [&](auto&& match) {
+        const ElfW(Sym)* sym = scanSymtab(symtab_, symtab_count_, strtab_, match);
+        return sym != nullptr ? std::string_view(&strtab_[sym->st_name]) : std::string_view();
+    };
+    std::string_view r = pick([&](std::string_view name) { return name == prefix; });
+    if (r.empty())
+        r = pick([&](std::string_view name) {
+            return name.size() > prefix.size() && name.starts_with(prefix) && name[prefix.size()] == '.';
+        });
+    if (r.empty()) r = pick([&](std::string_view name) { return name.starts_with(prefix); });
+    return r;
 }
 
 bool ElfImage::findLoadedLibraryInfo(std::string_view library_name) {
