@@ -2,20 +2,20 @@
 
 ## v4.3
 
-- 🧩 ZN in native services (from NyaZygisk v2.7, opt-in `zn_services=1`, WebUI: Apps → Experimental): a Zygisk Next module whose `zn_modules.txt` names a native service loads into it too; the service's own Bionic is resolved remotely, the module is handed over by descriptor; Zygote, app_process and init are never treated as services.
-- 🌉 Init bridge (from NyaZygisk v2.7, opt-in `init_agent=1`, from the next boot): a small resident `libsys_bridge.so` in init reports watched execs over a socket instead of init being traced all boot; if it cannot be placed, init is traced as before. Not used with the KRILIKD exec gate.
-- 🪪 spoof.prop (from NyaZygisk v2.7, opt-in `spoof_props=1`): the editable property list is applied once per boot after boot completion, never in Safe mode; absent vendor keys are not created. The OnePlus profile is unchanged.
-- 🖥 WebUI: "Restart app" follows the app's real processes and goes away once the app restarted (from NyaZygisk); Experimental row on the Apps page, now with a spoof.prop switch; Russian and English only.
-- 🫥 Hiding from detectors is in scope now (rule 26 changed): with anonymous memory the maps scrub also covers the module files of old kernels without memfd; the mountinfo fallback and USAP namespace caching leave the app's procfs ctimes untouched (NyaZygisk `c624e58`, `8a8e7bc`).
+- 🧩 ZN in native services (opt-in `zn_services=1`, WebUI: Apps → Experimental): a Zygisk Next module whose `zn_modules.txt` names a native service loads into it too; the service's own Bionic is resolved remotely, the module is handed over by descriptor; Zygote, app_process and init are never treated as services.
+- 🌉 Init bridge (opt-in `init_agent=1`, from the next boot): a small resident `libsys_bridge.so` in init reports watched execs over a socket instead of init being traced all boot; if it cannot be placed, init is traced as before. Not used with the KRILIKD exec gate.
+- 🪪 spoof.prop (opt-in `spoof_props=1`): the editable property list is applied once per boot after boot completion, never in Safe mode; absent vendor keys are not created. The OnePlus profile is unchanged.
+- 🖥 WebUI: "Restart app" follows the app's real processes and goes away once the app restarted; Experimental row on the Apps page, now with a spoof.prop switch; Russian and English only.
+- 🫥 Hiding from detectors is in scope now (rule 26 changed): with anonymous memory the maps scrub also covers the module files of old kernels without memfd; the mountinfo fallback and USAP namespace caching leave the app's procfs ctimes untouched.
 - 📦 With default settings v4.3 behaves like v4.2. Installed size grows by the new init bridge library and the tracer code for the new paths; the tracer itself got lighter (flat pid list instead of `std::set`, -0.9 to -1.4 KB). Details in the release notes.
 
 ---
 
-- 🧩 ZN в нативных сервисах (из NyaZygisk v2.7, по желанию `zn_services=1`, WebUI: Приложения → Экспериментальное): модуль Zygisk Next, чей `zn_modules.txt` называет нативный сервис, загружается и в него; Bionic сервиса находится удалённо, модуль передаётся дескриптором; Zygote, app_process и init сервисами не считаются.
-- 🌉 Мост в init (из NyaZygisk v2.7, по желанию `init_agent=1`, со следующей загрузки): маленький резидентный `libsys_bridge.so` в init сообщает через сокет об exec отслеживаемых программ вместо трассировки init всю загрузку; если мост не поставился, init трассируется как раньше. Со шлюзом exec KRILIKD не используется.
-- 🪪 spoof.prop (из NyaZygisk v2.7, по желанию `spoof_props=1`): редактируемый список свойств применяется раз за загрузку после её завершения, никогда в безопасном режиме; отсутствующие ключи производителей не создаются. Профиль OnePlus не изменился.
-- 🖥 WebUI: «Перезапустите приложение» следит за реальными процессами и исчезает после перезапуска приложения (из NyaZygisk); строка «Экспериментальное» на странице «Приложения», теперь и с переключателем spoof.prop; только русский и английский.
-- 🫥 Скрытие от детекторов теперь в рамках проекта (правило №26 изменено): с анонимной памятью чистка maps охватывает и файлы модулей на старых ядрах без memfd; запасное чтение mountinfo и кэш пространств имён для USAP не трогают ctime procfs приложения (NyaZygisk `c624e58`, `8a8e7bc`).
+- 🧩 ZN в нативных сервисах (по желанию `zn_services=1`, WebUI: Приложения → Экспериментальное): модуль Zygisk Next, чей `zn_modules.txt` называет нативный сервис, загружается и в него; Bionic сервиса находится удалённо, модуль передаётся дескриптором; Zygote, app_process и init сервисами не считаются.
+- 🌉 Мост в init (по желанию `init_agent=1`, со следующей загрузки): маленький резидентный `libsys_bridge.so` в init сообщает через сокет об exec отслеживаемых программ вместо трассировки init всю загрузку; если мост не поставился, init трассируется как раньше. Со шлюзом exec KRILIKD не используется.
+- 🪪 spoof.prop (по желанию `spoof_props=1`): редактируемый список свойств применяется раз за загрузку после её завершения, никогда в безопасном режиме; отсутствующие ключи производителей не создаются. Профиль OnePlus не изменился.
+- 🖥 WebUI: «Перезапустите приложение» следит за реальными процессами и исчезает после перезапуска приложения; строка «Экспериментальное» на странице «Приложения», теперь и с переключателем spoof.prop; только русский и английский.
+- 🫥 Скрытие от детекторов теперь в рамках проекта (правило №26 изменено): с анонимной памятью чистка maps охватывает и файлы модулей на старых ядрах без memfd; запасное чтение mountinfo и кэш пространств имён для USAP не трогают ctime procfs приложения.
 - 📦 С настройками по умолчанию v4.3 ведёт себя как v4.2. Установленный размер растёт на библиотеку моста в init и код трассировщика для новых путей; сам трассировщик облегчён (плоский список процессов вместо `std::set`, минус 0,9–1,4 КБ). Подробности в заметках к релизу.
 
 ---

@@ -9,7 +9,7 @@ GitHub release with the ZIP. The short list that root managers show is
 
 ## 🧬 KriZygisk v4.3
 
-**Everything KriZygisk had, plus everything NyaZygisk v2.7 could do: ZN modules in native services, a resident init bridge instead of tracing init, spoof.prop and live restart marks. The new parts are off until you turn them on.**
+**New in KriZygisk: ZN modules in native services, a resident init bridge instead of tracing init, spoof.prop and live restart marks. The new parts are off until you turn them on.**
 
 - 🧩 ZN modules in native services
 - 🌉 Init bridge
