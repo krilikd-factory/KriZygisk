@@ -10,7 +10,7 @@
   "late-load.sh": 234,
   "lib/arm64-v8a/libsys_bridge.so": 21064,
   "lib/arm64-v8a/libzygisk.so": 319256,
-  "lib/arm64-v8a/libzygisk_ptrace.so": 113416,
+  "lib/arm64-v8a/libzygisk_ptrace.so": 112032,
   "module.prop": 352,
   "post-fs-data.sh": 288,
   "post-mount.sh": 235,
@@ -22,7 +22,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11772,
-  "webroot/script.js": 56874,
+  "webroot/script.js": 57147,
   "webroot/style.css": 26214
  },
  "armeabi-v7a": {
@@ -36,7 +36,7 @@
   "late-load.sh": 234,
   "lib/armeabi-v7a/libsys_bridge.so": 15512,
   "lib/armeabi-v7a/libzygisk.so": 207396,
-  "lib/armeabi-v7a/libzygisk_ptrace.so": 81208,
+  "lib/armeabi-v7a/libzygisk_ptrace.so": 80316,
   "module.prop": 352,
   "post-fs-data.sh": 288,
   "post-mount.sh": 235,
@@ -48,7 +48,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11772,
-  "webroot/script.js": 56874,
+  "webroot/script.js": 57147,
   "webroot/style.css": 26214
  },
  "riscv64": {
@@ -62,7 +62,7 @@
   "late-load.sh": 234,
   "lib/riscv64/libsys_bridge.so": 17920,
   "lib/riscv64/libzygisk.so": 198248,
-  "lib/riscv64/libzygisk_ptrace.so": 100352,
+  "lib/riscv64/libzygisk_ptrace.so": 99352,
   "module.prop": 352,
   "post-fs-data.sh": 288,
   "post-mount.sh": 235,
@@ -74,7 +74,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11772,
-  "webroot/script.js": 56874,
+  "webroot/script.js": 57147,
   "webroot/style.css": 26214
  },
  "x86_64": {
@@ -88,7 +88,7 @@
   "late-load.sh": 234,
   "lib/x86_64/libsys_bridge.so": 20184,
   "lib/x86_64/libzygisk.so": 357032,
-  "lib/x86_64/libzygisk_ptrace.so": 122368,
+  "lib/x86_64/libzygisk_ptrace.so": 121120,
   "module.prop": 352,
   "post-fs-data.sh": 288,
   "post-mount.sh": 235,
@@ -100,7 +100,7 @@
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
   "webroot/index.html": 11772,
-  "webroot/script.js": 56874,
+  "webroot/script.js": 57147,
   "webroot/style.css": 26214
  }
 }

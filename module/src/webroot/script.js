@@ -30,6 +30,7 @@ const BAD_STATUSES = new Set(["stopped", "exited", "crashed", "not_injected"]);
 // services their zn_modules.txt names; the monitor picks the change up at the next exec.
 // init_agent (upstream, off by default): the resident init bridge instead of tracing init, from
 // the next monitor start (boot).
+// spoof_props (upstream spoof.prop, off by default): spoof-props.sh applies spoof.prop once per boot.
 const TOGGLES = [
   ["anonymous_memory", 0, 0, 1],
   ["custom_linker", 0, 0, 1],
@@ -38,6 +39,7 @@ const TOGGLES = [
   ["zygisk_only", 0, 0, 2],
   ["zn_services", 0, 0, 3],
   ["init_agent", 0, 0, 3],
+  ["spoof_props", 0, 0, 3],
   ["canary", 0, 0, 2],
   ["dmesg_log"],
   ["exclude_unmount", 0, 1],
@@ -85,8 +87,9 @@ const I18N = {
     zygisk_only_hint: "Модули Zygisk Next не загружаются",
     zn_services_hint: "Также в сервисах, экспериментально",
     init_agent_hint: "Вместо трассировки init, после перезагрузки",
+    spoof_props_hint: "Свойства из spoof.prop, после перезагрузки",
     exp_title: "Экспериментальное",
-    exp_hint: "ZN в сервисах, мост в init",
+    exp_hint: "ZN в сервисах, мост в init, spoof.prop",
     canary_hint: "Новый модуль сначала работает без system_server",
     set_engine: "Движок",
     set_protect: "Защита",
@@ -167,6 +170,7 @@ const I18N = {
     zygisk_only: "Только Zygisk (без ZN)",
     zn_services: "ZN в сервисах",
     init_agent: "Мост в init",
+    spoof_props: "Свойства spoof.prop",
     detach_init: "Снимать трассировку после загрузки",
     plt_engine: "Движок PLT-хуков",
     app_exclude: "Исключение приложений",
@@ -294,8 +298,9 @@ const I18N = {
     zygisk_only_hint: "Zygisk Next modules are not loaded",
     zn_services_hint: "Also in services, experimental",
     init_agent_hint: "Replaces init tracing, after reboot",
+    spoof_props_hint: "Properties from spoof.prop, after reboot",
     exp_title: "Experimental",
-    exp_hint: "ZN in services, init bridge",
+    exp_hint: "ZN in services, init bridge, spoof.prop",
     canary_hint: "A new module first runs without system_server",
     set_engine: "Engine",
     set_protect: "Protection",
@@ -376,6 +381,7 @@ const I18N = {
     zygisk_only: "Zygisk only (no ZN modules)",
     zn_services: "ZN in native services",
     init_agent: "Init bridge",
+    spoof_props: "spoof.prop properties",
     detach_init: "Release init after boot",
     plt_engine: "PLT hook engine",
     app_exclude: "App exclusion",
