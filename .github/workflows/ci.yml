@@ -34,8 +34,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          submodules: "recursive"
           fetch-depth: 0 # Needed for versioning from git history
+      # A runner now and then cannot reach github.com for a second, and actions/checkout fails the
+      # whole job on the first submodule it cannot clone (run 50377203662: all three jobs died on
+      # "Failed to connect to github.com port 443 after 25 ms" fetching rv64hook). Cloning them in a
+      # step of our own lets the attempt be repeated.
+      - name: Submodules (retried)
+        run: |
+          for attempt in 1 2 3 4; do
+            if git submodule update --init --recursive --jobs 4; then exit 0; fi
+            echo "submodule checkout failed (attempt $attempt of 4); retrying"
+            git submodule deinit -f --all || true
+            sleep $((attempt * 15))
+          done
+          echo "::error::submodule checkout failed after 4 attempts"
+          exit 1
 
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -300,8 +313,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          submodules: "recursive"
           fetch-depth: 0 # common_host and elf_sym_host compare against older revisions
+      # A runner now and then cannot reach github.com for a second, and actions/checkout fails the
+      # whole job on the first submodule it cannot clone (run 50377203662: all three jobs died on
+      # "Failed to connect to github.com port 443 after 25 ms" fetching rv64hook). Cloning them in a
+      # step of our own lets the attempt be repeated.
+      - name: Submodules (retried)
+        run: |
+          for attempt in 1 2 3 4; do
+            if git submodule update --init --recursive --jobs 4; then exit 0; fi
+            echo "submodule checkout failed (attempt $attempt of 4); retrying"
+            git submodule deinit -f --all || true
+            sleep $((attempt * 15))
+          done
+          echo "::error::submodule checkout failed after 4 attempts"
+          exit 1
 
       - name: Install host tools
         run: |
@@ -381,8 +407,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          submodules: "recursive"
+      # A runner now and then cannot reach github.com for a second, and actions/checkout fails the
+      # whole job on the first submodule it cannot clone (run 50377203662: all three jobs died on
+      # "Failed to connect to github.com port 443 after 25 ms" fetching rv64hook). Cloning them in a
+      # step of our own lets the attempt be repeated.
+      - name: Submodules (retried)
+        run: |
+          for attempt in 1 2 3 4; do
+            if git submodule update --init --recursive --jobs 4; then exit 0; fi
+            echo "submodule checkout failed (attempt $attempt of 4); retrying"
+            git submodule deinit -f --all || true
+            sleep $((attempt * 15))
+          done
+          echo "::error::submodule checkout failed after 4 attempts"
+          exit 1
 
       - name: Install clang with libFuzzer
         run: |
@@ -414,8 +452,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          submodules: "recursive"
           fetch-depth: 0 # the version comes from the git history
+      # A runner now and then cannot reach github.com for a second, and actions/checkout fails the
+      # whole job on the first submodule it cannot clone (run 50377203662: all three jobs died on
+      # "Failed to connect to github.com port 443 after 25 ms" fetching rv64hook). Cloning them in a
+      # step of our own lets the attempt be repeated.
+      - name: Submodules (retried)
+        run: |
+          for attempt in 1 2 3 4; do
+            if git submodule update --init --recursive --jobs 4; then exit 0; fi
+            echo "submodule checkout failed (attempt $attempt of 4); retrying"
+            git submodule deinit -f --all || true
+            sleep $((attempt * 15))
+          done
+          echo "::error::submodule checkout failed after 4 attempts"
+          exit 1
 
       - name: Setup Java
         uses: actions/setup-java@v6
