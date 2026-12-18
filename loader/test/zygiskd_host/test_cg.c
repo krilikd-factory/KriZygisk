@@ -88,7 +88,7 @@ static char *tombstone(const char *process, unsigned uid, const char *signal, co
 }
 
 static char *module_frame(int i, const char *id) {
-    return xasprintf("#%02d pc 000000000001a2b4  /memfd:runtime-ext (deleted) (hook+20) (BuildId: %s)", i, id);
+    return xasprintf("#%02d pc 000000000001a2b4  /memfd:app-code-cache (deleted) (hook+20) (BuildId: %s)", i, id);
 }
 
 static char *libc_frame(int i) {
@@ -125,7 +125,7 @@ static void parses_header_and_first_backtrace_only(void) {
     CHECK(t.pid == 1234 && t.tid == 1240 && t.has_uid && t.uid == 0 && t.has_signal && t.signal == 11);
     CHECK(strcmp(t.process, "zygote64") == 0);
     CHECK(t.nframes == 2);
-    CHECK(strcmp(t.frames[0].path, "/memfd:runtime-ext") == 0, "%s", t.frames[0].path);
+    CHECK(strcmp(t.frames[0].path, "/memfd:app-code-cache") == 0, "%s", t.frames[0].path);
     CHECK(t.frames[0].has_bid && strcmp(t.frames[0].bid, ID_A) == 0);
     CHECK(t.frames[1].index == 1);
     zd_cg_tombstone_free(&t);
@@ -485,7 +485,7 @@ static void incomplete_tombstone_is_read_again_when_finished(void) {
 // without numbers.
 static void damaged_evidence_names_nobody(void) {
     struct zd_tombstone t;
-    char *cut = xasprintf("#00 pc 000000000001a2b4  /memfd:runtime-ext (deleted) (hook+20) (BuildId: %.12s", ID_A);
+    char *cut = xasprintf("#00 pc 000000000001a2b4  /memfd:app-code-cache (deleted) (hook+20) (BuildId: %.12s", ID_A);
     const char *a[] = {cut};
     CHECK(parse("zygote64", 0, "11 (SIGSEGV)", a, 1, &t) && attr_is(&t, NULL));
     zd_cg_tombstone_free(&t);
