@@ -32,14 +32,14 @@ case "$c" in
     : > "$ST/logcat"
     if [ ! -f "$ST/broken" ] && [ ! -f "$ST/zonly" ]; then log "zn-inline ok hooked=1364 plain=364 after=364"; log "zn-plt ok getppid=4244"; fi ;;
   *"echo zygisk_only=1"*) touch "$ST/zonly" ;;
-  "cat /data/system_de/nyazygisk/launch.status")
+  "cat /data/system_de/kzd/launch.status")
     [ -f "$ST/broken" ] || printf 'schema=1\nsamples=7\nwindow=7\nmedian_us=%s\np90_us=21000\nmax_us=25000\n' "${FAKE_MEDIAN:-9000}" ;;
   "sh /data/adb/modules/zygisksu/diagnostics.sh json")
     z=injected; [ -f "$ST/broken" ] && z=not_injected
     printf '{"schema":1,"boot_id":"b","boot_time":1,"files":{"module.prop":{"_mtime":2,"zygote_64_status":"%s"}}}\n' "$z" ;;
   *": > /data/adb/modules_update/zygisksu/lib64/libzygisk.so"*) touch "$ST/broken" ;;
   *"SELECT value FROM settings WHERE key='zygisk'"*) echo value=0 ;;
-  "cat /data/system_de/nyazygisk/module.prop")
+  "cat /data/system_de/kzd/module.prop")
     if [ -f "$ST/broken" ]; then printf 'id=zygisksu\nmonitor_status=tracing\nzygote_64_status=not_injected\ndaemon_64_status=running\n'
     else printf 'id=zygisksu\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n'; fi ;;
   *"INSERT OR REPLACE INTO denylist"*) touch "$ST/deny" ;;

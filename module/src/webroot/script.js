@@ -1,8 +1,8 @@
 // The work directory keeps its inherited name: it is the storage/protocol namespace shared with
 // the daemon, the injector and the monitor (see UPSTREAM.md), not branding.
-const PROP_PATH = "/data/system_de/nyazygisk/module.prop";
-const CONFIG_PATH = "/data/system_de/nyazygisk/config.prop";
-const CONFIG_DIR = "/data/system_de/nyazygisk";
+const PROP_PATH = "/data/system_de/kzd/module.prop";
+const CONFIG_PATH = "/data/system_de/kzd/config.prop";
+const CONFIG_DIR = "/data/system_de/kzd";
 const PACKAGES_LIST_PATH = "/data/system/packages.list";
 const WATCH_STATUS_PATH = `${CONFIG_DIR}/watcher.status`;
 // Written by zygiskd at start: who unmounts module traces for apps (kernel with SUSFS, or KriZygisk).
@@ -31,6 +31,9 @@ const BAD_STATUSES = new Set(["stopped", "exited", "crashed", "not_injected"]);
 // init_agent (upstream, off by default): the resident init bridge instead of tracing init, from
 // the next monitor start (boot).
 // spoof_props (upstream spoof.prop, off by default): spoof-props.sh applies spoof.prop once per boot.
+// exclude_unmount (on): an excluded app's mounts are reverted. Whether it still loads modules
+// follows denylist_mode from v4.5 on, so one control answers it for the DenyList and for this
+// list; exclude_unmount=0 lists an app to load no module there and leaves its mounts alone.
 const TOGGLES = [
   ["anonymous_memory", 0, 0, 1],
   ["custom_linker", 0, 0, 1],
@@ -174,9 +177,9 @@ const I18N = {
     detach_init: "Снимать трассировку после загрузки",
     plt_engine: "Движок PLT-хуков",
     app_exclude: "Исключение приложений",
-    app_exclude_hint: "Без модулей Zygisk со следующего запуска.",
+    app_exclude_hint: "С отмеченными — как с приложениями из DenyList.",
     exclude_unmount: "Размонтировать у исключённых",
-    exclude_unmount_hint: "Скрыть монтирования, как DenyList",
+    exclude_unmount_hint: "Скрыть монтирования; модули — по режиму",
     search_apps: "Поиск по названию или пакету",
     user_apps: "Пользовательские приложения",
     filter_all: "Все",
@@ -385,9 +388,9 @@ const I18N = {
     detach_init: "Release init after boot",
     plt_engine: "PLT hook engine",
     app_exclude: "App exclusion",
-    app_exclude_hint: "Checked apps load no Zygisk modules from their next start.",
+    app_exclude_hint: "Checked apps are treated like DenyList apps.",
     exclude_unmount: "Unmount for excluded apps",
-    exclude_unmount_hint: "Also hide module mounts, like the DenyList",
+    exclude_unmount_hint: "Hide mounts; modules follow the mode",
     search_apps: "Search name or package",
     user_apps: "User apps",
     filter_all: "All",

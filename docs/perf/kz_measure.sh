@@ -19,7 +19,7 @@ rss() { awk '/^VmRSS:/ { print $2; exit }' "/proc/$1/status" 2>/dev/null; }
   # memory and the custom linker on/off). boot_id is a random per-boot value, not a device id.
   echo "boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
   for k in anonymous_memory custom_linker; do
-    v=$(sed -n "s/^$k=//p" /data/system_de/nyazygisk/config.prop 2>/dev/null | head -n1)
+    v=$(sed -n "s/^$k=//p" /data/system_de/kzd/config.prop 2>/dev/null | head -n1)
     echo "config $k=${v:-unset}"
   done
   # Boot milestones (ms since boot) from the events buffer, if it still holds them.
@@ -41,6 +41,6 @@ rss() { awk '/^VmRSS:/ { print $2; exit }' "/proc/$1/status" 2>/dev/null; }
     am force-stop com.android.settings
   done
   # K13: KriZygisk's own time per sampled app start (launch.status; absent for other providers).
-  sed -n 's/^\(samples\|median_us\|p90_us\|max_us\)=/launch \1=/p' /data/system_de/nyazygisk/launch.status 2>/dev/null
+  sed -n 's/^\(samples\|median_us\|p90_us\|max_us\)=/launch \1=/p' /data/system_de/kzd/launch.status 2>/dev/null
 } > "$OUT" 2>&1
 echo "written: $OUT"
