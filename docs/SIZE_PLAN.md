@@ -411,3 +411,18 @@ pages loads in its companion too: zygiskd +144…+168. Both growths approved by 
 | riscv64 | 522,850 | 519,204 | −3,646 | 143 → 142 |
 
 `baseline.json` set to these figures with `--update`.
+
+### v4.8 addendum: names for the linker's mappings and the ident scrub (measured, 2026-12-18)
+`vma_name.hpp` (PR_SET_VMA_ANON_NAME on the reservation and on every executable run) and
+`hide_ident.hpp` (the sixteen `e_ident` bytes cleared in the mapping) are in `libzygisk.so` alone:
+
+| ABI | v4.7 | v4.8 | Δ bytes | 4 KiB blocks |
+|---|---:|---:|---:|---|
+| arm64-v8a | 678,449 | 678,641 | +192 | 183 → 183 |
+| armeabi-v7a | 511,597 | 511,645 | +48 | 141 → 141 |
+| x86_64 | 725,649 | 725,905 | +256 | 193 → 193 |
+| riscv64 | 530,857 | 531,033 | +176 | 147 → 147 |
+
+Not one ABI needs another 4 KiB block, so the installed footprint is the same as v4.7's to the
+block. Approved by the owner, who put hiding first and said plainly that growth is acceptable for
+it. `baseline.json` carries these figures.
