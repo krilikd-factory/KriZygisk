@@ -744,6 +744,18 @@ monitor side, the service rules), `libsys_bridge.so` new (15.5-21.1 KB), `libzyg
 switches are off, except the WebUI's tick read on an exclusion write. The baseline was refreshed
 on purpose (`KZ_SIZE_ALLOW_GROWTH=1`). Then lightened: the monitor's two pid sets (`process_`, `stub_processes_`) are a flat vector instead of `std::set`, `libzygisk_ptrace.so` -0.9 to -1.4 KB per ABI, net -619 to -1,111 B installed with the spoof.prop WebUI switch.
 
+## Upstream review for v4.4 (2026-12-18)
+
+NyaZygisk `f719d85` (v2.7-456).
+
+| Part of `f719d85` | Taken | Left out, and why |
+|---|---|---|
+| Unmount coverage: every mount whose target is `/data/adb` or under it, every bind whose root is `/adb`, `/adb/...`, `/data/adb` or `/data/adb/...`, and every `/dev/block/loop*` source mounted under `/data/adb` (a metamodule image as well as a module image), for every root implementation | yes | Injector (`unmount.cpp`: `is_adb_root`, a list of `/data/adb` loop sources instead of the single `/data/adb/modules` one for KernelSU/APatch) and daemon (`mount.c`: `is_root_mount`, `find_loop_sources` as a NUL-separated list, used for the Clean namespace, its on-demand refresh and init's signatures). Host test `mountinfo_tests::unmount_covers_every_adb_path_and_loop_image`. |
+| KernelSU `kernel_umount`: read with `GET_FEATURE` before `SET_FEATURE`, skip when unsupported, forced or already as wanted; re-assert at the namespace cache, a Zygote restart and system_server start | yes | `root_impl.c` reads first (`KSU_IOCTL_GET_FEATURE`, `SUPPORTED`/`FORCED` flags as in KernelSU-Next `uapi/supercall.h`) and remembers the owner chosen at start-up: with SUSFS the kernel keeps unmounting (`zd_root_hand_umount_to_kernel`), otherwise KriZygisk does; `zd_root_reassert_umount` re-applies that choice at `CACHE_MOUNT_NAMESPACE`, `ZYGOTE_RESTART` and `SYSTEM_SERVER_STARTED_ACTION`, so a manager that flipped it back is corrected without undoing the SUSFS choice. |
+| `hook.cpp`: a second `unshare(CLONE_NEWNS)` after cleanup so the app's mount IDs come out contiguous | no | Its only purpose is to defeat a detector's check for holes in mount IDs; new detector-evasion code is not written for KriZygisk. The Clean switch before `unshare` (from `8a8e7bc`) already gives a fresh table where the daemon has one. |
+
+Branding: the tracer's abstract control socket is named `krizygisk_ctl_<pid>_<n>` (was `nyazygisk_ctl_...`). The work directory `/data/system_de/nyazygisk` keeps its name: saved settings and AutoSystemBoost's status reader depend on it, and moving it needs a migration in both modules.
+
 ## Updating the hook engines (manual workflow)
 
 Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,
