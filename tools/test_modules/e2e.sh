@@ -88,6 +88,12 @@ unzip -l "$KZ_ZIP" | grep -q kz_test && bad "test modules found inside the KriZy
 
 say "Magisk live setup"
 adb root >/dev/null; adb wait-for-device; boot_wait || { bad "emulator did not boot"; exit 1; }
+# API 34's default main buffer holds about half a minute of a booting emulator, and the ZN module
+# logs its two lines when Zygote starts, well before sys.boot_completed: on a slow runner they are
+# evicted before the capture below and the run fails for the log, not for the hook (API 34 on
+# 2af0e8d, whose logcat-boot.txt begins nineteen seconds before the capture). A 16 MB buffer
+# survives a boot, and logd keeps it across avd_setup.sh's framework restart.
+adb logcat -G 16M >/dev/null 2>&1 || true
 NB=$(sh_ getprop ro.dalvik.vm.native.bridge | tr -d '\r')
 W=$(mktemp -d)
 abi=$(sh_ getprop ro.product.cpu.abi | tr -d '\r')
@@ -145,7 +151,7 @@ sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-2.txt" 2>&1
 boot_wait || { bad "no boot with KriZygisk"; save_logs; exit 1; }
 sleep 10
 adb logcat -d -b main,system,crash > "$OUT/logcat-boot.txt" 2>&1
-ZN=$(adb logcat -d -s KZTest:I | tr -d '\r' | sed -n 's/.* KZTest *: //p')
+ZN=$(adb logcat -d -b main,system,crash -s KZTest:I | tr -d '\r' | sed -n 's/.* KZTest *: //p')
 prop=$(sh_ cat "$WORK/module.prop" | tr -d '\r')
 nb=$(sh_ getprop ro.dalvik.vm.native.bridge | tr -d '\r')
 case "$nb" in *zygisk*) bad "Magisk's Zygisk is Zygote's native bridge ($nb): KriZygisk stands down next to it" ;; *) good "no Magisk Zygisk in Zygote (native bridge: ${nb:-none})" ;; esac
@@ -264,7 +270,7 @@ adb logcat -c
 sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-3.txt" 2>&1
 if boot_wait; then
   sleep 10
-  ZN=$(adb logcat -d -s KZTest:I | tr -d '\r' | sed -n 's/.* KZTest *: //p')
+  ZN=$(adb logcat -d -b main,system,crash -s KZTest:I | tr -d '\r' | sed -n 's/.* KZTest *: //p')
   if grep -q '^zn-' <<<"$ZN"; then bad "a ZN module ran with zygisk_only=1"; else good "no ZN module with zygisk_only=1"; fi
   start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
   expect "Zygisk module still loads with zygisk_only=1" '^jni ok'
