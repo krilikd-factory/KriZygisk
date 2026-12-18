@@ -15,7 +15,7 @@ ok() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $
 # The block under test, with /data pointed at the fake tree.
 { awk '/^# Installer output in the style of the ASB installer/{p=1} p; /^# End of the installer output helpers\./{p=0}' "$SRC"
   awk '/^# Exactly one Zygisk implementation may run\./{p=1} /^# check android and architecture/{p=0} p' "$SRC"; } \
-  | sed -e "s#/data/adb#\$KZ_ADB#g" -e "s#/data/system_de#\$KZ_SDE#g" -e 's#@WORK_DIRECTORY@#$KZ_SDE/nyazygisk#g' > "$T/block.sh"
+  | sed -e "s#/data/adb#\$KZ_ADB#g" -e "s#/data/system_de#\$KZ_SDE#g" -e 's#@WORK_DIRECTORY@#$KZ_SDE/kzd#g' > "$T/block.sh"
 # The update path (hot install or reboot), run on its own with krz_self given.
 { awk '/^# Installer output in the style of the ASB installer/{p=1} p; /^# End of the installer output helpers\./{p=0}' "$SRC"
   awk '/^krz_done=""$/{p=1} p; p&&/^fi$/{exit}' "$SRC"; } | sed -e "s#/data/adb#\$KZ_ADB#g" > "$T/hot.sh"
@@ -26,7 +26,7 @@ printf '#!/bin/sh\n[ -f "%s/magisk_zygisk" ] && echo value=1 || echo value=0\n' 
 
 fresh() {
   rm -rf "$T/adb" "$T/sde" "$T/magisk_zygisk"
-  mkdir -p "$T/adb/modules/zygisksu" "$T/adb/modules_update/zygisksu" "$T/sde/nyazygisk"
+  mkdir -p "$T/adb/modules/zygisksu" "$T/adb/modules_update/zygisksu" "$T/sde/kzd"
   printf 'id=zygisksu\nname=KriZygisk\n' > "$T/adb/modules_update/zygisksu/module.prop"
 }
 mod() {  # dir id name [files...]
@@ -106,7 +106,7 @@ mod lsposed zygisk_lsposed LSPosed zygisk/arm64-v8a.so; mkdir -p "$T/adb/zygisk_
 # No question: they are removed; owned paths, the module's own data and other files stay.
 ok "leftovers are removed without asking" 'grep -q DONE <<<"$out" && grep -q "Removed, left by" <<<"$out" && ! grep -q "Vol" <<<"$out" && [ ! -e "$T/adb/rezygisk" ] && [ ! -e "$T/adb/service.d/zygisk_fix.sh" ] && [ ! -e "$T/sde/NeoZygisk" ] && [ ! -f "$T/adb/krizygisk/leftovers" ]'
 ok "earlier moved-aside folders are removed too" '[ ! -e "$T/adb/krizygisk/leftovers.d" ] && [ -d "$T/adb/krizygisk" ]'
-ok "own and owned paths are kept" '[ -d "$T/adb/zygisk_lsposed_cache" ] && [ -d "$T/adb/modules/lsposed" ] && [ -d "$T/sde/nyazygisk" ] && [ -d "$T/adb/modules_update/zygisksu" ] && [ -f "$T/adb/keep_me" ] && [ -d "$T/adb/service.d" ]'
+ok "own and owned paths are kept" '[ -d "$T/adb/zygisk_lsposed_cache" ] && [ -d "$T/adb/modules/lsposed" ] && [ -d "$T/sde/kzd" ] && [ -d "$T/adb/modules_update/zygisksu" ] && [ -f "$T/adb/keep_me" ] && [ -d "$T/adb/service.d" ]'
 ok "removed items are not found again" 'inst; ! grep -q "Removed, left by" <<<"$out" && [ ! -f "$T/adb/krizygisk/leftovers" ]'
 # An item that cannot be removed stays listed in leftovers for ASB and the diagnostics.
 mkdir -p "$T/adb/rezygisk"; printf '#!/bin/sh\ncase "$2" in *rezygisk) exit 1;; esac\nexec busybox rm "$@"\n' > "$T/bin/rm"; chmod +x "$T/bin/rm"; inst

@@ -409,7 +409,7 @@ async function open(browser, opt) {
     }
     const { p, ctx } = await open(browser, { wait: 400 });
     const cmd = await p.evaluate(() => window.__cmds.find((c) => /---PROP---/.test(c)) || '');
-    ok(/---KH---/.test(cmd) && /base64 < \/data\/system_de\/nyazygisk\/kernel_hiding\.status/.test(cmd), 'status command reads kernel_hiding.status');
+    ok(/---KH---/.test(cmd) && /base64 < \/data\/system_de\/kzd\/kernel_hiding\.status/.test(cmd), 'status command reads kernel_hiding.status');
     await ctx.close();
   }
   // ---- module results, crash suspension, new settings, report
