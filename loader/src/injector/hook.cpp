@@ -20,6 +20,7 @@
 #include "jni_sig_pack.hpp"
 #include "jni_sigs.hpp"
 #include "jni_variants.hpp"
+#include "jni_variants.hpp"
 #include "logging.hpp"
 #include "maps_trim.hpp"
 #include "misc.hpp"
@@ -321,7 +322,7 @@ ZygiskContext::ZygiskContext(JNIEnv *env, void *args)
 
 ZygiskContext::~ZygiskContext() {
     // This global pointer points to a variable on the stack.
-    // Set it to nullptr to prevent leaking local variable.
+    // Set this to nullptr to prevent leaking local variable.
     // This also disables most plt hooked functions.
     g_ctx = nullptr;
 
