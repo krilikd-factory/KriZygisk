@@ -179,7 +179,7 @@ if want normal; then
     check "init is traced by the monitor" tracer_is "$(pid_of monitor)"
     check "monitor_mode is ptrace_init" test "$(mode)" = ptrace_init
     check "Zygote is held, handed to the injector, then runs" zygote_injected zygote
-    check "the daemon was started for the injection" wait_line events.log '^daemon [0-9]+$' 5
+    check "the daemon is running" wait_line events.log '^daemon [0-9]+$' 5
     check "status: monitor tracing" grep -qx 'monitor_status=tracing' <(status)
     check "status: Zygote injected" grep -q '^zygote_64_status=.*injected' <(status)
     check "status: no gate fallback without a gate" bash -c "! grep -q monitor_gate_fallback '$R$WORK/module.prop'"
@@ -203,6 +203,28 @@ if want restart; then
     check "restarted Zygote injected again" zygote_injected z2
     check "two hand-offs in all" test "$(grep -c '^injected .* --spawn$' "$R/results/events.log")" = 2
     check "init still traced after the restart" tracer_is "$(pid_of monitor)"
+    end
+fi
+
+if want daemonlife; then
+    begin daemonlife
+    setup daemonlife
+    start
+    check "monitor starts" start_monitor
+    # Started at monitor startup, so its pid is allocated here among the post-fs-data services
+    # instead of one or two pids after Zygote's -- the number an app can find with kill(pid, 0)
+    # alone and the one Zygisk Detector prints as its candidate.
+    check "the daemon runs before any Zygote" wait_line events.log '^daemon [0-9]+$' 5
+    d1="$(line events.log '^daemon [0-9]+$' | awk '{print $2}')"
+    check "... with no Zygote spawned yet" bash -c "! grep -q '^spawned z1 ' '$R/results/init.log'"
+    check "first Zygote injected" zygote_injected z1
+    check "and needed no daemon of its own" test "$(grep -cE '^daemon [0-9]+$' "$R/results/events.log")" = 1
+    # A daemon that dies is replaced at once. Left for the next Zygote exec, as before, its
+    # socket stays unbound and every app started meanwhile waits out the injector's connect
+    # retries inside its own ptrace stop.
+    ctl killpid "$d1" 9
+    check "a dead daemon is replaced at once" bash -c "for i in \$(seq 100); do [ \"\$(grep -cE '^daemon [0-9]+\$' '$R/results/events.log')\" -ge 2 ] && exit 0; sleep 0.1; done; exit 1"
+    check "... without restarting the Zygote" test "$(grep -c -- '--spawn$' "$R/results/events.log")" = 1
     end
 fi
 

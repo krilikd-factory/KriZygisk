@@ -426,3 +426,19 @@ pages loads in its companion too: zygiskd +144…+168. Both growths approved by 
 Not one ABI needs another 4 KiB block, so the installed footprint is the same as v4.7's to the
 block. Approved by the owner, who put hiding first and said plainly that growth is acceptable for
 it. `baseline.json` carries these figures.
+
+### v4.9 addendum
+
+Measured from the release ZIP built at this commit, installed bytes per ABI:
+
+| ABI | v4.8 | v4.9 | Δ | 4K blocks |
+|---|---:|---:|---:|---|
+| arm64-v8a | 678641 | 680729 | +2088 | 183 → 183 |
+| armeabi-v7a | 511645 | 513393 | +1748 | 141 → 142 |
+| x86_64 | 725905 | 728305 | +2400 | 193 → 194 |
+| riscv64 | 531033 | 532993 | +1960 | 147 → 147 |
+
+All of it lands in `libzygisk_ptrace.so`: the early daemon start, the pid-cursor guard, the
+immediate replacement of a dead daemon and the per-injection timing. The owner's standing
+decision covers growth that buys hiding ("если увеличится при этом размер KriZygisk то ничего
+страшного"); two ABIs cross a 4K block, two do not.

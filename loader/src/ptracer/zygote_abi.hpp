@@ -30,6 +30,19 @@ public:
     bool handle_daemon_exit_if_match(int pid, int process_status);
     const char* check_and_prepare_injection();
 
+    /// Starts the daemon at monitor startup, before any Zygote exists.
+    ///
+    /// Two reasons, both measured on a device. A daemon forked at the moment Zygote execs
+    /// is given the pid right after Zygote's -- three boots in a row read 5189/5191,
+    /// 5149/5150 and 5166/5168 -- and `kill(pid, 0)` answers EPERM for a live process and
+    /// ESRCH for a dead one whatever its uid, so any app can find "a live process one or
+    /// two pids after Zygote" without reading /proc at all. That is the number Zygisk
+    /// Detector 1.3.7 prints as its candidate pid. Started here the daemon sits next to the
+    /// monitor instead, among the init services of post-fs-data. The second reason is
+    /// plain speed: a tracee that reaches the daemon before its socket is bound spends up
+    /// to four seconds in Connect()'s retries, and that stall is per spawn.
+    void start_daemon_early();
+
     // For non-Zygote targets such as hyos_spawner: makes sure the daemon exists (the
     // target may exec before Zygote does) without touching the Zygote crash-loop
     // counter or the zygote_injected flag. Returns nullptr if the daemon is unavailable.
@@ -57,6 +70,21 @@ public:
 
 private:
     bool is_in_crash_loop();
+
+    /// Whether the running daemon's module snapshot is known to match the mounted modules.
+    /// A daemon forked by start_daemon_early() may precede the module mount, so the first
+    /// injection refreshes it; one forked later loads the current set itself.
+    bool daemon_snapshot_refreshed_ = true;
+    StartCounter daemon_restarts_;
+
+    /// Makes sure the next pid the kernel hands out is not adjacent to a running Zygote's,
+    /// by moving /proc/sys/kernel/ns_last_pid past the guard window. Best effort: on a
+    /// kernel or policy that refuses the write the daemon is forked anyway.
+    void move_pid_cursor_away_from_zygote();
+
+    /// Brings the daemon's module snapshot up to date when it was started before the
+    /// modules were mounted. \p just_started says the caller forked it in this call.
+    void refresh_snapshot_if_stale(bool just_started);
 
     /// Starts this ABI's daemon if no live one is recorded. \p started, when given, reports
     /// whether this call forked one, which tells a caller that the daemon is still coming up
