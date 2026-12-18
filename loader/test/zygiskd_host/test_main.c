@@ -47,7 +47,7 @@ void kz_ploge(const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
-    __android_log_print(6, "zygisk-core64", "%s failed with %d: %s", msg, e, strerror(e));
+    __android_log_print(6, "kzcore64", "%s failed with %d: %s", msg, e, strerror(e));
     errno = e;
 }
 

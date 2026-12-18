@@ -45,7 +45,7 @@ for f in daemon files misc socket_utils; do
         -c "$SRC/common/$f.c" -o "$OUT/obj/$f.o"
 done
 "$CXX" "${FLAGS[@]}" -c "$HERE/host_support.cpp" -o "$OUT/obj/host_support.o"
-"$CXX" -static -o "$OUT/zygisk-ptrace64" "$OUT"/obj/*.o 2> >(grep -v 'statically linked' >&2)
+"$CXX" -static -o "$OUT/kzmon64" "$OUT"/obj/*.o 2> >(grep -v 'statically linked' >&2)
 "$CC" -std=gnu18 -O1 -g -Wall -Wextra -Werror -static "$HERE/fakes.c" -o "$OUT/fakes"
 
 # ---- one test root per scenario --------------------------------------------------------------
@@ -61,8 +61,8 @@ setup() { # scenario [config.prop line]
     cp "$OUT/fakes" "$R/init"
     cp "$OUT/fakes" "$R/system/bin/app_process64"
     cp "$OUT/fakes" "$R/system/bin/stub_zygote"
-    cp "$OUT/fakes" "$R/mod/bin/zygiskd64"
-    cp "$OUT/zygisk-ptrace64" "$R/mod/bin/zygisk-ptrace64"
+    cp "$OUT/fakes" "$R/mod/bin/kzd64"
+    cp "$OUT/kzmon64" "$R/mod/bin/kzmon64"
     printf 'id=zygisksu\nname=KriZygisk\nversion=host\nversionCode=1\ndescription=host test\n' > "$R/mod/module.prop"
     : > "$R/dev/null"
     mkfifo "$R/ctl"
@@ -149,7 +149,7 @@ end() {
 want() { [ -z "${ONLY:-}" ] || [ "$ONLY" = "$1" ]; }
 
 start_monitor() {
-    ctl spawn monitor /mod/bin/zygisk-ptrace64 monitor
+    ctl spawn monitor /mod/bin/kzmon64 monitor
     wait_line init.log '^spawned monitor ' 5
     local i
     for i in $(seq 100); do [ -S "$R$WORK/init_monitor" ] && break; sleep 0.05; done
@@ -270,13 +270,13 @@ if want rearm-race; then
     z1=$(pid_of z1)
     # The fake daemon never answers RefreshModules, so the monitor takes a few seconds and
     # the ctl client may time out first: watch the monitor's own log instead.
-    ctl spawn r1 /mod/bin/zygisk-ptrace64 ctl rearm
+    ctl spawn r1 /mod/bin/kzmon64 ctl rearm
     check "rearm during the injection skips the Zygote" bash -c "for i in \$(seq 300); do grep -q 'rearm: zygote (pid $z1) is being injected, skipping' '$R/stderr.log' && exit 0; sleep 0.1; done; exit 1"
     check "... and starts no second injector" bash -c "! grep -q '^injected $z1 --standalone' '$R/results/events.log' && ! grep -q 'rearm: attaching to running zygote' '$R/stderr.log'"
     touch "$R/results/release"
     check "the Zygote runs after the hand-off" wait_line events.log "^alive $z1 zygote$" 10
     # The fake Zygote maps no libzygisk.so, so a rearm now finds it bare and attaches.
-    ctl spawn r2 /mod/bin/zygisk-ptrace64 ctl rearm
+    ctl spawn r2 /mod/bin/kzmon64 ctl rearm
     check "a rearm of a running bare Zygote attaches" wait_line events.log "^injected $z1 --standalone$" 30
     end
 fi

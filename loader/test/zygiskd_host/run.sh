@@ -45,7 +45,7 @@ build() { # name extra-flags...
     # The whole daemon for the e2e cases; named as installed, so arg0 and log tags match.
     mkdir -p "$OUT/$name.bin"
     "$CC" "${FLAGS[@]}" "$@" -Wl,--build-id=sha1 "${dobjs[@]}" "$OUT/$name.host_shim.o" "$OUT/$name.host_paths.o" \
-        -Wl,--wrap=syscall -o "$OUT/$name.bin/zygiskd64" -ldl
+        -Wl,--wrap=syscall -o "$OUT/$name.bin/kzd64" -ldl
 }
 
 # Test modules: one build id each.
@@ -59,10 +59,10 @@ export ZD_LINKER16K="$OUT/liblinker16k.so"
 build t
 export ZD_SRC="$SRC/daemon"
 fail=0
-ZD_DAEMON="$OUT/t.bin/zygiskd64" "$OUT/t" "$@" || fail=1
+ZD_DAEMON="$OUT/t.bin/kzd64" "$OUT/t" "$@" || fail=1
 if [ -z "${FAST:-}" ]; then
     build t_asan -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
     echo "--- ASan + UBSan build"
-    ZD_DAEMON="$OUT/t_asan.bin/zygiskd64" ASAN_OPTIONS=detect_leaks=1 "$OUT/t_asan" "$@" || fail=1
+    ZD_DAEMON="$OUT/t_asan.bin/kzd64" ASAN_OPTIONS=detect_leaks=1 "$OUT/t_asan" "$@" || fail=1
 fi
 exit "$fail"

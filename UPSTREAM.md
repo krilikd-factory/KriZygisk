@@ -858,12 +858,39 @@ when `memfd_create` fails and RWX memory is allowed, and that single anonymous r
 executable anonymous mapping at all: ours was the anomaly whatever it was called, and the cover
 name claimed to be a thing that is never anonymous there.
 
-From v4.6 the replacement is cut from a memfd of that same name instead. One contiguous run of
-segments shares one inode, each at the offset its address gives inside the run, so the shape is
-the one ART's dual view has, and the executable segment stays file-backed. A gap starts a new
-run, so two images never share an inode. The bytes are written through a shared view that is
-dropped again; the descriptor is private to the process and closed with the run, so nothing
-keeps a writable handle on code pages.
+From v4.6 the replacement is cut from a memfd of that same name instead.
+
+v4.7 corrected the shape against a real device. `/proc/<pid>/maps` of a clean app on a OnePlus
+phone running Android 16, for its own JIT region (inode 78610):
+
+```
+  48363000-4a363000 r--s 00000000 00:01 78610  /memfd:jit-cache (deleted)
+  4a363000-4c363000 r-xs 02000000 00:01 78610  [anon_shmem:dalvik-jit-code-cache]
+70d0e4b000-70d2e4b000 rw-s 00000000 00:01 78610  /memfd:jit-cache (deleted)
+70d7ff4000-70d9ff4000 rw-s 02000000 00:01 78610  /memfd:jit-cache (deleted)
+```
+
+Three things v4.6 had wrong, each visible in those four lines:
+
+- **One inode per process, not one per run.** v4.6 opened a memfd per contiguous run, so a
+  process could carry several inodes under this name; ART carries one. v4.7 holds one memfd for
+  the process's life and hands out offsets from it, so what a scan that counts inodes sees is
+  one more than a clean process has, whatever gets covered.
+- **`MAP_SHARED`, not `MAP_PRIVATE`.** Every view ART has of that inode is `s`. A private view
+  of a memfd is a combination it never produces, and v4.6 published `p`.
+- **The executable view carries a VMA name.** `[anon_shmem:dalvik-jit-code-cache]` is a
+  `PR_SET_VMA_ANON_NAME` on a shmem mapping, which a kernel that supports naming shmem renders
+  with that prefix. v4.6 left the `prctl` out on the belief that it would be refused on a
+  file-backed mapping; the line above is the proof it is not. The read-only and writable views
+  carry no name, as ART's do not, so v4.7 names the executable view only.
+
+Data offsets start at 0 and executable ones at 32 MiB, because ART's executable view sits in the
+upper half of the capacity it reserved (`02000000` above) and never at 0. The file is sparse:
+the pages in between are never touched.
+
+The cost, stated plainly: the descriptor stays open and the mapping is shared, so the bytes keep
+a writable alias. That is exactly what the two `rw-s` lines above are for ART's own code cache,
+and it is reachable only through a descriptor private to this process.
 
 The one permission this needs that the anonymous path does not is mapping the descriptor
 executable, which SELinux decides at `mmap`. `CoverImage::open` probes for it with one page
@@ -877,11 +904,13 @@ decide. `memfd_cover=0` in `config.prop` forces the anonymous path for a device 
 fallback itself misbehaves.
 
 Not verified here. No device was available to this session. What this session checked is that
-all four ABIs build, that the host suites still pass, and that the fallback is reached by the
-same code path as before. Whether a detector's verdict moves has to be read off a phone - and
-on the one device this was measured on, turning `anonymous_memory` off entirely did not move
-either Zygisk Detector 1.3.7 or Native Check-Eros 4.6.7, so neither verdict is keyed on the
-shape this section changes.
+all four ABIs build, that both device test programs still compile and link against the reworked
+`clean.cpp` for arm64 and x86_64, that the host suites still pass, and that the fallback is
+reached by the same code path as before. Whether a detector's verdict moves has to be read off a
+phone - and on the one device this was measured on, turning `anonymous_memory` off entirely did
+not move either Zygisk Detector 1.3.7 or Native Check-Eros 4.6.7, so neither verdict is keyed on
+the shape this section changes. v4.7 corrects it because the shape was wrong against a measured
+device, not because it is the fix for either verdict.
 
 ## Decoupling from NyaZygisk (2026-12-18)
 
@@ -945,6 +974,74 @@ kernel built without `CONFIG_ANON_VMA_NAME` (this container; every Android kerne
 the naming is built and shipped but not observed. `zygiskd_host` (133), `common_host` (65),
 `module_boundary_host`, `linker_guard_host` pass; `zipRelease` builds for all four ABIs,
 +208..256 bytes per ABI, same 4 KiB block count. No device check.
+
+## Process and binary names (2026-12-18)
+
+Third pass after the two above, and the first one a measurement pointed at rather than away
+from. Zygisk Detector 1.3.7 prints, under its "Nyazygisk Detected" headline:
+
+```
+Zygisk Next 候选进程 PID: 5191（归属未确认）
+ReZygisk 候选进程 PID: 5191（归属未确认）
+```
+
+One PID, named as a candidate for two projects at once, ownership unconfirmed. `ps -A -o
+PID,PPID,NAME` from the same device says what PID 5191 is:
+
+```
+ 3282     1 zygisk-ptrace64
+ 5191  3282 zygiskd64
+ 7725  5191 kzc-oh_my_keymint
+12784  5191 kzc-AutoSystemBoost
+24140  5191 kzc-playintegrityfork
+```
+
+`zygiskd` and `zygisk-ptrace` are Zygisk Next's own binary names, and ReZygisk kept them when it
+forked it, which is why one process matches both and why neither can be confirmed. Rule 1 of
+this file had been holding those two names for compatibility; a tree search found that nothing
+outside this repository reads them - every reader is one of our own scripts (`service.sh`,
+`post-fs-data.sh`, `late-load.sh`, `post-mount.sh`, `hotinstall.sh`, `emulated-soft-reboot.sh`,
+`diagnostics.sh`, `customize.sh`) or our own code (`zygote_abi.cpp`, `stage.cpp`). A root
+manager needs the module id `zygisksu` and the module directory, not the name of the monitor.
+
+From v4.7 the installed names are `bin/kzd64`/`kzd32` and `bin/kzmon64`/`kzmon32`, and the name
+inside the ZIP is `bin/<abi>/kzd`, because `--add-gnu-debuglink` writes that name into the
+shipped binary where `strings` reads it. Everything downstream of a name follows:
+
+| What | Before | After |
+|---|---|---|
+| Daemon, installed | `bin/zygiskd64` | `bin/kzd64` |
+| Monitor, installed | `bin/zygisk-ptrace64` | `bin/kzmon64` |
+| Daemon log tag (basename of `argv[0]`) | `zygiskd64` | `kzd64` |
+| Injector and monitor log tag | `zygisk-core64` | `kzcore64` |
+| Daemon thread names (`/proc/<pid>/task/*/comm`) | `zygiskd-worker`, `zygiskd-crash-guard`, `zygiskd-cfgwatc` | `kzd-worker`, `kzd-crash-guard`, `kzd-cfgwatch` |
+| Debuglink in the daemon binary | `zygiskd.debug` | `kzd.debug` |
+
+After the pass, `strings` over every binary in the ZIP matches none of `zygiskd`,
+`zygisk-ptrace`, `zygisk-core`, `nyazygisk` or `rezygisk`. Two deliberate exceptions remain in
+the scripts, which are not the point of the exercise: the rival-provider globs in
+`customize.sh` and `diagnostics.sh` still match `bin/zygiskd*` and `bin/zygisk-ptrace*`, because
+that is how a *foreign* provider is spotted, and they now match `bin/kzd[0-9]*` and
+`bin/kzmon[0-9]*` as well.
+
+Compatibility. A hot install over v4.6 or earlier has to find and stop a monitor still running
+under the old name. `stop_monitor` tries the control socket first, which is unaffected; the
+`/proc` scan behind it matches a basename starting with `kzmon` or containing `ptrace`. The
+substring is deliberate: the whole old name as a literal would come straight back into the
+monitor binary, and `ptrace` is in every build already as the libc symbol the monitor imports.
+The WebUI memory card accepts both generations of names for the same reason, which also fixed a
+real bug - it had been counting no companions at all since v4.5 renamed them to `kzc-<module>`
+while the card still looked for `zygiskd<abi>-<module>`.
+
+What was left alone. The companion `argv[0]` stays `kzc-<module>`, module name included. It does
+leak the installed module list to a scan that can read the process list, but only a scan with
+root can read it at all, and root can read `/data/adb/modules` directly, so the name tells it
+nothing new - while the logs and the WebUI lose whose companion a line belongs to if it goes.
+The module id and directory stay `zygisksu` (rule 1): managers and modules do read those.
+
+Not verified here. Whether the two candidate lines disappear has to be read off a phone. What
+is verified is that the names are gone from the binaries, that nothing outside this repository
+read them, and that the suites below pass.
 
 ## Updating the hook engines (manual workflow)
 

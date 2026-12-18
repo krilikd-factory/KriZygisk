@@ -14,7 +14,7 @@ mkdir -p "$T/work" "$T/tomb" "$T/pstore" "$T/mods/modA/zygisk" "$T/mods/plain" "
 echo "id-1" > "$T/boot_id"
 cat > "$T/bin/logcat" <<'X'
 #!/bin/sh
-echo "11-30 10:00:00.000 I/zygiskd64( 1): Welcome to KriZygisk"
+echo "11-30 10:00:00.000 I/kzd64( 1): Welcome to KriZygisk"
 echo "11-30 10:00:00.000 I/other( 2): unrelated"
 X
 # getprop prints $T/props/<name> when the test wrote one (an empty file is an unset property).
@@ -166,7 +166,7 @@ printf '#!/bin/sh\ntouch "%s/logcat_called"\n' "$T" > "$T/bin/logcat"
 printf '#!/bin/sh\ntouch "%s/dmesg_called"\n' "$T" > "$T/bin/dmesg2"; mv "$T/bin/dmesg" "$T/bin/dmesg.keep"; mv "$T/bin/dmesg2" "$T/bin/dmesg"; chmod +x "$T/bin/dmesg"; st
 ok "L1 status reads no log" '[ ! -e "$T/logcat_called" ] && [ ! -e "$T/dmesg_called" ] && grep -qx "Result: working" <<<"$out"'
 mv "$T/bin/dmesg.keep" "$T/bin/dmesg"
-printf '#!/bin/sh\necho "11-30 10:00:00.000 I/zygiskd64( 1): Welcome to KriZygisk"\necho "11-30 10:00:00.000 I/other( 2): unrelated"\n' > "$T/bin/logcat"
+printf '#!/bin/sh\necho "11-30 10:00:00.000 I/kzd64( 1): Welcome to KriZygisk"\necho "11-30 10:00:00.000 I/other( 2): unrelated"\n' > "$T/bin/logcat"
 # Safe resetprop: the last boot pass from its status file.
 healthy; st
 ok "P1 resetprop all normal" 'grep -qx "+ OnePlus props    ok 4" <<<"$out" && grep -qx "Result: working" <<<"$out"'
@@ -579,7 +579,7 @@ for s in "busybox ash" mksh dash; do
   done
 done
 # Safe mode is still seen: post-mount stops before the monitor binary, a normal boot reaches it.
-mkdir -p "$M/bin"; printf '#!/bin/sh\necho "$*" > "%s/lb_calls"\n' "$T" > "$M/bin/zygisk-ptrace64"; chmod +x "$M/bin/zygisk-ptrace64"
+mkdir -p "$M/bin"; printf '#!/bin/sh\necho "$*" > "%s/lb_calls"\n' "$T" > "$M/bin/kzmon64"; chmod +x "$M/bin/kzmon64"
 printf 'boot_id=lb\ncompleted=0\nfailed=2\nactive=0\n' > "$D/boot.state"; rm -f "$T/lb_calls"; $SH "$M/post-mount.sh"
 ok "LB safe mode: post-mount does not start the monitor" '[ ! -e "$T/lb_calls" ]'
 printf 'boot_id=lb\ncompleted=0\nfailed=0\nactive=1\n' > "$D/boot.state"; $SH "$M/post-mount.sh" x

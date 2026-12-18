@@ -166,7 +166,7 @@ rivals() {
     # As customize.sh reads it: CRLF and case do not hide a provider id (a process only then).
     case "$V" in *[!a-z0-9._-]*) V=$(printf '%s' "$V" | tr -d '\r' | tr '[:upper:]' '[:lower:]') ;; esac
     case "$V" in rezygisk|yukizygisk|onyxzygisk|zygisksu|zygisknextsu) ;; *)
-      for f in "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/zygisk-ptrace* "$d"/lib*/libzygisk.so "$d"/lib*/*/libzygisk.so; do
+      for f in "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/*/kzd "$d"/bin/zygisk-ptrace* "$d"/bin/kzd[0-9]* "$d"/bin/kzmon[0-9]* "$d"/lib*/libzygisk.so "$d"/lib*/*/libzygisk.so; do
         [ -e "$f" ] && break
       done
       [ -e "$f" ] || continue ;;
@@ -556,7 +556,10 @@ export_report() {
   # The whole buffer, with what it says about itself: an empty logcat.txt can then be told apart
   # (logcat failed, the buffer starts after the event, or the lines were never written).
   logcat -d -v threadtime 2>"$tmp/logcat.err" > "$tmp/logcat.all"; lrc=$?
-  grep -iE 'zygisk|lsplt|bytehook|dobby' "$tmp/logcat.all" | tail -n 1000 > "$tmp/logcat.txt"
+  # kzd/kzmon/kzcore are this module's own tags since v4.7 (the daemon's is the basename of
+  # argv[0]); kzc- is a companion's. "zygisk" stays so that modules' and other providers'
+  # lines are still collected.
+  grep -iE 'zygisk|kzd[0-9]|kzmon[0-9]|kzcore[0-9]|kzc-|lsplt|bytehook|dobby' "$tmp/logcat.all" | tail -n 1000 > "$tmp/logcat.txt"
   {
     echo "rc=$lrc"
     echo "lines=$(wc -l < "$tmp/logcat.all" 2>/dev/null | tr -d ' ')"

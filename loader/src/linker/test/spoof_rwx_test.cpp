@@ -61,6 +61,26 @@ std::string CurrentName(uintptr_t addr) {
     return name;
 }
 
+// Whether the mapping at `addr` is shared ("s" in the fourth permission column). A covered
+// range is cut from a memfd and mapped MAP_SHARED, as ART's own code cache is; the anonymous
+// fallback is private.
+bool CurrentShared(uintptr_t addr) {
+    FILE* fp = fopen("/proc/self/maps", "re");
+    if (!fp) return false;
+    char line[512];
+    bool shared = false;
+    while (fgets(line, sizeof(line), fp)) {
+        unsigned long lo = 0, hi = 0;
+        char perms[8] = {};
+        if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) != 3) continue;
+        if (addr < lo || addr >= hi) continue;
+        shared = perms[3] == 's';
+        break;
+    }
+    fclose(fp);
+    return shared;
+}
+
 int CurrentProt(uintptr_t addr) {
     FILE* fp = fopen("/proc/self/maps", "re");
     if (!fp) return -1;
@@ -243,14 +263,28 @@ int main() {
 
     const std::string module_name = CurrentName(reinterpret_cast<uintptr_t>(module_map));
     const std::string other_name = CurrentName(reinterpret_cast<uintptr_t>(other_map));
-    printf("names: module='%s' other='%s'\n", module_name.c_str(), other_name.c_str());
-    if (names_supported) {
+    // Which backing the replacement got decides what the name field reads, and the shared bit
+    // says which one ran: memfd_cover is on by default, but a policy that refuses an
+    // executable memfd mapping sends every range to the anonymous path instead.
+    //   covered:   "[anon_shmem:dalvik-jit-code-cache]", or "/memfd:jit-cache (deleted)" on a
+    //              kernel that cannot name a shmem mapping - shared either way, as ART's is.
+    //   anonymous: "[anon:dalvik-jit-code-cache]", private.
+    const bool covered = CurrentShared(reinterpret_cast<uintptr_t>(module_map));
+    printf("names: module='%s' (%s) other='%s'\n", module_name.c_str(),
+           covered ? "shared/covered" : "private/anonymous", other_name.c_str());
+    if (covered) {
+        Check("the covered executable range is cut from the jit-cache memfd",
+              module_name == "[anon_shmem:dalvik-jit-code-cache]" ||
+                  module_name.rfind("/memfd:jit-cache", 0) == 0);
+    } else if (names_supported) {
         Check("the anonymized executable range is named like ART's JIT code cache",
               module_name == "[anon:dalvik-jit-code-cache]");
-        Check("the unrelated RWX mapping kept its own name",
-              other_name == "[anon:art-jit-fake]");
     } else {
         Skip("anonymized range carries a cover name", "kernel built without CONFIG_ANON_VMA_NAME");
+    }
+    if (names_supported) {
+        Check("the unrelated RWX mapping kept its own name",
+              other_name == "[anon:art-jit-fake]");
     }
 
     printf("\n%s (%d failure(s))\n", g_failures == 0 ? "ALL PASS" : "FAILURES", g_failures);

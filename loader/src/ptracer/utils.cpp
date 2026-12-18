@@ -1234,7 +1234,7 @@ bool atomic_write_file(const std::string &path, const std::string &data) {
 
 /**
  * @brief Returns the module directory, resolved once from /proc/self/exe
- *        ($MODDIR/bin/zygisk-ptrace64 -> $MODDIR).
+ *        ($MODDIR/bin/kzmon64 -> $MODDIR).
  *
  * Nothing the monitor needs may be named relative to the working directory. A hot install
  * renames the live module directory into ksud's trash, so a monitor that inherited it keeps
@@ -1251,7 +1251,7 @@ const std::string &get_module_dir() {
             return std::string(".");
         }
         exe_path[len] = '\0';
-        // .../bin/zygisk-ptrace64 -> .../bin -> $MODDIR. Nesting is safe: bionic's dirname()
+        // .../bin/kzmon64 -> .../bin -> $MODDIR. Nesting is safe: bionic's dirname()
         // returns a buffer it owns and accepts one back as input.
         return std::string(dirname(dirname(exe_path)));
     }();

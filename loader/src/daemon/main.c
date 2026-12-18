@@ -1,8 +1,8 @@
 // main.rs: one binary, several roles chosen by argv[1].
 //   (none)                     the daemon, work directory from $TMP_PATH
 //   --workdir <path>           the daemon with an explicit work directory (what the monitor runs)
-//   companion <fd>             a Zygisk module's companion (arg0 "<exe>-<module>")
-//   zn-companion <lib> <fd>    a Zygisk Next module's companion (arg0 "zygiskd-zn-companion")
+//   companion <fd>             a Zygisk module's companion (arg0 "kzc-<module>")
+//   zn-companion <lib> <fd>    a Zygisk Next module's companion (arg0 "kzc-zn")
 //   version                    prints the daemon version
 //   root                       detects and prints the root implementation
 // The log tag is the basename of argv[0], as before.
@@ -17,8 +17,9 @@
 #include <unistd.h>
 
 #include "zd.h"
+#include "../include/zkd_misc.h" // ZKD_DAEMON_BIN_BASE
 
-const char *zd_log_tag = "zygiskd";
+const char *zd_log_tag = ZKD_DAEMON_BIN_BASE;
 
 // What the Rust runtime did before main: SIGPIPE ignored (writes to a closed socket fail with
 // EPIPE instead of killing the process; children get it back at exec), and closed standard
@@ -110,7 +111,8 @@ int main(int argc, char **argv) {
         printf("Detected root implementation: %s\n", zd_root_name(zd_root_get()));
     } else if (strcmp(cmd, "--workdir") == 0) {
         if (argc != 3) {
-            LOGE("Usage: zygiskd [--workdir <path> | companion <fd> | zn-companion <lib> <fd> | version | root]");
+            LOGE("Usage: %s [--workdir <path> | companion <fd> | zn-companion <lib> <fd> | version | root]",
+                 zd_log_tag);
             return 1;
         }
         main_daemon_entry(argv[2], arg0);

@@ -23,6 +23,7 @@
 #include "logging.hpp"
 #include "main.hpp"
 #include "utils.hpp"
+#include "zkd_misc.h"
 
 using namespace std::string_view_literals;
 
@@ -402,10 +403,19 @@ std::vector<pid_t> find_other_tracers(const std::string &moddir) {
         buf[len] = '\0';
         std::string_view exe(buf, static_cast<size_t>(len));
 
+        // Only a file in this module's bin/ (or in the trash a hot install moved it to) is
+        // considered, so the basename decides: ZKD_MONITOR_BIN_BASE is what v4.7 installs,
+        // ZKD_LEGACY_MONITOR_BIN_MARK what v4.6 and earlier did.
+        const size_t slash = exe.rfind('/');
+        const std::string_view base =
+            slash == std::string_view::npos ? exe : exe.substr(slash + 1);
+        const bool names_a_monitor = base.starts_with(ZKD_MONITOR_BIN_BASE) ||
+                                     base.find(ZKD_LEGACY_MONITOR_BIN_MARK) != std::string_view::npos;
         bool is_ours =
-            (exe.starts_with(mod_bin_prefix) && exe.find("zygisk-ptrace") != std::string_view::npos) ||
-            (exe.find("/hot_install_trash/") != std::string_view::npos &&
-             exe.find("/bin/zygisk-ptrace") != std::string_view::npos);
+            names_a_monitor &&
+            (exe.starts_with(mod_bin_prefix) ||
+             (exe.find("/hot_install_trash/") != std::string_view::npos &&
+              exe.find("/bin/") != std::string_view::npos));
         if (is_ours) {
             found.push_back(pid);
         }
