@@ -59,6 +59,18 @@ int main() {
     WriteConfig("anonymous_memory=1\n");
     Check("anonymous_memory=1 -> enabled", is_anonymous_memory_enabled());
 
+    printf("== memfd_cover: on unless config.prop opts out\n");
+    WriteConfig(nullptr);
+    Check("missing config.prop -> the cover is on", is_memfd_cover_enabled());
+    WriteConfig("anonymous_memory=1\ncustom_linker=1\n");
+    Check("config.prop without the key -> the cover is on", is_memfd_cover_enabled());
+    WriteConfig("memfd_cover=1\n");
+    Check("memfd_cover=1 -> the cover is on", is_memfd_cover_enabled());
+    WriteConfig("memfd_cover=0\n");
+    Check("memfd_cover=0 -> the cover is off", !is_memfd_cover_enabled());
+    WriteConfig("anonymous_memory=1\nmemfd_cover=0\nplt_engine=lsplt\n");
+    Check("memfd_cover=0 among other keys -> the cover is off", !is_memfd_cover_enabled());
+
     printf("== plt_engine: yukiplt default vs bytehook/lsplt opt-in\n");
     WriteConfig(nullptr);
     Check("missing config.prop -> lsplt is off (yukiplt default)", !is_lsplt_engine_configured());

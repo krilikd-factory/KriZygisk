@@ -543,7 +543,10 @@ static bool inject_zn_other(int pid, struct user_regs_struct &regs, const char *
     struct timeval btv{.tv_sec = 5, .tv_usec = 0};
     setsockopt(bfd, SOL_SOCKET, SO_SNDTIMEO, &btv, sizeof(btv));
     setsockopt(bfd, SOL_SOCKET, SO_RCVTIMEO, &btv, sizeof(btv));
-    const uint8_t hdr[3] = {anon_mem, custom_linker, plt_engine};
+    // On unless config.prop opts out; see is_memfd_cover_enabled() in clean.cpp.
+    const uint8_t memfd_cover =
+        (read_local_config_value("memfd_cover", cfg_val) && cfg_val == "0") ? 0 : 1;
+    const uint8_t hdr[4] = {anon_mem, custom_linker, plt_engine, memfd_cover};
     bool boot_ok = zkd_xwrite(bfd, hdr, sizeof(hdr)) == sizeof(hdr) &&
                    zkd_write_usize(bfd, plan.size());
     for (size_t i = 0; boot_ok && i < plan.size(); ++i) {

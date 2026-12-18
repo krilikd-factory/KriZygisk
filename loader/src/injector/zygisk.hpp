@@ -40,10 +40,15 @@ void take_config_snapshot(bool for_child);
 // The snapshot's value where it applies to this process, else a fresh read of config.prop.
 bool config_anonymous_memory();
 bool config_custom_linker();
+// Back a covered mapping with a memfd named like ART's JIT cache instead of anonymous memory:
+// on unless config.prop carries "memfd_cover=0". Only read on the anonymous_memory path, and
+// falls back to it wherever policy refuses an executable memfd mapping.
+bool is_memfd_cover_enabled();
+bool config_memfd_cover();
 // The last snapshot's anonymous_memory, whoever took it (Zygote's own view right before a fork).
 bool config_snapshot_anonymous_memory();
 // Makes the given switches this process's snapshot (ZN_OTHER: sent by the injector).
-void set_config_snapshot(bool anonymous_memory, bool custom_linker);
+void set_config_snapshot(bool anonymous_memory, bool custom_linker, bool memfd_cover);
 
 struct SavedCfiShadow {
     uintptr_t dst_addr = 0;

@@ -31,6 +31,15 @@ void zkd_file_readline(bool trim, FILE *fp, bool (*fn)(const char *line, size_t 
 #define ZKD_ZN_MODULE_MAPS_PREFIX ZKD_MEMFD_MAPS_PREFIX ZKD_ZN_MODULE_MEMFD_NAME
 // Kernels without memfd_create get an unlinked file "<work dir>/.<name>.XXXXXX" instead
 // (library_tmpfile in zygiskd.c); maps shows it as ".../.<name>.XXXXXX (deleted)".
+// Name of the memfd that backs a covered mapping when memfd_cover is on (clean.cpp). ART's
+// JIT creates "jit-cache" (runtime/jit/jit_memory_region.cc) and maps both views of it with
+// MemMap::MapFile, so on Android 10 and later the one executable mapping an app legitimately
+// has is file-backed and reads as "/memfd:jit-cache (deleted)". A covered image takes the same
+// name for that reason: the alternative is anonymous executable memory, which modern ART never
+// produces. The cost is that a process can end up with more than one inode under this name.
+#define ZKD_COVER_MEMFD_NAME "jit-cache"
+#define ZKD_COVER_MAPS_PREFIX ZKD_MEMFD_MAPS_PREFIX ZKD_COVER_MEMFD_NAME
+
 #define ZKD_ZYGISK_MODULE_FALLBACK_MAPS_PREFIX "/." ZKD_ZYGISK_MODULE_MEMFD_NAME "."
 #define ZKD_ZN_MODULE_FALLBACK_MAPS_PREFIX "/." ZKD_ZN_MODULE_MEMFD_NAME "."
 
