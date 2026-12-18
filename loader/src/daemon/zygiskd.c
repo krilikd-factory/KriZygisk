@@ -2105,6 +2105,7 @@ static bool initialize_globals(const char *tmp_path, const char *self_exe) {
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
         fail("Another zygiskd instance already holds %s: %s", lock, strerror(errno));
         close(fd);
+        free(lock);
         return false;
     }
     free(lock); // the descriptor (and the lock) stays for the daemon's lifetime
