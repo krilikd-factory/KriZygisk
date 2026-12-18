@@ -264,7 +264,8 @@ void hyosDeliverAppSpecialized(const char* pkg_name, const char* se_info) {
         modloader::WithImagesLocked(
             [](void*) {
                 spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
-                                   /*clear_write_permission=*/false);
+                                   /*clear_write_permission=*/false,
+                                   /*scrub_phdrs=*/true);
                 spoof_module_maps(/*clear_write_permission=*/true);
             },
             nullptr);

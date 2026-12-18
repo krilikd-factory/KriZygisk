@@ -58,8 +58,12 @@ bool restore_cfi_shadow(const SavedCfiShadow &saved);
 // registered) are allowed instead of aborting. No-op when no CFI shadow exists.
 void register_cfi_unchecked(uintptr_t base, size_t size);
 
+// `scrub_phdrs` additionally erases the program headers from the anonymized copy. Only
+// for an image the linker no longer knows about, such as libzygisk.so after
+// clean_linker_trace; a module's headers stay readable because its soinfo may still be
+// live and dl_iterate_phdr would hand a walker the zeroed table.
 int spoof_virtual_maps(const char *path_substr, bool private_only = true,
-                       bool clear_write_permission = false);
+                       bool clear_write_permission = false, bool scrub_phdrs = false);
 int spoof_fd_maps(int fd, bool private_only = true);
 int spoof_loaded_object_maps(uintptr_t address, bool private_only = true);
 

@@ -15,6 +15,10 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <elf.h>
+#include <link.h>
+#include <string>
 
 #ifndef PR_SET_VMA
 #define PR_SET_VMA 0x53564d41
@@ -31,6 +35,30 @@ int g_failures = 0;
 void Check(const char* what, bool ok) {
     printf("  [%s] %s\n", ok ? "PASS" : "FAIL", what);
     if (!ok) g_failures++;
+}
+
+void Skip(const char* what, const char* why) { printf("  [SKIP] %s (%s)\n", what, why); }
+
+// The mapping's name field from /proc/self/maps: "[anon:x]" for a named anonymous
+// range, "" for an unnamed one, a path for a file-backed one.
+std::string CurrentName(uintptr_t addr) {
+    FILE* fp = fopen("/proc/self/maps", "re");
+    if (!fp) return "<unreadable>";
+    char line[512];
+    std::string name;
+    while (fgets(line, sizeof(line), fp)) {
+        unsigned long lo = 0, hi = 0;
+        int consumed = 0;
+        if (sscanf(line, "%lx-%lx %*4s %*x %*x:%*x %*u %n", &lo, &hi, &consumed) != 2) continue;
+        if (addr < lo || addr >= hi) continue;
+        if (consumed > 0) {
+            name = line + consumed;
+            while (!name.empty() && (name.back() == '\n' || name.back() == ' ')) name.pop_back();
+        }
+        break;
+    }
+    fclose(fp);
+    return name;
 }
 
 int CurrentProt(uintptr_t addr) {
@@ -116,6 +144,23 @@ int main() {
         return 2;
     }
 
+    // A real module mapping starts with an ELF image. Both the magic and the program
+    // header table must be gone from the anonymized copy.
+    ElfW(Ehdr) ehdr{};
+    memcpy(ehdr.e_ident, ELFMAG, SELFMAG);
+    ehdr.e_ident[EI_CLASS] = sizeof(void*) == 8 ? ELFCLASS64 : ELFCLASS32;
+    ehdr.e_type = ET_DYN;
+    ehdr.e_phoff = sizeof(ElfW(Ehdr));
+    ehdr.e_phentsize = sizeof(ElfW(Phdr));
+    ehdr.e_phnum = 2;
+    memcpy(module_map, &ehdr, sizeof(ehdr));
+    ElfW(Phdr) phdrs[2]{};
+    phdrs[0].p_type = PT_LOAD;
+    phdrs[0].p_flags = PF_R | PF_X;
+    phdrs[1].p_type = PT_DYNAMIC;
+    memcpy(static_cast<char*>(module_map) + sizeof(ehdr), phdrs, sizeof(phdrs));
+    memcpy(fallback_map, &ehdr, sizeof(ehdr));
+
     printf("module_map=%p fallback_map=%p other_map=%p jit_map=%p "
            "(before: prot=0x%x / 0x%x / 0x%x / 0x%x)\n",
            module_map, fallback_map, other_map, jit_map,
@@ -141,6 +186,72 @@ int main() {
           other_prot == (PROT_READ | PROT_WRITE | PROT_EXEC));
     Check("ART's /memfd:jit-cache RWX mapping was left untouched",
           jit_prot == (PROT_READ | PROT_WRITE | PROT_EXEC));
+
+    // Identity scrub: an anonymous region that still opens with "\x7fELF" is the
+    // cheapest possible finding for a detector walking /proc/self/maps.
+    Check("the module mapping no longer starts with ELF magic",
+          memcmp(module_map, ELFMAG, SELFMAG) != 0);
+    Check("the fallback mapping no longer starts with ELF magic",
+          memcmp(fallback_map, ELFMAG, SELFMAG) != 0);
+    // A module's program headers stay readable: its soinfo can still be live.
+    ElfW(Phdr) kept{};
+    memcpy(&kept, static_cast<char*>(module_map) + sizeof(ElfW(Ehdr)), sizeof(kept));
+    Check("a module's program headers are kept (soinfo may still reference them)",
+          kept.p_type == PT_LOAD);
+
+    // spoof_virtual_maps(scrub_phdrs=true) is the libzygisk.so path: the image is out of
+    // the linker's solist, so its program headers go as well as its file header.
+    char self_path[128];
+    snprintf(self_path, sizeof(self_path), "/data/local/tmp/kz-phdr-probe.XXXXXX");
+    int self_fd = mkostemp(self_path, O_CLOEXEC);
+    if (self_fd < 0) {
+        snprintf(self_path, sizeof(self_path), "/tmp/kz-phdr-probe.XXXXXX");
+        self_fd = mkostemp(self_path, O_CLOEXEC);
+    }
+    if (self_fd >= 0 && ftruncate(self_fd, pg) == 0) {
+        void* self_map =
+            mmap(nullptr, pg, PROT_READ | PROT_WRITE, MAP_PRIVATE, self_fd, 0);
+        unlink(self_path);
+        close(self_fd);
+        if (self_map != MAP_FAILED) {
+            memcpy(self_map, &ehdr, sizeof(ehdr));
+            memcpy(static_cast<char*>(self_map) + sizeof(ehdr), phdrs, sizeof(phdrs));
+            spoof_virtual_maps("kz-phdr-probe", /*private_only=*/true,
+                               /*clear_write_permission=*/false, /*scrub_phdrs=*/true);
+            ElfW(Phdr) gone{};
+            memcpy(&gone, static_cast<char*>(self_map) + sizeof(ElfW(Ehdr)), sizeof(gone));
+            Check("libzygisk.so's own program headers are erased too",
+                  gone.p_type == PT_NULL && gone.p_flags == 0);
+            Check("libzygisk.so's own ELF magic is erased",
+                  memcmp(self_map, ELFMAG, SELFMAG) != 0);
+            munmap(self_map, pg);
+        }
+    } else if (self_fd >= 0) {
+        close(self_fd);
+    }
+
+    // PR_SET_VMA_ANON_NAME needs CONFIG_ANON_VMA_NAME, which every Android kernel has and
+    // a desktop kernel may not. Probe it on a scratch page instead of reporting a failure
+    // that only says the host kernel is not Android.
+    void* probe = mmap(nullptr, pg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    bool names_supported = false;
+    if (probe != MAP_FAILED) {
+        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, probe, pg, "kz-name-probe");
+        names_supported = CurrentName(reinterpret_cast<uintptr_t>(probe)) == "[anon:kz-name-probe]";
+        munmap(probe, pg);
+    }
+
+    const std::string module_name = CurrentName(reinterpret_cast<uintptr_t>(module_map));
+    const std::string other_name = CurrentName(reinterpret_cast<uintptr_t>(other_map));
+    printf("names: module='%s' other='%s'\n", module_name.c_str(), other_name.c_str());
+    if (names_supported) {
+        Check("the anonymized executable range is named like ART's JIT code cache",
+              module_name == "[anon:dalvik-jit-code-cache]");
+        Check("the unrelated RWX mapping kept its own name",
+              other_name == "[anon:art-jit-fake]");
+    } else {
+        Skip("anonymized range carries a cover name", "kernel built without CONFIG_ANON_VMA_NAME");
+    }
 
     printf("\n%s (%d failure(s))\n", g_failures == 0 ? "ALL PASS" : "FAILURES", g_failures);
     return g_failures == 0 ? 0 : 1;
