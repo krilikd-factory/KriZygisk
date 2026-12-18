@@ -20,7 +20,6 @@
 #include "jni_sig_pack.hpp"
 #include "jni_sigs.hpp"
 #include "jni_variants.hpp"
-#include "jni_variants.hpp"
 #include "logging.hpp"
 #include "maps_trim.hpp"
 #include "misc.hpp"
