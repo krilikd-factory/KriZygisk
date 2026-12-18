@@ -1,5 +1,17 @@
 # KriZygisk
 
+## v4.8
+
+- 🫥 Every mapping the custom linker makes carries a name: the image used to be the only executable region in an app's `/proc/<pid>/maps` with neither a file nor a name (read from a dump of `com.chunqiuzygiskdetector` on a OnePlus 12, 18.12.2026 — one such region in 3814 lines). Executable runs are named as ART names its JIT code cache, the rest as its data cache.
+- 🧬 The `\177ELF` identification bytes are cleared in the mapping once the image is loaded, so reading four bytes at the start of a nameless region no longer finds an object nothing loaded from a file. `e_phoff`/`e_phnum` stay, so unwinding into module code still works.
+
+---
+
+- 🫥 Каждое отображение собственного компоновщика получает имя: раньше образ был единственной исполняемой областью в `/proc/<pid>/maps` приложения без файла и без имени (по дампу `com.chunqiuzygiskdetector` на OnePlus 12 от 18.12.2026 — одна такая область на 3814 строк). Исполняемые участки называются так же, как ART называет свой JIT-кэш кода, остальные — как его кэш данных.
+- 🧬 Байты `\177ELF` в отображении стираются после загрузки образа: чтение четырёх байт в начале безымянной области больше не находит объект, который никто не загружал из файла. `e_phoff` и `e_phnum` остаются, поэтому раскрутка стека в коде модулей работает.
+
+---
+
 ## v4.4
 
 - 🧹 Unmount for excluded apps covers every mount under `/data/adb`, every `/adb` bind and every loop image mounted under `/data/adb` (metamodule images too), on KernelSU, APatch and Magisk; the clean namespace uses the same rule.
