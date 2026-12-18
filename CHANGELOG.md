@@ -9,8 +9,11 @@ GitHub release with the ZIP. The short list that root managers show is
 
 ## 🧬 KriZygisk v4.4
 
-**ColorOS and OxygenOS: OnePlus props apply on OnePlus phones with OPPO vendor fields; debug reports name the ROM.**
+**Cleaner unmount for excluded apps (every /data/adb mount and loop image, all root managers), KernelSU umount kept in step, ColorOS/OxygenOS fixes.**
 
+- 🧹 Unmount for excluded apps
+- 🔑 KernelSU unmount in step
+- 🏷 Name
 - 📱 ColorOS and OxygenOS
 - 🧪 Tested
 

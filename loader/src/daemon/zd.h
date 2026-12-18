@@ -569,6 +569,7 @@ bool zd_root_uid_granted_root(int32_t uid);
 bool zd_root_uid_should_umount(int32_t uid);
 bool zd_root_uid_is_manager(int32_t uid);
 void zd_root_take_over_umount(void);
+void zd_root_reassert_umount(void);
 /// Magisk: re-reads magisk.db and packages.list if their files changed; true when an answer
 /// may have changed (the shared cache is stale). Other roots: false.
 bool zd_root_refresh(void);

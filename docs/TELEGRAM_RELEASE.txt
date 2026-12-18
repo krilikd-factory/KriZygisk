@@ -1,14 +1,11 @@
 # KriZygisk post for the Zygisk topic of the KRILIKD FACTORY group (t.me/KRILIKD) (sent only on the owner's command).
-# Format: "@title ...", "## <emoji> Section", "- bullet", "@footer ...". Lines starting with # are skipped.
-# Keep it short: Telegram allows 1024 visible characters in a caption; bullets are dropped from the
-# end of the longest section if the post is too long (title, footer and links are always kept).
-# The workflow adds the version after "KriZygisk" itself: do not write it in @title.
-@title 🧬 KriZygisk — ColorOS и OxygenOS
+# Format: "@title 🧬 KriZygisk — чище размонтирование, ColorOS и OxygenOS
+## 🧹 Размонтирование
+- Исключённые приложения теряют все монтирования под /data/adb, привязки /adb и образы на loop под /data/adb, в том числе метамодулей — на KernelSU, APatch и Magisk
+- kernel_umount в KernelSU сначала читается и держится в выбранном при запуске состоянии: с SUSFS размонтирует ядро, иначе KriZygisk
 ## 📱 ColorOS и OxygenOS
-- Свойства OnePlus применяются и на OnePlus, у которого в полях vendor указан OPPO или realme — раньше «конфликт» и ни одной записи
-- Обычный телефон OPPO или realme по-прежнему не трогается
-## 🧾 Отчёт
-- Отладочный отчёт называет версию ColorOS/OxygenOS, сборку и модель
+- Свойства OnePlus применяются и на OnePlus с OPPO или realme в полях vendor; обычный OPPO/realme не трогается
+- Отладочный отчёт называет версию ROM, сборку и модель
 ## 🛡 Как раньше
-- Нативный код тот же, что в v4.3: шлюз exec KRILIKD, защита загрузки, все движки хуков
+- Шлюз exec KRILIKD, защита загрузки, все движки хуков
 @footer ⚠️ Только один Zygisk. С v2.7–v4.3 обновляется поверх, настройки сохраняются.

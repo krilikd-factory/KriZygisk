@@ -2,11 +2,17 @@
 
 ## v4.4
 
+- 🧹 Unmount for excluded apps covers every mount under `/data/adb`, every `/adb` bind and every loop image mounted under `/data/adb` (metamodule images too), on KernelSU, APatch and Magisk; the clean namespace uses the same rule.
+- 🔑 KernelSU `kernel_umount` is read before it is changed and the start-up choice (kernel with SUSFS, KriZygisk otherwise) is re-applied at the namespace cache, Zygote restart and system_server start.
+- 🏷 The tracer's control socket is named `krizygisk_ctl_…`.
 - 📱 ColorOS/OxygenOS: OnePlus props (safe resetprop) apply on a OnePlus whose vendor fields say OPPO or realme (was "conflicting", no writes); a plain OPPO/realme phone is still left alone.
 - 🧾 Debug report: `system.txt` names the ColorOS/OxygenOS version, build id and brand/model.
 
 ---
 
+- 🧹 Размонтирование для исключённых приложений охватывает все монтирования под `/data/adb`, все привязки `/adb` и все образы на loop под `/data/adb` (и образы метамодулей), на KernelSU, APatch и Magisk; чистое пространство имён использует то же правило.
+- 🔑 `kernel_umount` в KernelSU сначала читается, а выбор при запуске (с SUSFS — ядро, иначе KriZygisk) применяется заново при сохранении пространства имён, перезапуске Zygote и старте system_server.
+- 🏷 Управляющий сокет трассировщика называется `krizygisk_ctl_…`.
 - 📱 ColorOS/OxygenOS: свойства OnePlus (безопасный resetprop) применяются на OnePlus, у которого в полях vendor указан OPPO или realme (раньше «conflicting» и ни одной записи); обычный OPPO/realme по-прежнему не трогается.
 - 🧾 Отладочный отчёт: в `system.txt` есть версия ColorOS/OxygenOS, номер сборки и бренд/модель.
 
