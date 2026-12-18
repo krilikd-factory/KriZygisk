@@ -190,13 +190,31 @@ start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
 expect "PROCESS_ON_DENYLIST" '^flags ok 0x[0-9a-f]+ denylist'
 sh_ "magisk --sqlite \"DELETE FROM denylist WHERE package_name='$APP'\""
 
-say "KriZygisk exclusion list"
-C=/data/system_de/kzd/config.prop
-sh_ "cp $C $T/config.prop.bak 2>/dev/null; grep -v '^exclude_apps=' $C > $T/c 2>/dev/null; echo exclude_apps=$APP >> $T/c; cat $T/c > $C"
-sleep 3
+say "KriZygisk exclusion list (v4.5: the module half of it follows denylist_mode)"
+C=$WORK/config.prop
+sh_ "cp $C $T/config.prop.bak 2>/dev/null; true"
+# excl_cfg <denylist_mode> <exclude_unmount>: rewrite the three keys the exclusion rule reads
+# and leave the rest of config.prop as it is. The daemon picks a rewrite up within a second.
+excl_cfg() {
+  sh_ "grep -vE '^(exclude_apps|exclude_unmount|denylist_mode)=' $C > $T/c 2>/dev/null; printf 'exclude_apps=%s\nexclude_unmount=%s\ndenylist_mode=%s\n' $APP $2 $1 >> $T/c; cat $T/c > $C"
+  sleep 3
+}
+# What a first install writes. The app's mounts are reverted and its modules still load: the
+# case a module such as zygisk-detach needs, and the one that broke for anyone who moved over
+# from Zygisk Next and excluded Play Store there.
+excl_cfg 2 1
 start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
-if [ -z "$LINES" ]; then good "excluded app gets no module"; else bad "excluded app still ran module code"; fi
-sh_ "if [ -f $T/config.prop.bak ]; then cat $T/config.prop.bak > $C; else grep -v '^exclude_apps=' $C > $T/c; cat $T/c > $C; fi"
+expect "excluded app is on the denylist (denylist_mode=2)" '^flags ok 0x[0-9a-f]+ denylist'
+expect "excluded app's module still hooks (denylist_mode=2)" '^plt ok'
+# Mode 1 answers for this list too: reverted mounts and no module at all.
+excl_cfg 1 1
+start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
+if [ -z "$LINES" ]; then good "excluded app gets no module (denylist_mode=1)"; else bad "excluded app ran module code under denylist_mode=1"; fi
+# exclude_unmount=0 lists an app for no reason but to load no module in it, whatever the mode.
+excl_cfg 2 0
+start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
+if [ -z "$LINES" ]; then good "excluded app gets no module (exclude_unmount=0)"; else bad "excluded app ran module code with exclude_unmount=0"; fi
+sh_ "if [ -f $T/config.prop.bak ]; then cat $T/config.prop.bak > $C; else grep -vE '^(exclude_apps|exclude_unmount|denylist_mode)=' $C > $T/c; cat $T/c > $C; fi"
 
 say "status.json (K22): one JSON document of the status files"
 sh_ sh /data/adb/modules/zygisksu/diagnostics.sh json | tr -d '\r' > "$OUT/status.json"
@@ -238,6 +256,10 @@ fi
 
 say "Zygisk only (K21): zygisk_only=1, Zygote restarted: no ZN module, Zygisk modules still load"
 sh_ "grep -v '^zygisk_only=' $C > $T/c; echo zygisk_only=1 >> $T/c; cat $T/c > $C"
+# Let the daemon read the rewrite before Zygote restarts. Without the wait the restart can
+# race it, the new Zygote is injected while zygisk_only is still 0, and a ZN module loads:
+# that is why API 35 failed this check on 976386f and passed it on the next run.
+sleep 3
 adb logcat -c
 sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-3.txt" 2>&1
 if boot_wait; then
