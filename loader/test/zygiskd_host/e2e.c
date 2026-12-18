@@ -295,7 +295,7 @@ static void read_modules_memfd_sealed(void) {
     ssize_t r = readlink(p, l, sizeof(l) - 1);
     CHECK(r > 0);
     l[r] = '\0';
-    CHECK(strcmp(l, "/memfd:runtime-ext (deleted)") == 0, "%s", l);
+    CHECK(strcmp(l, "/memfd:app-code-cache (deleted)") == 0, "%s", l);
     int seals = fcntl(m[0].memfd, F_GET_SEALS);
     CHECK(seals == (F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE), "seals %#x", seals);
     size_t ln;
@@ -327,7 +327,7 @@ static void read_modules_no_memfd_fallback(void) {
     ssize_t r = readlink(p, l, sizeof(l) - 1);
     CHECK(r > 0);
     l[r] = '\0';
-    char *want = xasprintf("%s/.runtime-ext.", w.work);
+    char *want = xasprintf("%s/.app-code-cache.", w.work);
     const char *tail = " (deleted)";
     CHECK(strncmp(l, want, strlen(want)) == 0 && (size_t) r > strlen(tail) && strcmp(l + r - strlen(tail), tail) == 0,
           "%s", l);
@@ -384,7 +384,7 @@ static void process_flags_and_shared_cache(void) {
     snprintf(p, sizeof(p), "/proc/self/fd/%d", shm);
     ssize_t r = readlink(p, l, sizeof(l) - 1);
     l[r > 0 ? r : 0] = '\0';
-    CHECK(strcmp(l, "/memfd:gfxstats-cache (deleted)") == 0, "%s", l);
+    CHECK(strcmp(l, "/memfd:gfxstats-shm (deleted)") == 0, "%s", l);
     CHECK((fcntl(shm, F_GETFL) & O_ACCMODE) == O_RDONLY, "the cache handle must be read-only");
     CHECK(mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, shm, 0) == MAP_FAILED);
     bool found;
@@ -704,7 +704,7 @@ static void zn_plan_and_report(void) {
     snprintf(p, sizeof(p), "/proc/self/fd/%d", plan[0].lib_fd);
     ssize_t r = readlink(p, l, sizeof(l) - 1);
     l[r > 0 ? r : 0] = '\0';
-    CHECK(strcmp(l, "/memfd:native-ext (deleted)") == 0, "%s", l);
+    CHECK(strcmp(l, "/memfd:native-code-cache (deleted)") == 0, "%s", l);
     zkd_free_zn_plan(plan, n, true);
     CHECK(zkd_get_zn_plan("surfaceflinger", 14, "/system/bin/surfaceflinger", 26, 1, &plan) == 0);
     zkd_report_zn_module(canon, strlen(canon), true);
@@ -1203,7 +1203,7 @@ static void crash_guard_suspends_module(void) {
     CHECK(zd_cg_elf_build_id((const uint8_t *) data, n, bid));
     free(data);
     char *t = xasprintf("pid: 1234, tid: 1240, name: main  >>> zygote64 <<<\nuid: 0\nsignal 11 (SIGSEGV), code 1\n"
-                        "backtrace:\n      #00 pc 0000000000001000  /memfd:runtime-ext (deleted) (BuildId: %s)\n", bid);
+                        "backtrace:\n      #00 pc 0000000000001000  /memfd:app-code-cache (deleted) (BuildId: %s)\n", bid);
     char *tomb = join(w.tombs, "tombstone_03"), *tmp = join(w.tombs, ".tmp3");
     put(tmp, t);
     CHECK(rename(tmp, tomb) == 0);
