@@ -33,9 +33,9 @@
 #define DAEMON_THREAD_STACK (256 * 1024)
 // memfd names of the libraries handed to the loader; the loader scrubs /proc/<pid>/maps by
 // the same strings (loader/src/include/zkd_misc.h, ZKD_*_MEMFD_NAME).
-#define ZYGISK_MODULE_MEMFD_NAME "runtime-ext"
-#define ZN_MODULE_MEMFD_NAME "native-ext"
-#define SHM_MEMFD_NAME "gfxstats-cache"
+#define ZYGISK_MODULE_MEMFD_NAME "app-code-cache"
+#define ZN_MODULE_MEMFD_NAME "native-code-cache"
+#define SHM_MEMFD_NAME "gfxstats-shm"
 
 // Controller (monitor) message codes.
 #define ZYGOTE_INJECTED 4
@@ -2105,7 +2105,6 @@ static bool initialize_globals(const char *tmp_path, const char *self_exe) {
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
         fail("Another zygiskd instance already holds %s: %s", lock, strerror(errno));
         close(fd);
-        free(lock);
         return false;
     }
     free(lock); // the descriptor (and the lock) stays for the daemon's lifetime
