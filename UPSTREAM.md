@@ -832,7 +832,19 @@ logs are the device-side proof of the fix: in an excluded app the test module lo
 `flags ok 0x2 denylist` (`PROCESS_ON_DENYLIST` alone, no `PROCESS_EXCLUDED`) and then
 `plt ok getGidForName=4242 commit=1` on API 28, 30, 33, 34, 35, 36, 37.0 and 37.2. The case now
 covers all three states: `denylist_mode=2` expects the flag and a live PLT hook, `denylist_mode=1`
-and `exclude_unmount=0` expect no module lines at all.
+and `exclude_unmount=0` expect no module lines at all. Run `50340553914` passed all four on API 28,
+30, 33, 34, 35, 36, 37.0 and 37.2, and its API 34 boot log also carries `kzc-kz_test_zygisk:
+Companion process started with fd=22`, so the companion rename holds on a device too.
+
+Two timing faults in the harness itself came out of the same two runs, both of them the test's and
+neither the module's. K21 wrote `zygisk_only=1` and restarted Zygote with nothing in between, so
+the restart could beat the daemon's read of `config.prop` and a ZN module load in a Zygote that
+should have had none (API 35 on `976386f`); it now waits for the rewrite like every other config
+change here. And the boot capture read the ZN module's two lines out of logcat's default main
+buffer, which on API 34 held only the last nineteen seconds before the capture, by which time
+Zygote's own lines were evicted and the run failed for the log rather than the hook (API 34 on
+`2af0e8d`); `logcat -G 16M` before the setups keeps a whole boot, and the capture now names all
+three buffers.
 
 ## Decoupling from NyaZygisk (2026-12-18)
 
