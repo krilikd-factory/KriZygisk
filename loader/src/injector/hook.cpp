@@ -192,7 +192,11 @@ DCL_HOOK_FUNC(static int, unshare, int flags) {
     const int ret = old_unshare(flags);
     if (ret == 0 && clean_after_unshare) {
         const int post_errno = errno;
-        ZygiskContext::clean_module_mount_traces();
+        // Re-clone the cleaned mount table so copy_mnt_ns() allocates fresh contiguous
+        // mount IDs without the holes the fallback umount2() cleanup left (NyaZygisk f719d85).
+        if (ZygiskContext::clean_module_mount_traces()) {
+            (void) old_unshare(CLONE_NEWNS);
+        }
         errno = post_errno;
     }
     return ret;
@@ -317,7 +321,7 @@ ZygiskContext::ZygiskContext(JNIEnv *env, void *args)
 
 ZygiskContext::~ZygiskContext() {
     // This global pointer points to a variable on the stack.
-    // Set this to nullptr to prevent leaking local variable.
+    // Set it to nullptr to prevent leaking local variable.
     // This also disables most plt hooked functions.
     g_ctx = nullptr;
 
