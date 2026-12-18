@@ -12,10 +12,12 @@
 #include <vector>
 
 #include "elf_compat.hpp"
+#include "hide_ident.hpp"
 #include "interpose.hpp"
 #include "logging.hpp"
 #include "reloc_arch.hpp"
 #include "relocate.hpp"
+#include "vma_name.hpp"
 
 namespace linker {
 
@@ -175,6 +177,11 @@ bool Image::MapSegments(int fd, const ElfW(Ehdr) & ehdr, const std::vector<ElfW(
     map_start_ = aligned;
     map_size_ = span;
     load_bias_ = aligned - min_vaddr;
+
+    // Give the whole reservation a name before anything else can look at it (vma_name.hpp): a
+    // nameless image is the one thing in an app's maps that nothing else produces. Executable runs
+    // are renamed in SetSegmentProtections(); guard pages and data keep this one.
+    linker_vma::SetName(reinterpret_cast<void *>(map_start_), map_size_, linker_vma::kDataName);
 
     // Fill each PT_LOAD. Two strategies (see Load's `anonymous` doc):
     //   anonymous: the reservation is already private-anonymous; just make each
@@ -802,6 +809,8 @@ bool Image::SetSegmentProtections() {
                  reinterpret_cast<void *>(start), len, prot, strerror(errno));
             return false;
         }
+        // mprotect split this run into a VMA of its own; name it for what it now is.
+        linker_vma::SetName(reinterpret_cast<void *>(start), len, linker_vma::NameFor(prot));
         p = run_end;
     }
     return true;
@@ -946,6 +955,12 @@ Image *Image::Load(int fd, const char *name, bool anonymous, LoadError *err) {
 
     if (!img->MapSegments(fd, ehdr, phdrs, anonymous, err) || !img->ParseDynamic(err)) {
         return nullptr;  // ~Image unmaps whatever was mapped.
+    }
+
+    // While the segments are still writable: take the "\177ELF" out of the mapping (hide_ident.hpp).
+    // The header was checked against the file above; from here on only e_phoff and e_phnum are read.
+    if (HideElfIdent(reinterpret_cast<void *>(img->map_start_))) {
+        LOGV("linker: %s ident bytes cleared in the mapping", img->name_.c_str());
     }
 
     // Final protections (text R-X) BEFORE relocation, so ifunc resolvers the
