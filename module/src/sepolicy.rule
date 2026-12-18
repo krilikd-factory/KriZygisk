@@ -55,6 +55,20 @@ allow system_server system_server process execmem
 allow system_server system_server_tmpfs file {getattr read write map execute}
 allow system_server system_server memfd_file {getattr read write map execute}
 
+# anonymous_memory cover for injected apps. When modules keep libzygisk resident in an app,
+# the maps-spoof re-backs its segments from a per-process memfd named "jit-cache", mapped
+# shared and executable so /proc/<pid>/maps reads line for line like ART's own JIT code cache
+# (one inode, r--s and rw-s views plus an r-xs view named [anon_shmem:dalvik-jit-code-cache]).
+# memfd_create runs inside the app, so on a 5.x/6.x kernel the descriptor takes the app's own
+# domain as its memfd_file type and the executable mapping is checked against it. The ART JIT
+# memfd reaches execute through a type_transition an ordinary memfd_create does not get, so
+# without this grant the probe in clean.cpp (CoverImage::open) is refused, the cover falls back
+# to a private anonymous region that is still named dalvik-jit-code-cache, and that private,
+# named, anonymous shape is exactly what a maps scanner reads as NyaZygisk because real ART on
+# a memfd-JIT device never maps its code cache private. zygote and system_server above already
+# carry the same grant for the server_specialize path.
+allow appdomain appdomain memfd_file {getattr read write map execute}
+
 # init_agent (off by default): init and its children before execve, all u:r:init:s0, send
 # lifecycle datagrams to the monitor's abstract UNIX datagram socket, which the monitor creates
 # labelled u:r:init:s0 so nothing else needs a new type.
