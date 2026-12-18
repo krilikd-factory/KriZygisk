@@ -32,7 +32,8 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode) {
             modloader::WithImagesLocked(
                 [](void *) {
                     spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
-                                       /*clear_write_permission=*/false);
+                                       /*clear_write_permission=*/false,
+                                       /*scrub_phdrs=*/true);
                 },
                 nullptr);
         }
@@ -57,7 +58,8 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode) {
             modloader::WithImagesLocked(
                 [](void *) {
                     spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
-                                       /*clear_write_permission=*/false);
+                                       /*clear_write_permission=*/false,
+                                       /*scrub_phdrs=*/true);
                 },
                 nullptr);
         }

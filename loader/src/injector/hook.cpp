@@ -263,7 +263,8 @@ DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) 
             modloader::WithImagesLocked(
                 [](void *) {
                     spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
-                                       /*clear_write_permission=*/false);
+                                       /*clear_write_permission=*/false,
+                                       /*scrub_phdrs=*/true);
                 },
                 nullptr);
         }
