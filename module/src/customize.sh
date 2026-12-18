@@ -89,7 +89,9 @@ krz_provider() {  # module dir -> prints a short label when it is a provider
     # zygisknextsu: ZNNext loads ZN modules itself and keeps them on next to a non-Zygisk-Next zygisksu.
     rezygisk|yukizygisk|onyxzygisk|zygisksu|zygisknextsu) ;;
     # ls prints the ones that exist (and fails if any one is missing, so its output decides).
-    *) [ -n "$(ls "$1"/bin/zygiskd* "$1"/bin/*/zygiskd "$1"/bin/zygisk-ptrace* "$1"/lib*/libzygisk.so "$1"/lib*/*/libzygisk.so 2>/dev/null)" ] || return 1 ;;
+    # zygiskd/zygisk-ptrace are Zygisk Next's and ReZygisk's names, kzd/kzmon are KriZygisk's
+    # own since v4.7: both sets are matched, so a second install of either shape is still seen.
+    *) [ -n "$(ls "$1"/bin/zygiskd* "$1"/bin/*/zygiskd "$1"/bin/*/kzd "$1"/bin/zygisk-ptrace* "$1"/bin/kzd[0-9]* "$1"/bin/kzmon[0-9]* "$1"/lib*/libzygisk.so "$1"/lib*/*/libzygisk.so 2>/dev/null)" ] || return 1 ;;
   esac
   krz_n=$(sed -n 's/^name=//p' "$1/module.prop" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9 ._()-' | cut -c1-32)
   # MeowZygisk keeps ReZygisk's id (rezygisk); its name or update URL tells it apart.
@@ -328,36 +330,36 @@ mkdir "$MODPATH/bin"
 if [ "$ARCH" = "arm" ]; then mkdir "$MODPATH/lib"; else mkdir "$MODPATH/lib64"; fi
 
 if [ "$ARCH" = "x64" ]; then
-  extract "$ZIPFILE" 'bin/x86_64/zygiskd' "$MODPATH/bin" true
-  mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
+  extract "$ZIPFILE" 'bin/x86_64/kzd' "$MODPATH/bin" true
+  mv "$MODPATH/bin/kzd" "$MODPATH/bin/kzd64"
   extract "$ZIPFILE" 'lib/x86_64/libzygisk.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/x86_64/libsys_bridge.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/x86_64/libzygisk_ptrace.so' "$MODPATH/bin" true
-  mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
+  mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/kzmon64"
 elif [ "$ARCH" = "arm" ]; then
-  extract "$ZIPFILE" 'bin/armeabi-v7a/zygiskd' "$MODPATH/bin" true
-  mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd32"
+  extract "$ZIPFILE" 'bin/armeabi-v7a/kzd' "$MODPATH/bin" true
+  mv "$MODPATH/bin/kzd" "$MODPATH/bin/kzd32"
   extract "$ZIPFILE" 'lib/armeabi-v7a/libzygisk.so' "$MODPATH/lib" true
   extract "$ZIPFILE" 'lib/armeabi-v7a/libsys_bridge.so' "$MODPATH/lib" true
   extract "$ZIPFILE" 'lib/armeabi-v7a/libzygisk_ptrace.so' "$MODPATH/bin" true
-  mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace32"
+  mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/kzmon32"
 elif [ "$ARCH" = "arm64" ]; then
-  extract "$ZIPFILE" 'bin/arm64-v8a/zygiskd' "$MODPATH/bin" true
-  mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
+  extract "$ZIPFILE" 'bin/arm64-v8a/kzd' "$MODPATH/bin" true
+  mv "$MODPATH/bin/kzd" "$MODPATH/bin/kzd64"
   extract "$ZIPFILE" 'lib/arm64-v8a/libzygisk.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/arm64-v8a/libsys_bridge.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/arm64-v8a/libzygisk_ptrace.so' "$MODPATH/bin" true
-  mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
+  mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/kzmon64"
 elif [ "$ARCH" = "riscv64" ]; then
-  extract "$ZIPFILE" 'bin/riscv64/zygiskd' "$MODPATH/bin" true
-  mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
+  extract "$ZIPFILE" 'bin/riscv64/kzd' "$MODPATH/bin" true
+  mv "$MODPATH/bin/kzd" "$MODPATH/bin/kzd64"
   extract "$ZIPFILE" 'lib/riscv64/libzygisk.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/riscv64/libsys_bridge.so' "$MODPATH/lib64" true
   extract "$ZIPFILE" 'lib/riscv64/libzygisk_ptrace.so' "$MODPATH/bin" true
-  mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
+  mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/kzmon64"
 fi
 
-krz_ok "$ARCH binaries: zygiskd, libzygisk.so, ptrace injector" "бинарники $ARCH: zygiskd, libzygisk.so, ptrace-инжектор"
+krz_ok "$ARCH binaries: kzd, libzygisk.so, ptrace injector" "бинарники $ARCH: kzd, libzygisk.so, ptrace-инжектор"
 
 # A new install is a new attempt: leave the boot guard's safe mode and forget earlier failed
 # boots (the evidence of them stays in /data/adb/krizygisk/diag/prev_boot).

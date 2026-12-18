@@ -68,6 +68,12 @@ ok "MeowZygisk stop in Russian" 'grep -q ABORTED <<<"$out" && grep -q "MeowZygis
 fresh; mod weird some.id "Some Zygisk" bin/zygiskd64; inst
 ok "unknown id with a Zygisk daemon is a provider" 'grep -q ABORTED <<<"$out" && grep -q "(weird)" <<<"$out"'
 
+fresh; mod weird2 some.id "Some Zygisk" bin/kzd64; inst
+ok "unknown id with a KriZygisk daemon is a provider" 'grep -q ABORTED <<<"$out" && grep -q "(weird2)" <<<"$out"'
+
+fresh; mod weird3 some.id "Some Zygisk" bin/kzmon64; inst
+ok "unknown id with a KriZygisk monitor is a provider" 'grep -q ABORTED <<<"$out" && grep -q "(weird3)" <<<"$out"'
+
 fresh; mod odd2 other "Odd" lib64/libzygisk.so; inst
 ok "libzygisk.so marks a provider" 'grep -q ABORTED <<<"$out" && grep -q "(odd2)" <<<"$out"'
 

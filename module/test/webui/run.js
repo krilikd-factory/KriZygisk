@@ -17,7 +17,10 @@ const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 const PROP = 'version=v2.7\nmonitor_status=running\nzygote_64_status=injected\ndaemon_64_status=running\nroot_implementation=KernelSU\ndevice_kernel=6.6.66-android15-8-gabcdef\ndevice_sdk=36\ndevice_abi=arm64-v8a\nmodules_list=[{"name":"lsposed","type":"zygisk","companion":true},{"name":"znmod","type":"next","target":"surfaceflinger"}]\n';
 const MODULES = '@@NZMOD@@ lsposed\nname=LSPosed\nversion=v1.10\nauthor=LSPosed Developers\ndescription=A Riru/Zygisk module\n\nkzabi=arm64-v8a.so armeabi-v7a.so README.md\n@@NZMOD@@ znmod\nname=ZN Module\nversion=1\nauthor=someone\n';
 const WATCH_OK = 'schema=1\nwatcher_mode=inotify\nwatcher_watch_state=active\nreload_total=3\nreload_success=2\nreload_unchanged=1\nreload_error=0\ncoalesced_events_total=7\noverflow_total=0\nrewatch_total=0\nlast_result=applied\nlast_error=none\nlast_reload_monotonic_ms=123456\ngeneration=2\n';
-const MEM = 'zygisk-ptrace64 1180\nzygiskd64 1720\nzygiskd64-lsposed 650\nnot-ours 99999\nzygiskd64 x\n';
+// v4.7 names, a v4.5-v4.6 companion ("kzc-<module>", which this card used to miss), a legacy
+// pair from v4.6 and earlier, a foreign process and a non-numeric reading.
+const MEM = 'kzmon64 1180\nkzd64 1720\nkzc-lsposed 650\nnot-ours 99999\nkzd64 x\n';
+const MEM_LEGACY = 'zygisk-ptrace64 1180\nzygiskd64 1720\nzygiskd64-lsposed 650\nnot-ours 99999\n';
 const APPS = 'package:com.example.app\npackage:org.very.long.package.name.that.keeps.going.and.going.forever.app\npackage:com.shared.one\n---UIDS---\ncom.example.app 10123\norg.very.long.package.name.that.keeps.going.and.going.forever.app 10124\ncom.shared.one 10200\ncom.shared.two 10200\nandroid 1000\n';
 
 function statusOut(o) {
@@ -732,6 +735,14 @@ async function open(browser, opt) {
     let r = await p.evaluate(() => ({ sub: document.getElementById('v-subtitle').textContent, mem: document.getElementById('v-mem').textContent, memHidden: document.getElementById('v-mem').hidden }));
     ok(r.sub === 'v2.7 · KernelSU 1.0.0', 'subtitle carries the short version: ' + r.sub);
     ok(!r.memHidden && r.mem === 'KriZygisk memory: 3.5 MB · monitor 1.2 · daemon 1.7 · companions 0.6', 'memory line sums only KriZygisk processes: ' + r.mem);
+    {
+      // The same install one upgrade earlier: the processes still carry v4.6's names, so the
+      // card has to add them up the same way until the reboot replaces them.
+      const old = await open(browser, { storage: { 'krizygisk.lang': 'en' }, status: { mem: MEM_LEGACY } });
+      const t = await old.p.evaluate(() => document.getElementById('v-mem').textContent);
+      ok(t === 'KriZygisk memory: 3.5 MB · monitor 1.2 · daemon 1.7 · companions 0.6', 'v4.6 process names still add up: ' + t);
+      await old.ctx.close();
+    }
     if (!WRAPPED) {
       r = await p.evaluate(() => ({ s: shortVersion('v2.6-kri.1 (433-c58f29e-release)'), d: shortVersion('v2.7-debug'), e: shortVersion('') }));
       ok(r.s === 'v2.6-kri.1' && r.d === 'v2.7-debug' && r.e === '', 'older long versions are shortened: ' + JSON.stringify(r));

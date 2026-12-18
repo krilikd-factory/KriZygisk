@@ -9,5 +9,5 @@ if [ -z "$KSU" ] && [ -z "$APATCH" ] && command -v resetprop >/dev/null 2>&1; th
 fi
 # Safe mode (boot guard): this boot runs without Zygisk.
 { tl service_start; safe_now; } >/dev/null 2>&1 && exit 0
-for b in 64 32; do [ -x "$MODDIR/bin/zygisk-ptrace$b" ] && exec "$MODDIR/bin/zygisk-ptrace$b" stage service "$@"; done
+for b in 64 32; do [ -x "$MODDIR/bin/kzmon$b" ] && exec "$MODDIR/bin/kzmon$b" stage service "$@"; done
 exit 0

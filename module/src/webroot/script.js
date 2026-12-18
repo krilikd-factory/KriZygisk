@@ -1412,7 +1412,10 @@ function unifiedStatusCommand() {
     // processes: monitor, daemons and companions. One ps call; RSS where smaps_rollup is absent.
     'ps -A -o pid,args 2>/dev/null | while read -r pid a rest; do',
     'n=${a##*/}',
-    'case "$n" in zygisk-ptrace32|zygisk-ptrace64|zygiskd32|zygiskd64|zygiskd32-*|zygiskd64-*) ;; *) continue ;; esac',
+    // kzmon/kzd/kzc- are the names of v4.7 and later; the three that follow are what v4.6 and
+    // earlier installed, so the card still adds up right after an upgrade, before the reboot
+    // that replaces the running processes.
+    'case "$n" in kzmon32|kzmon64|kzd32|kzd64|kzc-*|zygisk-ptrace32|zygisk-ptrace64|zygiskd32|zygiskd64|zygiskd32-*|zygiskd64-*) ;; *) continue ;; esac',
     'k=$(sed -n "s/^Pss: *\\([0-9]*\\) kB/\\1/p" /proc/$pid/smaps_rollup 2>/dev/null)',
     '[ -n "$k" ] || k=$(sed -n "s/^VmRSS: *\\([0-9]*\\) kB/\\1/p" /proc/$pid/status 2>/dev/null)',
     '[ -n "$k" ] && echo "$n $k"',
@@ -1610,11 +1613,16 @@ function shortVersion(version) {
 function parseMemory(text) {
   const m = { monitor: 0, daemon: 0, companion: 0, companions: 0, total: 0 };
   for (const line of String(text || "").split("\n")) {
-    const r = /^(zygisk-ptrace(?:32|64)|zygiskd(?:32|64)(-\S+)?)\s+(\d{1,9})$/.exec(line.trim());
+    const r = /^(kzmon(?:32|64)|kzd(?:32|64)|kzc-\S+|zygisk-ptrace(?:32|64)|zygiskd(?:32|64)(?:-\S+)?)\s+(\d{1,9})$/.exec(
+      line.trim(),
+    );
     if (!r) continue;
-    const kb = Number(r[3]);
-    if (r[1].startsWith("zygisk-ptrace")) m.monitor += kb;
-    else if (r[2]) { m.companion += kb; m.companions += 1; }
+    const name = r[1];
+    const kb = Number(r[2]);
+    // A companion is "kzc-<module>", or "zygiskd<abi>-<module>" from v4.4 and earlier. The
+    // first shape is why this card read no companions at all between v4.5 and v4.6.
+    if (name.startsWith("kzmon") || name.startsWith("zygisk-ptrace")) m.monitor += kb;
+    else if (name.startsWith("kzc-") || name.includes("-")) { m.companion += kb; m.companions += 1; }
     else m.daemon += kb;
     m.total += kb;
   }

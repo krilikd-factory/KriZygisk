@@ -52,8 +52,8 @@ extern int zd_init_pid; // $ZD_INIT_PID, else 1
 #endif
 
 // ---------------------------------------------------------------------------------------------
-// Logging: the tag is the basename of argv[0] (zygiskd64, zygiskd64-<module>,
-// zygiskd-zn-companion). Release builds log Info and above, debug builds everything.
+// Logging: the tag is the basename of argv[0] (kzd64 for the daemon, kzc-<module> and kzc-zn
+// for companions). Release builds log Info and above, debug builds everything.
 
 extern const char *zd_log_tag;
 #define ZLOG(prio, ...) __android_log_print(prio, zd_log_tag, __VA_ARGS__)
