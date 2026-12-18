@@ -380,6 +380,7 @@ where `zygisk::AppSpecializeArgs` puts it.
   `/memfd:runtime-ext` instead of `/jit-cache-zygisk`, and the ZN stub slab memfd is
   `data-code-cache` instead of ART's own `jit-cache`. Our `dl.c` is C, so the names live once
   in `zkd_misc.h` (with the C++ aliases of upstream's `dl.hpp`) and as macros in `loader/src/daemon/zygiskd.c`.
+  (The three memfd names were renamed in the fingerprint-divergence pass; see below.)
   `spoof_module_maps()` matches the full `/memfd:<name>` prefixes; the old needles are dropped,
   since daemon and loader always ship and start together. `spoof_rwx_test` gains upstream's
   check that a real `/memfd:jit-cache` RWX mapping is left alone.
@@ -752,9 +753,49 @@ NyaZygisk `f719d85` (v2.7-456).
 |---|---|---|
 | Unmount coverage: every mount whose target is `/data/adb` or under it, every bind whose root is `/adb`, `/adb/...`, `/data/adb` or `/data/adb/...`, and every `/dev/block/loop*` source mounted under `/data/adb` (a metamodule image as well as a module image), for every root implementation | yes | Injector (`unmount.cpp`: `is_adb_root`, a list of `/data/adb` loop sources instead of the single `/data/adb/modules` one for KernelSU/APatch) and daemon (`mount.c`: `is_root_mount`, `find_loop_sources` as a NUL-separated list, used for the Clean namespace, its on-demand refresh and init's signatures). Host test `mountinfo_tests::unmount_covers_every_adb_path_and_loop_image`. |
 | KernelSU `kernel_umount`: read with `GET_FEATURE` before `SET_FEATURE`, skip when unsupported, forced or already as wanted; re-assert at the namespace cache, a Zygote restart and system_server start | yes | `root_impl.c` reads first (`KSU_IOCTL_GET_FEATURE`, `SUPPORTED`/`FORCED` flags as in KernelSU-Next `uapi/supercall.h`) and remembers the owner chosen at start-up: with SUSFS the kernel keeps unmounting (`zd_root_hand_umount_to_kernel`), otherwise KriZygisk does; `zd_root_reassert_umount` re-applies that choice at `CACHE_MOUNT_NAMESPACE`, `ZYGOTE_RESTART` and `SYSTEM_SERVER_STARTED_ACTION`, so a manager that flipped it back is corrected without undoing the SUSFS choice. |
-| `hook.cpp`: a second `unshare(CLONE_NEWNS)` after cleanup so the app's mount IDs come out contiguous | no | Its only purpose is to defeat a detector's check for holes in mount IDs; new detector-evasion code is not written for KriZygisk. The Clean switch before `unshare` (from `8a8e7bc`) already gives a fresh table where the daemon has one. |
+| `hook.cpp`: a second `unshare(CLONE_NEWNS)` after cleanup so the app's mount IDs come out contiguous | yes | Taken at the owner's explicit request, under rule 26 as amended in v4.3 (hiding from detectors is in scope when it costs no function, stability or device security). Only the fallback path is affected: when the daemon has no Clean namespace to hand out, `clean_module_mount_traces()` reports the mounts it removed and the cleaned table is cloned once more, so `copy_mnt_ns()` allocates fresh contiguous mount IDs without the holes the fallback `umount2()` cleanup left. Where the Clean switch before `unshare` (from `8a8e7bc`) succeeds, the table already comes from the daemon and this path does not run. |
 
 Branding: the tracer's abstract control socket is named `krizygisk_ctl_<pid>_<n>` (was `nyazygisk_ctl_...`). The work directory `/data/system_de/nyazygisk` keeps its name: saved settings and AutoSystemBoost's status reader depend on it, and moving it needs a migration in both modules.
+
+## Fingerprint divergence from NyaZygisk (2026-12-18)
+
+Owner request after a 春秋 Native Check-Eros report flagged "memory mapping characteristics
+consistent with NyaZygisk" on his device. KriZygisk had ported NyaZygisk's concealment set
+verbatim, the `32d89ac` names included, so its maps carried upstream's exact fingerprint. The
+mechanisms stay; what a fork-specific scan can key on changes. The check methods cited below
+follow the detector's own public problem-solution document (v4.6.6: fork-specific scans over
+anonymous segment names, symbol remnants and injection traces, plus mount-ID gap and ctime
+checks). The detector is closed-source, so none of this is verified against it.
+
+| Change | Detail |
+|---|---|
+| Module memfd names | `runtime-ext` → `app-code-cache`, `native-ext` → `native-code-cache` (`zkd_misc.h`, `zygiskd.c`; the `/.<name>.` fallback prefixes follow). The new set keeps the ART `<x>-code-cache` family style and matches no stock mapping, so the maps scrub prefixes stay exact and cannot touch a real ART cache. Old needles are not kept (same trade as upstream's `32d89ac`): after a hot install and soft reboot the running Zygote keeps the previous libzygisk, whose scrub set does not know the new names, so module mappings of apps forked in that window are not anonymized until Zygote restarts or the phone reboots. |
+| Shared flag cache memfd | `gfxstats-cache` → `gfxstats-shm` (daemon-side only; the loader never matches it). |
+| Tracer reply socket | `zygisk-ptrace ctl`'s abstract reply socket `krizygisk_ctl_<pid>_<n>` → `kzctl_<pid>_<n>`. It lives only while a manual ctl command waits for its answer, but it carried the substring "zygisk" into `/proc/net/unix`. The monitor answers the sender's address, so the name is cosmetic. |
+| ZN stub slab memfd | Kept as `data-code-cache`: that is ART's own name for its JIT data cache, not a NyaZygisk fingerprint; renaming it would make the mapping more visible, not less. |
+| Mount-ID and ctime checks | Covered by ported upstream behaviour: the re-`unshare` after fallback cleanup (the v4.4 row above) keeps mount IDs contiguous in the fallback path, the Clean switch covers the rest, and the fallback mountinfo read goes through `/proc/self/task/<tid>/mountinfo`, leaving the tgid inode's ctime untouched. |
+
+Considered and not done:
+
+- Obfuscating the compiled-in work-directory string (`/data/system_de/nyazygisk`) and
+  `libzygisk.so`: both must exist decoded in memory at run time, so obfuscation hides them from
+  a static scan of the file, not from a runtime memory scan. The directory keeps its inherited
+  name by owner decision (see Identity).
+- Renaming exported Zygisk API symbols: it would break every module.
+- Replacing the anonymous spoof mappings with file-backed lookalikes: no evidence the current
+  form is what the detector keys on, and the change is structural and risky for no proven gain.
+- Per-boot randomized memfd names: needs the maps scrub to match by descriptor or dev:inode
+  instead of compiled prefixes; deferred as its own change.
+- The repository is public: any static name chosen here is visible to detector authors, so the
+  renames break equality with NyaZygisk's documented set and nothing more. A KriZygisk-specific
+  scan can learn them tomorrow.
+- The detector's "Third-party kernel" row is about `uname`/SUSFS on the KRILIKD kernel, outside
+  this module's scope.
+
+Verified here: the host-test expectations that name the old strings were updated with them
+(`zygiskd_host` `test_cg.c`, `e2e.c`; `spoof_rwx_test.cpp` comments). Not done here: the build,
+the host-test runs and any device validation — CI runs the first two; the phone check is the
+owner's.
 
 ## Updating the hook engines (manual workflow)
 
