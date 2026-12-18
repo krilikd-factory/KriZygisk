@@ -111,7 +111,7 @@ int zkd_connect(uint8_t retry) {
         }
         close_keep_errno(fd);
         if (retry) {
-            LOGW("retrying to connect to zygiskd, sleep 1s");
+            LOGW("retrying to connect to the daemon, sleep 1s");
             sleep(1);
         }
     }
@@ -122,7 +122,7 @@ int zkd_connect(uint8_t retry) {
 bool zkd_ping_heartbeat(void) {
     int fd = zkd_connect(5);
     if (fd == -1) {
-        PLOGE("connecting to zygiskd");
+        PLOGE("connecting to the daemon");
         return false;
     }
     zkd_write_u8(fd, ZKD_PING_HEARTBEAT);
@@ -173,7 +173,7 @@ static void map_shared_memory(void) {
     if (mapped != MAP_FAILED) {
         g_shm_base = (struct zkd_shm_flags *) mapped;
         g_shm_size = size;
-        LOGV("zygiskd: mapped shared memory cache for ProcessFlags");
+        LOGV("daemon: mapped shared memory cache for ProcessFlags");
     } else {
         PLOGE("mmap shared memory cache");
         memset(&g_sock_key, 0, sizeof(g_sock_key));

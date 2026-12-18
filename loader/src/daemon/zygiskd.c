@@ -22,6 +22,7 @@
 
 #include "zd.h"
 #include "../include/zkd_shm.h" // shared-memory layout (loader/src/common/daemon.c reads it)
+#include "../include/zkd_misc.h" // ZKD_DAEMON_BIN_BASE, the module memfd names
 
 #define AID_SYSTEM 1000
 #define WORKER_POOL_MIN 1
@@ -915,7 +916,7 @@ static bool refresh_modules(void) {
 // ---------------------------------------------------------------------------------------------
 // Companions
 
-static const char *daemon_exe_path(void) { return g_self_exe ? g_self_exe : "zygiskd"; }
+static const char *daemon_exe_path(void) { return g_self_exe ? g_self_exe : ZKD_DAEMON_BIN_BASE; }
 
 // Spawns this binary as a companion holding one end of a socket pair, sends `setup`, and waits
 // for the 1-byte answer. Returns the daemon's end (answer 1), -1 (answer 0: no entry point) or
@@ -2110,7 +2111,7 @@ static bool initialize_globals(const char *tmp_path, const char *self_exe) {
         return false;
     }
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
-        fail("Another zygiskd instance already holds %s: %s", lock, strerror(errno));
+        fail("Another daemon instance already holds %s: %s", lock, strerror(errno));
         close(fd);
         free(lock);
         return false;
@@ -2167,7 +2168,7 @@ static int daemon_run(const char *tmp_path, const char *self_exe) {
     }
     spawn_config_watcher();
     if (guard_on) {
-        if (!zd_thread(crash_guard_thread, guard, DAEMON_THREAD_STACK, "zygiskd-crash-guard")) {
+        if (!zd_thread(crash_guard_thread, guard, DAEMON_THREAD_STACK, "kzd-crash-guard")) {
             LOGW("Crash guard: cannot start: %s", strerror(errno));
             zd_cg_state_free(&guard->state);
             free(guard);
@@ -2178,7 +2179,7 @@ static int daemon_run(const char *tmp_path, const char *self_exe) {
     }
     // Bounded, elastic pool: a stalled client never blocks accept(), a burst never exhausts
     // thread limits, an idle daemon keeps one parked worker.
-    struct zd_pool *pool = zd_pool_new("zygiskd-worker", WORKER_POOL_MIN, WORKER_POOL_SIZE,
+    struct zd_pool *pool = zd_pool_new("kzd-worker", WORKER_POOL_MIN, WORKER_POOL_SIZE,
                                        WORKER_QUEUE_CAPACITY, WORKER_IDLE_TIMEOUT_MS,
                                        DAEMON_THREAD_STACK, release_free_memory, handle_connection, NULL);
     // Start-up (module scan, memfds, status files) is done: return what it freed.

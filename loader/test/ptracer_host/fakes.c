@@ -8,7 +8,7 @@
 //   /system/bin/app_process64   "Zygote": records that it runs, then waits to be killed.
 //   /system/bin/stub_zygote     An intermediate process (as on some ROMs): forks and execs
 //                               /system/bin/app_process64 --zygote, stays its parent.
-//   /mod/bin/zygiskd64          "Daemon": records that it runs, then waits.
+//   /mod/bin/kzd64          "Daemon": records that it runs, then waits.
 //
 // Commands for /init:
 //   spawn NAME PATH [ARG...]    fork, exec PATH with ARGs (argv[0] = PATH), remember the pid
@@ -205,7 +205,7 @@ int main(int argc, char **argv) {
     if (strcmp(name, "init") == 0) return init_main();
     if (strcmp(name, "app_process64") == 0) return zygote_main(argc, argv);
     if (strcmp(name, "stub_zygote") == 0) return stub_main();
-    if (strcmp(name, "zygiskd64") == 0) return daemon_main();
+    if (strcmp(name, "kzd64") == 0) return daemon_main();
     fprintf(stderr, "fakes: unknown role %s\n", name);
     return 1;
 }

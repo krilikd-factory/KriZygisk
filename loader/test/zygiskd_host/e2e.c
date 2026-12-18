@@ -1,5 +1,5 @@
 // End-to-end cases (new with the C port; the Rust suite had none): the whole daemon, built
-// for the host, runs as `zygiskd64 --workdir <dir>` against a temporary /data tree, and is
+// for the host, runs as `kzd64 --workdir <dir>` against a temporary /data tree, and is
 // driven by the loader's own client (loader/src/common/daemon.c) as the injector drives it.
 // Real companions are spawned from a real test module (testmod.c). Magisk and pm are small
 // shell scripts on PATH, so the root-implementation paths run real child processes too.
@@ -131,7 +131,7 @@ static pid_t run_daemon(struct world *w, const char *arg1, const char *arg2) {
         setenv("ZD_LOG", w->log, 1);
         char *path = xasprintf("%s/bin:%s", w->root, getenv("PATH") ? getenv("PATH") : "/usr/bin:/bin");
         setenv("PATH", path, 1);
-        execl(getenv("ZD_DAEMON"), "zygiskd64", arg1, arg2, (char *) NULL);
+        execl(getenv("ZD_DAEMON"), "kzd64", arg1, arg2, (char *) NULL);
         _exit(127);
     }
     return pid;
@@ -269,9 +269,9 @@ static void startup_reports_and_status_files(void) {
     free(t);
     char *lock = join(w.work, "daemon64.lock");
     CHECK(path_exists(lock));
-    CHECK(has_log(&w, "I zygiskd64: Welcome to KriZygisk ("));
-    CHECK(has_log(&w, "I zygiskd64: Current root implementation: Magisk"));
-    CHECK(has_log(&w, "I zygiskd64: Loading module `modA`..."));
+    CHECK(has_log(&w, "I kzd64: Welcome to KriZygisk ("));
+    CHECK(has_log(&w, "I kzd64: Current root implementation: Magisk"));
+    CHECK(has_log(&w, "I kzd64: Loading module `modA`..."));
     CHECK(has_log(&w, "//cp64.sock"), "socket path as before (work dir + \"/\" + \"/cp64.sock\")");
     struct stat st;
     char *sock = join(w.work, "cp64.sock");
@@ -403,7 +403,7 @@ static void process_flags_and_shared_cache(void) {
     CHECK(f == (base | F_EXCLUDED), "exclude_unmount=0: %#x", f);
     f = zkd_get_process_flags(10088);
     CHECK(f == (base | F_ON_DENYLIST | F_EXCLUDED), "denylist_mode=1: %#x", f);
-    CHECK(has_log(&w, "I zygiskd64: denylist_mode is now 1"));
+    CHECK(has_log(&w, "I kzd64: denylist_mode is now 1"));
     // denylist_mode=1 answers for the exclusion list too: unmounted and no module loads.
     put(tmp, "exclude_apps=com.example.alpha\nexclude_unmount=1\ndenylist_mode=1\n");
     CHECK(rename(tmp, w.cfg) == 0);
@@ -474,7 +474,7 @@ static void unread_magisk_db_is_not_cached(void) {
     // The daemon caches after it answered: wait for it.
     struct shm_gone g = {shm, 10077};
     CHECK(wait_for(3000, shm_there, &g), "the answer after magisk.db was read is not cached");
-    CHECK(has_log(&w, "W zygiskd64: magisk.db unreadable; keeping the last answers"));
+    CHECK(has_log(&w, "W kzd64: magisk.db unreadable; keeping the last answers"));
     close(shm);
     free(fails), free(db), free(ws);
     stop(&w);
@@ -498,7 +498,7 @@ static void report_module_loads_writes_status(void) {
     char *t = get(ms), *want = xstrdup("schema=1\nreporter=app\nmodule=modA|dlopen_failed\n"); // no mem line: not loaded
     CHECK(t && strcmp(t, want) == 0, "%s", t);
     free(t), free(want);
-    CHECK(has_log(&w, "W zygiskd64: Module `modA` did not load in app: dlopen_failed"));
+    CHECK(has_log(&w, "W kzd64: Module `modA` did not load in app: dlopen_failed"));
     uint32_t f = zkd_get_process_flags(10050);
     CHECK(!(f & F_WANT_REPORT), "still asking for a report: %#x", f);
     free(ms);
@@ -518,7 +518,7 @@ static void report_module_loads_names_the_reject_cause(void) {
         const uint8_t codes[] = {causes[i]};
         CHECK(zkd_report_module_loads("app", names, codes, NULL, 1));
         char *want = xasprintf("schema=1\nreporter=app\nmodule=modA|%s\n", words[i]);
-        char *line = xasprintf("W zygiskd64: Module `modA` did not load in app: %s", words[i]);
+        char *line = xasprintf("W kzd64: Module `modA` did not load in app: %s", words[i]);
         char *t = get(ms);
         CHECK(t && strcmp(t, want) == 0, "%s", t);
         CHECK(has_log(&w, line), "%s", line);
@@ -540,9 +540,9 @@ static void report_module_loads_notes_once(void) {
     start(&w);
     char *ev = join(w.cfgdir, "events.log");
     const char *names[] = {"modA"};
-    const char *log_dl = "W zygiskd64: Module `modA` did not load in app: dlopen_failed";
+    const char *log_dl = "W kzd64: Module `modA` did not load in app: dlopen_failed";
     const char *ev_dl = " module modA did not load in app: dlopen_failed\n";
-    const char *log_ne = "W zygiskd64: Module `modA` did not load in app: no_entry";
+    const char *log_ne = "W kzd64: Module `modA` did not load in app: no_entry";
     const uint8_t seq[] = {ZKD_LOAD_DLOPEN_FAILED, ZKD_LOAD_DLOPEN_FAILED, ZKD_LOAD_NO_ENTRY, ZKD_LOAD_SKIPPED,
                            ZKD_LOAD_NO_ENTRY, ZKD_LOAD_LOADED, ZKD_LOAD_DLOPEN_FAILED};
     // expected count of dlopen_failed / no_entry lines after each report
@@ -694,8 +694,8 @@ static void untrusted_peer_is_refused(void) {
     int st;
     waitpid(c, &st, 0);
     CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "child failed");
-    CHECK(has_log(&w, "W zygiskd64: ReadModulesUid: rejecting request from untrusted peer Some(10123)"));
-    CHECK(has_log(&w, "W zygiskd64: GetProcessFlags: rejecting request from non-root peer Some(10123)"));
+    CHECK(has_log(&w, "W kzd64: ReadModulesUid: rejecting request from untrusted peer Some(10123)"));
+    CHECK(has_log(&w, "W kzd64: GetProcessFlags: rejecting request from non-root peer Some(10123)"));
     stop(&w);
 }
 
@@ -739,7 +739,7 @@ static void zygisk_only_empties_zn_plan(void) {
     put(w.cfg, "zygisk_only=1\n");
     struct zkd_zn_plan_entry *plan;
     CHECK(zkd_get_zn_plan("zygote64", 8, "/system/bin/app_process64", 25, 1, &plan) == 0);
-    CHECK(has_log(&w, "I zygiskd64: Zygisk only: no ZN module for zygote64"));
+    CHECK(has_log(&w, "I kzd64: Zygisk only: no ZN module for zygote64"));
     put(w.cfg, "zygisk_only=0\n");
     size_t n = zkd_get_zn_plan("zygote64", 8, "/system/bin/app_process64", 25, 1, &plan);
     CHECK(n == 1, "plan %zu", n);
@@ -1135,7 +1135,7 @@ static void companion_roundtrip(void) {
     CHECK(count_procs(w.daemon, "kzc-modA") == 1, "companion arg0");
     CHECK(has_log(&w, "I kzc-modA: Companion process started with fd="));
     CHECK(zkd_connect_companion(7) < 0, "index out of range");
-    CHECK(has_log(&w, "W zygiskd64: Module index 7 is out of range (2)"));
+    CHECK(has_log(&w, "W kzd64: Module index 7 is out of range (2)"));
     free(a), free(b);
     stop(&w);
 }
@@ -1165,7 +1165,7 @@ static void zn_companion_and_broker(void) {
     int sv2[2];
     CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv2) == 0);
     CHECK(!zkd_register_zn_companion_broker(lib, strlen(lib), sv2[0]), "a stream broker was accepted");
-    CHECK(has_log(&w, "I zygiskd64: Registered ZN companion broker for `"));
+    CHECK(has_log(&w, "I kzd64: Registered ZN companion broker for `"));
     free(a), free(b), free(lib);
     stop(&w);
 }
@@ -1186,7 +1186,7 @@ static void refresh_and_zygote_restart(void) {
     CHECK(c);
     zkd_free_modules(m, n, true);
     CHECK(zkd_get_process_flags(10060) & F_WANT_REPORT, "a refresh asks for a report again");
-    CHECK(has_log(&w, "I zygiskd64: Module snapshot refreshed: 3 module(s) ["));
+    CHECK(has_log(&w, "I kzd64: Module snapshot refreshed: 3 module(s) ["));
     char buf[8192];
     ssize_t r;
     bool second = false;
@@ -1199,7 +1199,7 @@ static void refresh_and_zygote_restart(void) {
     char *t = get(state);
     CHECK(strcmp(t, "\n") == 0, "%s", t);
     free(t), free(state);
-    CHECK(has_log(&w, "I zygiskd64: Zygote restarted, dropping companions, resetting mount namespaces, and rescanning modules."));
+    CHECK(has_log(&w, "I kzd64: Zygote restarted, dropping companions, resetting mount namespaces, and rescanning modules."));
     stop(&w);
 }
 
@@ -1224,7 +1224,7 @@ static void crash_guard_suspends_module(void) {
     n = zkd_read_modules(10123, &m);
     CHECK(n == 1 && strcmp(m[0].name, "modB") == 0, "a suspended module is still served");
     zkd_free_modules(m, n, true);
-    CHECK(has_log(&w, "W zygiskd64: Crash guard: `modA` crashed Zygote or system_server; suspended until reboot"));
+    CHECK(has_log(&w, "W kzd64: Crash guard: `modA` crashed Zygote or system_server; suspended until reboot"));
     free(t), free(tomb), free(tmp), free(ms), free(cg);
     stop(&w);
 }
@@ -1282,7 +1282,7 @@ static void bad_requests_fail_closed(void) {
     size_t n = zkd_read_modules(10123, &m);
     CHECK(n == 2, "the daemon did not survive");
     zkd_free_modules(m, n, true);
-    CHECK(has_log(&w, "W zygiskd64: Error handling connection: Invalid daemon action code: 200"));
+    CHECK(has_log(&w, "W kzd64: Error handling connection: Invalid daemon action code: 200"));
     stop(&w);
 }
 
@@ -1295,7 +1295,7 @@ static int run_wait(struct world *w, const char *a1, const char *a2, char *out, 
         dup2(p[1], 2);
         setenv("ZD_ROOT", w->root, 1);
         setenv("ZD_LOG", w->log, 1);
-        execl(getenv("ZD_DAEMON"), "zygiskd64", a1, a2, (char *) NULL);
+        execl(getenv("ZD_DAEMON"), "kzd64", a1, a2, (char *) NULL);
         _exit(127);
     }
     close(p[1]);
@@ -1318,10 +1318,10 @@ static void command_line_and_single_instance(void) {
     CHECK(strcmp(out, "error: unknown argument 'bogus'\n") == 0, "%s", out);
     CHECK(run_wait(&w, "--workdir", NULL, out, sizeof(out)) == 1);
     CHECK(run_wait(&w, "companion", "x", out, sizeof(out)) == 0);
-    CHECK(has_log(&w, "E zygiskd64: Companion: Invalid file descriptor provided."));
+    CHECK(has_log(&w, "E kzd64: Companion: Invalid file descriptor provided."));
     start(&w);
     CHECK(run_wait(&w, "--workdir", w.work, out, sizeof(out)) == 0);
-    CHECK(has_log(&w, "E zygiskd64: Zygiskd daemon failed: Another zygiskd instance already holds"));
+    CHECK(has_log(&w, "E kzd64: Zygiskd daemon failed: Another daemon instance already holds"));
     struct zkd_module *m;
     size_t n = zkd_read_modules(10123, &m);
     CHECK(n == 2, "the first daemon was disturbed");

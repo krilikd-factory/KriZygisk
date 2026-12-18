@@ -144,7 +144,7 @@ Settings are stored in `/data/system_de/kzd/config.prop` and apply to apps start
 A first install writes the concealment keys to a new `config.prop`; an update keeps your saved settings, and a key missing from `config.prop` means off (except the three noted below, whose default is on). Why the first two stay on until a phone measurement says otherwise: [docs/perf](docs/perf/README.md#why-the-defaults-stay-as-they-are-k14).
 
 - **Anonymous memory** (`anonymous_memory=1`) turns module mappings in `/proc/self/maps` into anonymous ones. If the system UI fails to start or the card shows `🛰️ Monitor ❌`, turn it off first.
-  - The replacement is cut from a memfd named `jit-cache`, so the segments of one image share one inode and the executable one stays file-backed, which is the shape ART's own JIT cache has (`runtime/jit/jit_memory_region.cc`). A policy that refuses an executable memfd mapping is found before anything is published and the old anonymous replacement is used instead. `memfd_cover=0` in `config.prop` forces that path; there is no WebUI switch, because the cover is the better shape wherever it is allowed and falls back by itself where it is not.
+  - The replacement is cut from a memfd named `jit-cache`: one memfd for the whole process, mapped `MAP_SHARED`, with a VMA name on the executable view only, which is line for line the shape ART's own JIT cache has in `/proc/<pid>/maps` (`runtime/jit/jit_memory_region.cc`; the lines it was matched against are in `UPSTREAM.md`). A policy that refuses an executable memfd mapping is found before anything is published and the old anonymous replacement is used instead. `memfd_cover=0` in `config.prop` forces that path; there is no WebUI switch, because the cover is the better shape wherever it is allowed and falls back by itself where it is not.
 - **Custom linker** (`custom_linker=1`) loads modules with the built-in ELF loader, so they never enter the system linker's solist. It falls back to the system linker when needed.
 - **Release init after boot** (`detach_init_after_boot=1`): once Zygote and system_server are up, the monitor stops tracing init and watches the injected Zygote through a pidfd; if Zygote restarts, init is traced again. Not used with the exec gate.
 - **DenyList apps** (`denylist_mode=2`, the default even when absent) and **Unmount for excluded apps** (`exclude_unmount=1`, also on when absent) are written out so the WebUI shows them: both lists have their mounts reverted and keep loading Zygisk modules.
@@ -183,6 +183,24 @@ The daemon decides once per boot and writes `kernel_hiding.status`; the WebUI sh
 | `off` | KriZygisk unmounts itself and turns `kernel_umount` off, as before |
 
 APatch and Magisk always keep KriZygisk's own unmounting. The setting applies after a reboot.
+
+## 🪪 Its own names
+
+Up to v4.6 the two installed programs were called `zygiskd` and `zygisk-ptrace`. Those are Zygisk Next's own names, and ReZygisk kept them when it forked it, so one running process matched both projects — which is exactly what Zygisk Detector 1.3.7 printed on a KriZygisk phone: the same PID listed as a candidate for Zygisk Next *and* for ReZygisk, ownership unconfirmed. Nothing outside this repository ever read those names; a root manager needs the module id and directory, not the name of the monitor.
+
+From v4.7 they are KriZygisk's own, and everything derived from a name follows:
+
+| What | Up to v4.6 | From v4.7 |
+|:---|:---|:---|
+| Daemon | `bin/zygiskd64` / `zygiskd32` | `bin/kzd64` / `kzd32` |
+| Monitor | `bin/zygisk-ptrace64` / `zygisk-ptrace32` | `bin/kzmon64` / `kzmon32` |
+| Daemon log tag | `zygiskd64` | `kzd64` |
+| Injector and monitor log tag | `zygisk-core64` | `kzcore64` |
+| Daemon thread names | `zygiskd-worker`, `zygiskd-crash-guard`, `zygiskd-cfgwatc` | `kzd-worker`, `kzd-crash-guard`, `kzd-cfgwatch` |
+
+`strings` over every binary in the ZIP now matches none of `zygiskd`, `zygisk-ptrace`, `zygisk-core`, `nyazygisk` or `rezygisk`. The installer and the diagnostics still look for the old names in *other* modules, because that is how a foreign Zygisk provider is detected. An update over v4.6 still finds and stops the monitor running under the old name, so a hot install needs no reboot for this.
+
+The module id and its directory stay `zygisksu` — managers and Zygisk modules do read those, and changing them would break both. Whether the two candidate lines disappear has to be read off a phone; what is checked here is that the names are gone.
 
 ## 🚪 KRILIKD exec gate
 

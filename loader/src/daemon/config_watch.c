@@ -461,7 +461,7 @@ struct zd_watcher *zd_watch_spawn(const char *config, const char *list, const ch
         free(w);
         return NULL;
     }
-    pthread_setname_np(w->thread, "zygiskd-cfgwatc");
+    pthread_setname_np(w->thread, "kzd-cfgwatch");
     return w;
 }
 

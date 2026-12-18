@@ -47,9 +47,10 @@ androidComponents.onVariants { variant ->
     val variantCapped = variant.name.capitalizeUS()
     val buildTypeLowered = variant.buildType?.lowercase()
 
-    // zygiskd (C, loader/src/daemon, built by :loader as libzygiskd.so) ships as
-    // bin/<abi>/zygiskd, stripped, with a gnu-debuglink to symbols/<variant>/<abi>/zygiskd.debug
-    // and its build id - what the Rust daemon's build did.
+    // The daemon (C, loader/src/daemon, built by :loader as libzygiskd.so) ships as
+    // bin/<abi>/kzd, stripped, with a gnu-debuglink to symbols/<variant>/<abi>/kzd.debug and
+    // its build id - what the Rust daemon's build did. The name in the ZIP matters because
+    // --add-gnu-debuglink writes it into the shipped binary, where `strings` reads it.
     val daemonDir = layout.buildDirectory.dir("intermediates/zygiskd/$variantLowered")
     val daemonSymbols = layout.buildDirectory.dir("symbols/$variantLowered")
     val loaderLibs = project(":loader").layout.buildDirectory
@@ -67,14 +68,14 @@ androidComponents.onVariants { variant ->
             check(abis.isNotEmpty()) { "libzygiskd.so was not built" }
             abis.forEach { abiDir ->
                 val out = daemonDir.get().dir(abiDir.name).asFile.apply { mkdirs() }
-                File(abiDir, "libzygiskd.so").copyTo(File(out, "zygiskd"), overwrite = true)
-                val symbol = daemonSymbols.get().file("${abiDir.name}/zygiskd.debug").asFile
+                File(abiDir, "libzygiskd.so").copyTo(File(out, "kzd"), overwrite = true)
+                val symbol = daemonSymbols.get().file("${abiDir.name}/kzd.debug").asFile
                 symbol.parentFile.mkdirs()
                 fun run(vararg args: String) =
                     providers.exec { workingDir = out; commandLine(*args) }.result.get().assertNormalExitValue()
-                run(objcopy, "--only-keep-debug", "zygiskd", symbol.absolutePath)
-                run(strip, "--strip-all", "-R", ".comment", "-R", ".riscv.attributes", "-R", ".ARM.attributes", "zygiskd")
-                run(objcopy, "--add-gnu-debuglink=${symbol.absolutePath}", "zygiskd")
+                run(objcopy, "--only-keep-debug", "kzd", symbol.absolutePath)
+                run(strip, "--strip-all", "-R", ".comment", "-R", ".riscv.attributes", "-R", ".ARM.attributes", "kzd")
+                run(objcopy, "--add-gnu-debuglink=${symbol.absolutePath}", "kzd")
             }
         }
     }
@@ -126,7 +127,7 @@ androidComponents.onVariants { variant ->
         }
         into("bin") {
             from(daemonDir)
-            include("**/zygiskd")
+            include("**/kzd")
         }
         into("lib") {
             from(project(":loader").layout.buildDirectory.dir("intermediates/stripped_native_libs/$variantLowered/strip${variantCapped}DebugSymbols/out/lib"))

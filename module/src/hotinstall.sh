@@ -9,5 +9,5 @@ if [ -f "$MODDIR/.hot_upgrade" ]; then
   touch "$MODDIR/.apply_pending"
   exit 0
 fi
-for b in 64 32; do [ -x "$MODDIR/bin/zygisk-ptrace$b" ] && exec "$MODDIR/bin/zygisk-ptrace$b" stage hotinstall "$@"; done
+for b in 64 32; do [ -x "$MODDIR/bin/kzmon$b" ] && exec "$MODDIR/bin/kzmon$b" stage hotinstall "$@"; done
 exit 0

@@ -482,7 +482,7 @@ static void finish_executable(const MapRange &r) {
                             reinterpret_cast<char *>(r.start + size));
 }
 
-// A memfd that backs one contiguous run of a covered image, in place of anonymous memory.
+// The memfd that backs every covered mapping in this process, in place of anonymous memory.
 //
 // Anonymizing a mapping takes its path away, and v4.4 gave the result a cover name. Neither
 // answers what a scan actually reads. On Android 10 and later ART's JIT code cache is a memfd
@@ -492,71 +492,130 @@ static void finish_executable(const MapRange &r) {
 // mapping is therefore the anomaly whatever it is called, and naming one after the JIT cache
 // claims to be a thing that on such a device is never anonymous.
 //
-// With memfd_cover on, the replacement is cut from a memfd of that same name: every segment of
-// one run shares one inode at the offset its address gives, which is the shape ART's own dual
-// view has. Executing from a process's own memfd is what the JIT does, so the policy rule this
-// needs is the one ART needs (the ZN stub slab in zn_hook.cpp already relies on it). Where a
-// policy refuses it anyway, open() finds out before anything is published and every range
-// falls back to the anonymous path with no change in behaviour.
+// v4.7 matches the shape /proc/<pid>/maps actually shows for that cache. From a clean app on
+// a OnePlus device running Android 16 (its own JIT region, inode 78610):
+//
+//     48363000-4a363000 r--s 00000000 00:01 78610  /memfd:jit-cache (deleted)
+//     4a363000-4c363000 r-xs 02000000 00:01 78610  [anon_shmem:dalvik-jit-code-cache]
+//   70d0e4b000-70d2e4b000 rw-s 00000000 00:01 78610  /memfd:jit-cache (deleted)
+//   70d7ff4000-70d9ff4000 rw-s 02000000 00:01 78610  /memfd:jit-cache (deleted)
+//
+// Three things in it that v4.6's cover got wrong, and this one follows:
+//   - One inode for the whole process, not one per run. The cover is a single memfd held for
+//     the process's life, so a scan that counts inodes under this name sees one more than a
+//     clean process has, not one per image covered.
+//   - MAP_SHARED, not MAP_PRIVATE: every view ART has of that inode is "s". A private view of
+//     a memfd is a combination ART never produces.
+//   - The executable view carries a PR_SET_VMA_ANON_NAME, which a kernel that supports naming
+//     shmem renders as "[anon_shmem:<name>]" - the line above is what that looks like. v4.6
+//     left it out on the belief that prctl refuses a file-backed mapping; that line is the
+//     proof it does not. The read-only and writable views carry no name, as ART's do not.
+// Data offsets start at 0 and executable ones at kCoverExecRegion, because ART's executable
+// view sits in the upper half of the capacity it reserved (02000000 above) and never at 0.
+// The file is sparse: the pages between are never touched and cost nothing.
+//
+// Executing from a process's own memfd is what the JIT does, so the policy rule this needs is
+// the one ART needs (the ZN stub slab in zn_hook.cpp already relies on it). Where a policy
+// refuses it anyway, the probe in open() finds out before anything is published and every
+// range falls back to the anonymous path with no change in behaviour.
+//
+// The cost, stated plainly: the fd stays open and the mapping is shared, so the bytes keep a
+// writable alias - which is exactly what the rw-s lines above are for ART's own code cache,
+// and only reachable through a descriptor private to this process.
 class CoverImage {
 public:
+    // Where executable reservations start, and half of what ART reserves by default; the
+    // device line above has the executable view at this offset.
+    static constexpr off_t kCoverExecRegion = 32 << 20;
+
+    // One per process. The injector covers maps only at zygote preload and at specialization,
+    // both of which run before the process has threads of its own, so the cursors below need
+    // no lock.
+    static CoverImage &instance() {
+        static CoverImage cover;
+        return cover;
+    }
+
+    bool ready() {
+        if (!tried_) {
+            tried_ = true;
+            usable_ = open();
+        }
+        return usable_;
+    }
+
+    int fd() const { return fd_; }
+
+    // Hands out `size` bytes for a mapping that will end up executable or not, and grows the
+    // file to cover them. Executable and non-executable reservations come from their own
+    // regions, so the two never share a page.
+    bool reserve(size_t size, bool exec, off_t *off) {
+        if (fd_ < 0 || size == 0) return false;
+        off_t &next = exec ? exec_next_ : data_next_;
+        const off_t limit = exec ? kCoverExecRegion * 2 : kCoverExecRegion;
+        if (static_cast<off_t>(size) > limit - next) return false;  // region full
+        const off_t at = next;
+        const off_t end = at + static_cast<off_t>(size);
+        if (end > length_ && ftruncate(fd_, end) != 0) {
+            PLOGE("maps-cover: ftruncate to %lld failed", static_cast<long long>(end));
+            return false;
+        }
+        if (end > length_) length_ = end;
+        next = end;
+        *off = at;
+        return true;
+    }
+
+private:
     CoverImage() = default;
     CoverImage(const CoverImage &) = delete;
     CoverImage &operator=(const CoverImage &) = delete;
-    ~CoverImage() { reset(); }
 
-    bool ready() const { return fd_ >= 0; }
-    int fd() const { return fd_; }
-    off_t offset_of(uintptr_t start) const { return static_cast<off_t>(start - base_); }
-
-    bool open(uintptr_t base, size_t span, bool needs_exec) {
-        reset();
-        if (span == 0) return false;
-        int fd = static_cast<int>(syscall(__NR_memfd_create, kCoverMemfdName, MFD_CLOEXEC));
+    bool open() {
+        const int fd = static_cast<int>(syscall(__NR_memfd_create, kCoverMemfdName, MFD_CLOEXEC));
         if (fd < 0) {
             PLOGE("maps-cover: memfd_create failed");
             return false;
         }
-        if (ftruncate(fd, static_cast<off_t>(span)) != 0) {
-            PLOGE("maps-cover: ftruncate %zu failed", span);
+        // The one permission this path needs that the anonymous path does not: mapping the
+        // descriptor executable, and shared at that. SELinux decides it at mmap, so a refusal
+        // surfaces here, with nothing of any target touched yet and the anonymous path still
+        // available for every range. The probe sits at the executable region's own offset,
+        // which is where the real mappings will be.
+        const size_t pg = page_size();
+        if (pg == 0 || ftruncate(fd, kCoverExecRegion + static_cast<off_t>(pg)) != 0) {
+            PLOGE("maps-cover: ftruncate for the probe failed");
             ::close(fd);
             return false;
         }
-        // The one permission this path needs that the anonymous path does not: mapping the
-        // descriptor executable. SELinux decides that at mmap, so a refusal surfaces here,
-        // with nothing of the target touched yet and the anonymous path still available.
-        if (needs_exec) {
-            const size_t pg = page_size();
-            void *probe = mmap(nullptr, pg, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0);
-            if (probe == MAP_FAILED) {
-                PLOGE("maps-cover: policy refuses an executable memfd mapping, using anonymous");
-                ::close(fd);
-                return false;
-            }
-            munmap(probe, pg);
+        void *probe = mmap(nullptr, pg, PROT_READ | PROT_EXEC, MAP_SHARED, fd, kCoverExecRegion);
+        if (probe == MAP_FAILED) {
+            PLOGE("maps-cover: policy refuses an executable memfd mapping, using anonymous");
+            ::close(fd);
+            return false;
         }
+        munmap(probe, pg);
         fd_ = fd;
-        base_ = base;
+        length_ = kCoverExecRegion + static_cast<off_t>(pg);
         return true;
     }
 
-    void reset() {
-        if (fd_ >= 0) ::close(fd_);
-        fd_ = -1;
-        base_ = 0;
-    }
-
-private:
     int fd_ = -1;
-    uintptr_t base_ = 0;
+    bool tried_ = false;
+    bool usable_ = false;
+    off_t length_ = 0;
+    off_t data_next_ = 0;
+    off_t exec_next_ = kCoverExecRegion;
 };
 
-// Replacement cut from the run's memfd. The bytes are written through a shared view that is
-// dropped again, so once this returns no writable handle on them is left anywhere: the fd is
-// private to this process and closed with the run.
+// Replacement cut from the process's cover memfd. The bytes are written through a shared view
+// at a scratch address, which is dropped again, and the published view is mapped MAP_SHARED
+// from the same offset, which is the shape ART's own code cache has.
 static bool replace_from_cover(CoverImage &cover, const MapRange &r, int final_prot, Scrub scrub) {
     const size_t size = r.end - r.start;
-    const off_t off = cover.offset_of(r.start);
+    void *addr = reinterpret_cast<void *>(r.start);
+    off_t off = 0;
+    if (!cover.reserve(size, (final_prot & PROT_EXEC) != 0, &off)) return false;
 
     void *fill = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, cover.fd(), off);
     if (fill == MAP_FAILED) {
@@ -567,9 +626,9 @@ static bool replace_from_cover(CoverImage &cover, const MapRange &r, int final_p
     munmap(fill, size);
     if (!copied) return false;
 
-    void *copy = mmap(nullptr, size, final_prot, MAP_PRIVATE, cover.fd(), off);
+    void *copy = mmap(nullptr, size, final_prot, MAP_SHARED, cover.fd(), off);
     if (copy == MAP_FAILED) {
-        PLOGE("maps-cover: private view at offset %lld failed", static_cast<long long>(off));
+        PLOGE("maps-cover: shared view at offset %lld failed", static_cast<long long>(off));
         return false;
     }
     if (final_prot & PROT_EXEC) {
@@ -577,8 +636,13 @@ static bool replace_from_cover(CoverImage &cover, const MapRange &r, int final_p
                                 reinterpret_cast<char *>(copy) + size);
     }
     if (!publish_over(copy, r, final_prot)) return false;
-    // No PR_SET_VMA_ANON_NAME here: the mapping is file-backed and already carries the
-    // memfd's name. prctl would fail on it anyway.
+    // Only the executable view is named, as only ART's is: a kernel that supports naming shmem
+    // then prints "[anon_shmem:dalvik-jit-code-cache]" for it and the memfd's own path for the
+    // rest, which is line for line what a clean process shows. On a kernel without it the
+    // prctl fails, the line keeps the path, and that is what ART's own view shows there too.
+    if (final_prot & PROT_EXEC) {
+        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, addr, size, cover_name(final_prot));
+    }
     finish_executable(r);
     return true;
 }
@@ -634,33 +698,18 @@ static int anonymize_ranges(const MapRange *ranges, int nr, bool clear_write_per
                             Scrub scrub = Scrub::kHeader) {
     const bool want_cover = config_memfd_cover();
     int done = 0;
-    int i = 0;
-    while (i < nr) {
-        // One contiguous run of segments shares one backing inode, each at the offset its own
-        // address gives inside the run. A gap - a range that does not start where the previous
-        // one ended - begins a new run, so two separate images never share an inode.
-        int end = i + 1;
-        while (end < nr && ranges[end].start == ranges[end - 1].end) ++end;
-
-        CoverImage cover;
-        if (want_cover) {
-            bool needs_exec = false;
-            for (int k = i; k < end; ++k) {
-                if (final_prot_of(ranges[k], clear_write_permission) & PROT_EXEC) needs_exec = true;
-            }
-            cover.open(ranges[i].start, ranges[end - 1].end - ranges[i].start, needs_exec);
+    for (int i = 0; i < nr; ++i) {
+        if (ranges[i].end <= ranges[i].start) continue;
+        const int final_prot = final_prot_of(ranges[i], clear_write_permission);
+        // One memfd serves the whole process, so adjacent ranges of the same kind land at
+        // adjacent offsets in it and there is nothing to group: what v4.6 grouped runs for was
+        // to make the segments of one image share an inode, and now they all do.
+        if (want_cover && CoverImage::instance().ready() &&
+            replace_from_cover(CoverImage::instance(), ranges[i], final_prot, scrub)) {
+            ++done;
+            continue;
         }
-
-        for (int k = i; k < end; ++k) {
-            if (ranges[k].end <= ranges[k].start) continue;
-            const int final_prot = final_prot_of(ranges[k], clear_write_permission);
-            if (cover.ready() && replace_from_cover(cover, ranges[k], final_prot, scrub)) {
-                ++done;
-                continue;
-            }
-            if (replace_with_anon(ranges[k], final_prot, scrub)) ++done;
-        }
-        i = end;
+        if (replace_with_anon(ranges[i], final_prot, scrub)) ++done;
     }
     return done;
 }

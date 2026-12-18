@@ -36,7 +36,7 @@ extern "C" __attribute__((weak)) void kz_ploge(const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
-    __android_log_print(ANDROID_LOG_ERROR, "zygisk-core64", "%s failed with %d: %s", msg, e, strerror(e));
+    __android_log_print(ANDROID_LOG_ERROR, "kzcore64", "%s failed with %d: %s", msg, e, strerror(e));
     errno = e;
 }
 // ByteHook is absent unless the harness brings a stand-in (zn_hook_host's test_main.cpp).

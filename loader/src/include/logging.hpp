@@ -3,11 +3,14 @@
 #include <android/log.h>
 #include <errno.h>
 
+// The tag the injector and the monitor log under. "zygisk-core" was KriZygisk's own, but it
+// still carries the word every logcat scan greps for, and zygote's lines are readable even with
+// the app-process quiet gate below; "kzcore" says the same thing without the keyword.
 #ifndef LOG_TAG
 #if defined(__LP64__)
-#define LOG_TAG "zygisk-core64"
+#define LOG_TAG "kzcore64"
 #else
-#define LOG_TAG "zygisk-core32"
+#define LOG_TAG "kzcore32"
 #endif
 #endif
 
@@ -15,7 +18,7 @@
 
 // Log hygiene (2026-12). Once an app process is specialized, what libzygisk writes to logcat
 // carries the app's own uid, so the app can read it back - a detector found
-// "zygisk-core64: modules unloaded" that way. libzygisk sets kz_log_quiet there in release
+// "kzcore64: modules unloaded" that way. libzygisk sets kz_log_quiet there in release
 // builds and from then on writes nothing; zygote, system_server, the monitor and debug builds
 // log as before. Weak: binaries without libzygisk (the monitor) have no such symbol.
 #ifndef LOG_DISABLED

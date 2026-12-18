@@ -52,7 +52,7 @@ def installer_rules(text):
         if 'webroot/*' not in m.group(0):
             raise SystemExit('customize.sh: unknown unzip into $MODPATH: ' + m.group(0))
     for a in ABIS:
-        # zygiskd, libzygisk.so, libzygisk_ptrace.so and libsys_bridge.so (the init bridge).
+        # kzd (the daemon), libzygisk.so, libzygisk_ptrace.so and libsys_bridge.so (the init bridge).
         if len(per_abi[a]) != 4:
             raise SystemExit('customize.sh: expected 4 binaries for %s, found %s' % (a, per_abi[a]))
     if len(common) < 10:
