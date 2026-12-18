@@ -1,3 +1,4 @@
+#include <elf.h>
 #include <linux/mman.h>
 #include <link.h>
 #include <sys/mman.h>
@@ -348,7 +349,62 @@ struct MapRange {
     int prot = 0;
 };
 
-static int anonymize_ranges(const MapRange *ranges, int nr, bool clear_write_permission = false) {
+// How much of a mapped image's ELF identity is erased from the anonymized copy.
+enum class Scrub {
+    kHeader,          // the file header only: safe for any image, ours or a module's
+    kHeaderAndPhdrs,  // also the program headers: only for an image nothing will walk
+};
+
+// Erases the ELF identity from the scratch copy, before it replaces the original.
+//
+// A process has no ordinary anonymous mapping whose first four bytes are "\x7fELF".
+// Listing the unnamed anonymous regions in /proc/self/maps and reading four bytes from
+// each one is the cheapest way there is to find a library that was loaded from memory
+// and then anonymized, so it is the first check worth defeating. The bytes never exist
+// at the target address: they are removed from the copy while it still sits at its own
+// scratch address, and the mremap below publishes the already-clean page.
+static void scrub_elf_identity(void *copy, size_t size, Scrub level) {
+    if (size < sizeof(ElfW(Ehdr))) return;
+    auto *bytes = static_cast<unsigned char *>(copy);
+    if (memcmp(bytes, ELFMAG, SELFMAG) != 0) return;
+
+    ElfW(Ehdr) ehdr;
+    memcpy(&ehdr, bytes, sizeof(ehdr));
+    memset(bytes, 0, sizeof(ehdr));
+
+    if (level != Scrub::kHeaderAndPhdrs) return;
+    // The program headers say the same thing the magic says: the p_offset / p_vaddr /
+    // p_flags triples of the PT_LOAD entries reconstruct the exact segment layout the
+    // region was mapped with, which is what identifies a group of anonymous ranges as
+    // one loaded ELF image. Only erased for libzygisk.so, which clean_linker_trace has
+    // already dropped from the linker's solist by this point, so dl_iterate_phdr will
+    // never hand these headers to an unwinder or to anything else.
+    if (ehdr.e_phoff == 0 || ehdr.e_phentsize != sizeof(ElfW(Phdr)) || ehdr.e_phnum == 0)
+        return;
+    const size_t table = static_cast<size_t>(ehdr.e_phnum) * sizeof(ElfW(Phdr));
+    if (ehdr.e_phoff >= size || table > size - ehdr.e_phoff) return;
+    memset(bytes + ehdr.e_phoff, 0, table);
+}
+
+// The name the anonymized range carries in /proc/self/maps.
+//
+// Upstream leaves it empty, and an unnamed *executable* anonymous mapping is itself the
+// finding: in an ART process every executable anonymous region the runtime owns is named
+// through PR_SET_VMA_ANON_NAME, so the nameless one is the entry that does not belong.
+// An executable range therefore takes the name ART gives its JIT code cache -- the one
+// executable anonymous mapping an app legitimately has, and present in every process
+// that has JITted anything. A writable range takes the name bionic gives a library's
+// .bss, which is what sits next to code in a normal image. A read-only range keeps no
+// name: anonymous read-only memory is unremarkable in any process, and naming it would
+// make it conspicuous again.
+static const char *cover_name(int prot) {
+    if (prot & PROT_EXEC) return "dalvik-jit-code-cache";
+    if (prot & PROT_WRITE) return ".bss";
+    return nullptr;
+}
+
+static int anonymize_ranges(const MapRange *ranges, int nr, bool clear_write_permission = false,
+                            Scrub scrub = Scrub::kHeader) {
     int done = 0;
     for (int i = 0; i < nr; ++i) {
         size_t size = ranges[i].end - ranges[i].start;
@@ -389,6 +445,7 @@ static int anonymize_ranges(const MapRange *ranges, int nr, bool clear_write_per
         }
 
         memcpy(copy, addr, size);
+        scrub_elf_identity(copy, size, scrub);
 
         if (added_read && mprotect(addr, size, ranges[i].prot) != 0) {
             PLOGE("maps-spoof: restore source protection failed [%p, %p]", addr,
@@ -435,9 +492,11 @@ static int anonymize_ranges(const MapRange *ranges, int nr, bool clear_write_per
                  reinterpret_cast<void *>(ranges[i].end));
         }
 
-        // Clear VMA anon name to make it pure anonymous (path in /proc/self/maps becomes empty).
-        // Avoid setting "dalvik-DEX data", which is an immediate detection on executable pages.
-        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, addr, size, nullptr);
+        // The mremap already removed the file path from /proc/self/maps. What the range
+        // is called from here on is cover_name's decision; a null name leaves it unnamed.
+        // Never "dalvik-DEX data" on executable pages: DEX data is never executable, and
+        // the pairing is an immediate detection on its own.
+        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, addr, size, cover_name(final_prot));
 
         if (ranges[i].prot & PROT_EXEC) {
             sync_cfi_shadow(ranges[i].start, ranges[i].start, size);
@@ -591,7 +650,8 @@ int spoof_fd_maps(int fd, bool private_only) {
     return done;
 }
 
-int spoof_virtual_maps(const char *path_substr, bool private_only, bool clear_write_permission) {
+int spoof_virtual_maps(const char *path_substr, bool private_only, bool clear_write_permission,
+                       bool scrub_phdrs) {
     if (path_substr == nullptr || path_substr[0] == '\0') return 0;
     MapRange ranges[64];
     int nr = 0;
@@ -612,7 +672,8 @@ int spoof_virtual_maps(const char *path_substr, bool private_only, bool clear_wr
     }
     fclose(fp);
 
-    int done = anonymize_ranges(ranges, nr, clear_write_permission);
+    int done = anonymize_ranges(ranges, nr, clear_write_permission,
+                                scrub_phdrs ? Scrub::kHeaderAndPhdrs : Scrub::kHeader);
     LOGV("maps-spoof: anonymized %d/%d segment(s) matching '%s'", done, nr, path_substr);
     return done;
 }

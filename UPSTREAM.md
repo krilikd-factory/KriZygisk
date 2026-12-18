@@ -784,6 +784,7 @@ Considered and not done:
 - Renaming exported Zygisk API symbols: it would break every module.
 - Replacing the anonymous spoof mappings with file-backed lookalikes: no evidence the current
   form is what the detector keys on, and the change is structural and risky for no proven gain.
+  The shape of those mappings was addressed instead; see the next section.
 - Per-boot randomized memfd names: needs the maps scrub to match by descriptor or dev:inode
   instead of compiled prefixes; deferred as its own change.
 - The repository is public: any static name chosen here is visible to detector authors, so the
@@ -796,6 +797,36 @@ Verified here: the host-test expectations that name the old strings were updated
 (`zygiskd_host` `test_cg.c`, `e2e.c`; `spoof_rwx_test.cpp` comments). Not done here: the build,
 the host-test runs and any device validation — CI runs the first two; the phone check is the
 owner's.
+
+## Anonymous-mapping shape (2026-12-18)
+
+Second pass after the rename pass above: the 春秋 Native Check-Eros finding says "memory
+mapping characteristics", and the names were already changed, so what is left is the shape of
+what the scrub produces. `anonymize_ranges` copied each segment verbatim and cleared the VMA
+name, which is what upstream does, so the result was a group of adjacent *unnamed* anonymous
+ranges whose first bytes are still `\x7fELF` and whose permissions reproduce the image's
+PT_LOAD layout. Two properties of that result are cheap for any detector to read and neither
+needs to know anything about KriZygisk.
+
+| Change | Detail |
+|---|---|
+| ELF identity erased from the copy | `scrub_elf_identity` zeroes the `ElfW(Ehdr)` in the scratch copy before the `mremap` publishes it, so the magic never exists at the target address. Listing the unnamed anonymous ranges in `/proc/self/maps` and reading four bytes from each is the cheapest way to find a library that was loaded from memory and anonymized. |
+| Program headers erased for our own image | `spoof_virtual_maps(..., scrub_phdrs=true)` also zeroes the phdr table, and only the three `libzygisk.so` call sites pass it (`entry.cpp` x2, `hook.cpp`, `zn_api.cpp`). The PT_LOAD `p_offset`/`p_vaddr`/`p_flags` triples reconstruct the segment layout, which is what ties a group of anonymous ranges together as one image. A module's headers stay readable: `clean_linker_trace` has dropped libzygisk from the solist by then, but a module's soinfo can still be live and `dl_iterate_phdr` would hand a walker the zeroed table. |
+| Cover names instead of no name | `cover_name` gives an executable range `[anon:dalvik-jit-code-cache]` and a writable one `[anon:.bss]`; a read-only range stays unnamed. In an ART process every executable anonymous region the runtime owns is named through `PR_SET_VMA_ANON_NAME`, so an unnamed executable anonymous mapping is the entry that does not belong; the JIT code cache is the one executable anonymous mapping an app legitimately has. `.bss` is what bionic calls a library's bss, which is what sits next to code in a normal image. A read-only anonymous range is unremarkable, and naming it would make it conspicuous again. Still never `dalvik-DEX data` on executable pages: DEX data is never executable and the pairing is a finding by itself. |
+
+What this does not change: the ranges stay adjacent and keep their permission sequence,
+because the code is executing at those addresses and cannot be moved. The `.dynstr` of a
+module still holds its SONAME in readable memory; scrubbing it would break a later `dlsym`
+on the module handle, so it is left for a pass that can prove nothing reads it.
+
+Verified here: `loader/src/linker/test/spoof_rwx_test.cpp` builds for Android x86_64 and
+passes — magic gone from both the memfd and the unlinked-fallback mapping, a module's phdrs
+kept, libzygisk's phdrs and magic erased, the write-bit scoping unchanged, and an unrelated
+RWX mapping and `/memfd:jit-cache` untouched. The cover-name assertions are skipped on a
+kernel built without `CONFIG_ANON_VMA_NAME` (this container; every Android kernel has it), so
+the naming is built and shipped but not observed. `zygiskd_host` (133), `common_host` (65),
+`module_boundary_host`, `linker_guard_host` pass; `zipRelease` builds for all four ABIs,
++208..256 bytes per ABI, same 4 KiB block count. No device check.
 
 ## Updating the hook engines (manual workflow)
 
