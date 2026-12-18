@@ -545,6 +545,8 @@ export_report() {
   done > "$tmp/zygisk-modules.txt"
   {
     echo "android=$(getprop ro.build.version.release) sdk=$(getprop ro.build.version.sdk)"
+    # ColorOS/OxygenOS triage: the vendor skin and build tell apart the same OnePlus/OPPO/realme
+    echo "rom=$(getprop ro.build.version.oplusrom.display) build=$(getprop ro.build.display.id) device=$(getprop ro.product.brand)/$(getprop ro.product.model)"
     echo "kernel=$(uname -r)"
     echo "abi=$(getprop ro.product.cpu.abi)"
     kc=$(kcaps) && echo "kernel: $kc"

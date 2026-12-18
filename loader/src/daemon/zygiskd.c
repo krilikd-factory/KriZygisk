@@ -33,9 +33,9 @@
 #define DAEMON_THREAD_STACK (256 * 1024)
 // memfd names of the libraries handed to the loader; the loader scrubs /proc/<pid>/maps by
 // the same strings (loader/src/include/zkd_misc.h, ZKD_*_MEMFD_NAME).
-#define ZYGISK_MODULE_MEMFD_NAME "runtime-ext"
-#define ZN_MODULE_MEMFD_NAME "native-ext"
-#define SHM_MEMFD_NAME "gfxstats-cache"
+#define ZYGISK_MODULE_MEMFD_NAME "app-code-cache"
+#define ZN_MODULE_MEMFD_NAME "native-code-cache"
+#define SHM_MEMFD_NAME "gfxstats-shm"
 
 // Controller (monitor) message codes.
 #define ZYGOTE_INJECTED 4
@@ -1902,6 +1902,7 @@ static bool handle(int fd) {
             // late-injected system_server get here (gate); nobody else may poison the cache.
             uint32_t pid;
             RD(zd_read_u32(fd, &pid), "read pid");
+            zd_root_reassert_umount(); // a late stage or the manager may have flipped kernel_umount
             // Root first, then Clean, and the answer only once both are cached: the caller
             // waits for it (NyaZygisk 0840a99).
             bool ok = zd_ns_save((int32_t) pid, NS_ROOT) && zd_ns_save((int32_t) pid, NS_CLEAN);
@@ -1911,6 +1912,7 @@ static bool handle(int fd) {
         case PING_HEARTBEAT: return notify_controller(ZYGOTE_INJECTED);
         case ZYGOTE_RESTART: {
             LOGI("Zygote restarted, dropping companions, resetting mount namespaces, and rescanning modules.");
+            zd_root_reassert_umount();
             zd_ns_reset();
             // Companions served a framework that no longer exists: drop them first and
             // unconditionally, so a failed rescan cannot strand them.
@@ -1933,7 +1935,7 @@ static bool handle(int fd) {
             if (!refresh_modules()) LOGW("Serving the previous module snapshot: %s", t_err);
             return true;
         }
-        case SYSTEM_SERVER_STARTED_ACTION: return notify_controller(SYSTEM_SERVER_STARTED);
+        case SYSTEM_SERVER_STARTED_ACTION: zd_root_reassert_umount(); return notify_controller(SYSTEM_SERVER_STARTED);
         case REFRESH_MODULES: {
             uint8_t ok = 1;
             if (!refresh_modules()) {

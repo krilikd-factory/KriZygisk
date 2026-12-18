@@ -172,7 +172,7 @@ bool send_rearm_command(RearmResult &result, bool quiet) {
         struct sockaddr_un local{};
         local.sun_family = AF_UNIX;
         int name_len = snprintf(local.sun_path + 1, sizeof(local.sun_path) - 1,
-                                "nyazygisk_ctl_%d_%d", getpid(), attempt);
+                                "kzctl_%d_%d", getpid(), attempt);
         if (name_len <= 0 || static_cast<size_t>(name_len) >= sizeof(local.sun_path) - 1) {
             close(sockfd);
             return false;

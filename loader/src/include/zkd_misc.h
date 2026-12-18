@@ -21,8 +21,11 @@ void zkd_file_readline(bool trim, FILE *fp, bool (*fn)(const char *line, size_t 
 // memfd names zygiskd gives the module libraries it hands out (loader/src/daemon/zygiskd.c keeps
 // the same strings). /proc/<pid>/maps shows such a mapping as "/memfd:<name> (deleted)", so the
 // names are neutral and the maps scrub matches the full "/memfd:<name>" prefix.
-#define ZKD_ZYGISK_MODULE_MEMFD_NAME "runtime-ext"
-#define ZKD_ZN_MODULE_MEMFD_NAME "native-ext"
+// The set is KriZygisk's own since the fingerprint-divergence pass (UPSTREAM.md): it keeps the
+// ART "<x>-code-cache" family style, matches no stock mapping and shares no name with upstream's
+// documented set, which fork-specific detector scans key on.
+#define ZKD_ZYGISK_MODULE_MEMFD_NAME "app-code-cache"
+#define ZKD_ZN_MODULE_MEMFD_NAME "native-code-cache"
 #define ZKD_MEMFD_MAPS_PREFIX "/memfd:"
 #define ZKD_ZYGISK_MODULE_MAPS_PREFIX ZKD_MEMFD_MAPS_PREFIX ZKD_ZYGISK_MODULE_MEMFD_NAME
 #define ZKD_ZN_MODULE_MAPS_PREFIX ZKD_MEMFD_MAPS_PREFIX ZKD_ZN_MODULE_MEMFD_NAME
