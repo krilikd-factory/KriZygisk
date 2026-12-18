@@ -176,7 +176,9 @@ for krz_dir in /data/adb /data/adb/post-fs-data.d /data/adb/service.d /data/adb/
     krz_p=${krz_e##*/}
     case "$krz_p" in *[Zz][Yy][Gg][Ii][Ss][Kk]*) ;; *) continue ;; esac
     krz_q=$(printf '%s' "$krz_p" | krz_low)
-    case "$krz_dir/$krz_q" in /data/adb/krizygisk|"@WORK_DIRECTORY@") continue ;; esac
+    # Our own paths, and the pre-v4.5 work directory, whose settings are moved across below
+    # before it is removed: this sweep must not take it first.
+    case "$krz_dir/$krz_q" in /data/adb/krizygisk|/data/system_de/nyazygisk|"@WORK_DIRECTORY@") continue ;; esac
     krz_own=0
     for krz_i in $krz_ids; do case "$krz_q" in "$krz_i"*) krz_own=1 ;; esac; done
     [ "$krz_own" = 1 ] || krz_left="$krz_left$krz_dir/$krz_p
@@ -264,17 +266,38 @@ krz_ok "module scripts and WebUI" "скрипты модуля и WebUI"
 
 WORK_DIR="@WORK_DIRECTORY@"
 
+# v4.5: the work directory no longer carries the upstream project's name. An install over an
+# older KriZygisk moves the settings across and removes the old directory, so the string stops
+# existing on disk and in the daemon's and monitor's arguments; a detector that matches it no
+# longer has anything to match. A left-over new directory from a failed install is replaced.
+KRZ_OLD_WORK_DIR="/data/system_de/nyazygisk"
+if [ "$KRZ_OLD_WORK_DIR" != "$WORK_DIR" ] && [ -d "$KRZ_OLD_WORK_DIR" ]; then
+  if [ -f "$KRZ_OLD_WORK_DIR/config.prop" ] && [ ! -f "$WORK_DIR/config.prop" ]; then
+    mkdir -p "$WORK_DIR"
+    for krz_f in "$KRZ_OLD_WORK_DIR"/*; do
+      [ -e "$krz_f" ] || continue
+      cp -a "$krz_f" "$WORK_DIR/" 2>/dev/null
+    done
+    krz_note "settings moved to the new work directory" "настройки перенесены в новый рабочий каталог"
+  fi
+  rm -rf "$KRZ_OLD_WORK_DIR"
+fi
+
 mkdir -p "$WORK_DIR"
 chmod 0550 "$WORK_DIR"
 chcon u:object_r:system_file:s0 "$WORK_DIR"
 chown system:system "$WORK_DIR"
 
-# First install only (no earlier KriZygisk and no saved settings): start with anonymous memory,
-# the custom linker and init release after boot on; crash protection is on by default anyway.
+# First install only (no earlier KriZygisk and no saved settings): the concealment switches are
+# written out rather than left implicit, so the WebUI shows what is on. anonymous_memory, the
+# custom linker and init release after boot; the DenyList and the exclusion list both unmount and
+# keep modules (denylist_mode=2, exclude_unmount=1), which is what a module such as zygisk-detach
+# needs in an app whose mounts are reverted; spoof.prop is applied once per boot from the template
+# placed below. Crash protection is on by default anyway.
 # An update or a reinstall over saved settings keeps the user's config.prop untouched.
 if [ ! -f "$WORK_DIR/config.prop" ] && [ ! -f "/data/adb/modules/$MODID/module.prop" ]; then
   krz_note "first install: default settings" "первая установка: настройки по умолчанию"
-  printf 'anonymous_memory=1\ncustom_linker=1\ndetach_init_after_boot=1\n' > "$WORK_DIR/config.prop"
+  printf 'anonymous_memory=1\ncustom_linker=1\ndetach_init_after_boot=1\ndenylist_mode=2\nexclude_unmount=1\nspoof_props=1\n' > "$WORK_DIR/config.prop"
 fi
 
 if [ -f "$WORK_DIR/config.prop" ]; then
@@ -285,7 +308,8 @@ fi
 
 # spoof.prop (inherited from NyaZygisk) is the user's list: a template is placed in the work
 # directory when there is none, an existing one is kept. It is applied only with spoof_props=1
-# in config.prop (spoof-props.sh, OFF by default); the template is not kept in the module.
+# in config.prop (spoof-props.sh), which a first install writes and an update leaves as it is;
+# the template is not kept in the module.
 if [ ! -f "$WORK_DIR/spoof.prop" ]; then
   extract "$ZIPFILE" 'spoof.prop' "$TMPDIR"
   [ -f "$TMPDIR/spoof.prop" ] && mv "$TMPDIR/spoof.prop" "$WORK_DIR/spoof.prop"

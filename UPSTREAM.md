@@ -19,7 +19,7 @@ upstream authors.
    - The module id stays `zygisksu`. It is the Zygisk family's shared id: Zygisk Next, NeoZygisk
      and NyaZygisk all use it, and other modules and tools look for it. With one id, installing
      KriZygisk replaces an installed family member instead of running next to it.
-   - The work directory stays `/data/system_de/nyazygisk`. That is an inherited storage and
+   - The work directory stays `/data/system_de/kzd`. That is an inherited storage and
      protocol namespace, not branding: the daemon, injector, monitor and WebUI share it, and
      existing `config.prop` files live there.
    - Internal compatibility names stay as they are: `libzygisk.so`, `zygisk-ptrace*`, the
@@ -755,7 +755,7 @@ NyaZygisk `f719d85` (v2.7-456).
 | KernelSU `kernel_umount`: read with `GET_FEATURE` before `SET_FEATURE`, skip when unsupported, forced or already as wanted; re-assert at the namespace cache, a Zygote restart and system_server start | yes | `root_impl.c` reads first (`KSU_IOCTL_GET_FEATURE`, `SUPPORTED`/`FORCED` flags as in KernelSU-Next `uapi/supercall.h`) and remembers the owner chosen at start-up: with SUSFS the kernel keeps unmounting (`zd_root_hand_umount_to_kernel`), otherwise KriZygisk does; `zd_root_reassert_umount` re-applies that choice at `CACHE_MOUNT_NAMESPACE`, `ZYGOTE_RESTART` and `SYSTEM_SERVER_STARTED_ACTION`, so a manager that flipped it back is corrected without undoing the SUSFS choice. |
 | `hook.cpp`: a second `unshare(CLONE_NEWNS)` after cleanup so the app's mount IDs come out contiguous | yes | Taken at the owner's explicit request, under rule 26 as amended in v4.3 (hiding from detectors is in scope when it costs no function, stability or device security). Only the fallback path is affected: when the daemon has no Clean namespace to hand out, `clean_module_mount_traces()` reports the mounts it removed and the cleaned table is cloned once more, so `copy_mnt_ns()` allocates fresh contiguous mount IDs without the holes the fallback `umount2()` cleanup left. Where the Clean switch before `unshare` (from `8a8e7bc`) succeeds, the table already comes from the daemon and this path does not run. |
 
-Branding: the tracer's abstract control socket is named `krizygisk_ctl_<pid>_<n>` (was `nyazygisk_ctl_...`). The work directory `/data/system_de/nyazygisk` keeps its name: saved settings and AutoSystemBoost's status reader depend on it, and moving it needs a migration in both modules.
+Branding: the tracer's abstract control socket is named `krizygisk_ctl_<pid>_<n>` (was `nyazygisk_ctl_...`). The work directory `/data/system_de/kzd` keeps its name: saved settings and AutoSystemBoost's status reader depend on it, and moving it needs a migration in both modules.
 
 ## Fingerprint divergence from NyaZygisk (2026-12-18)
 
@@ -777,7 +777,7 @@ checks). The detector is closed-source, so none of this is verified against it.
 
 Considered and not done:
 
-- Obfuscating the compiled-in work-directory string (`/data/system_de/nyazygisk`) and
+- Obfuscating the compiled-in work-directory string (`/data/system_de/kzd`) and
   `libzygisk.so`: both must exist decoded in memory at run time, so obfuscation hides them from
   a static scan of the file, not from a runtime memory scan. The directory keeps its inherited
   name by owner decision (see Identity).
@@ -797,6 +797,36 @@ Verified here: the host-test expectations that name the old strings were updated
 (`zygiskd_host` `test_cg.c`, `e2e.c`; `spoof_rwx_test.cpp` comments). Not done here: the build,
 the host-test runs and any device validation — CI runs the first two; the phone check is the
 owner's.
+
+## Decoupling from NyaZygisk (2026-12-18)
+
+Two detectors name the upstream project by name on a KriZygisk device: "Nyazygisk Detected" from
+Zygisk Detector 1.3.7 and from 春秋 Native Check-Eros 4.6.7, the latter wording it as "memory
+mapping characteristics consistent with NyaZygisk". The name itself was still on the device, so
+there was something to match.
+
+| Was | Is | Why |
+|---|---|---|
+| Work directory `/data/system_de/nyazygisk` | `/data/system_de/kzd` | The one place the inherited name was spelled out. It was on disk, in the daemon's and the monitor's `TMP_PATH` argument (so in their `/proc/<pid>/cmdline`), in the abstract socket names derived from it, and in the `.rodata` of `libzygisk.so` — which an anonymized mapping still carries byte for byte, so a scan of an injected app's own memory finds it. `strings` on the built `zygiskd` now returns no match for it. |
+| Companion `argv[0]` = `zygiskd64-<module>` | `kzc-<module>` | A companion's command line is one of the few strings of ours another process can reach, and `zygiskd-<module>` is the shape every ptrace-based provider prints. The module's own name stays, so the logs still say whose companion it is. |
+| ZN companion `argv[0]` = `zygiskd-zn-companion` | `kzc-zn` | Same reason. |
+
+An install moves the old directory's contents across and removes it, so the name does not survive
+an update; `uninstall.sh` removes it too in case an install never ran. The rival-provider sweep in
+`customize.sh` would otherwise take the old directory before the migration, so it is skipped there
+by name.
+
+What this does not change. The module id `zygisksu`, the module directory
+`/data/adb/modules/zygisksu` and the daemon's file name `bin/<abi>/zygiskd` stay, for the reason
+rule 1 gives: a root manager reads them to show the Zygisk state, and renaming them breaks that
+integration for no detector gain (those paths are root-only). `zygisk-ptrace32/64` keeps its name
+for the same reason. A detector can of course learn `kzd` and `kzc-`; what this removes is the
+match against NyaZygisk's and Zygisk Next's published names, which is what the two reports above
+were keyed on.
+
+Not verified here. No device was available to this session, so the claim rests on the built
+artifact (`strings bin/arm64-v8a/zygiskd | grep -c nyazygisk` is 0) and on the host suites. Whether
+either detector's verdict changes has to be read off the phone.
 
 ## Anonymous-mapping shape (2026-12-18)
 

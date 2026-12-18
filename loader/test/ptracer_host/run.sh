@@ -2,7 +2,7 @@
 # Host test of the ptrace monitor (loader/src/ptracer): the real monitor sources, built for the
 # host, trace a fake init that is PID 1 of its own PID namespace, inside a small chroot laid out
 # like Android (/system/bin/app_process64, the module in /mod, the work directory in
-# /data/system_de/nyazygisk). ptrace, fork/exec events, pidfds and signals are the host
+# /data/system_de/kzd). ptrace, fork/exec events, pidfds and signals are the host
 # kernel's, the same as on a phone; what is fake is around the monitor: init (fakes.c, driven
 # from here through a FIFO), Zygote, an intermediate stub, the daemon, the injector (it records
 # the hand-off and lets the target run) and /dev/krilikd_exec_gate (host_support.cpp).
@@ -49,7 +49,7 @@ done
 "$CC" -std=gnu18 -O1 -g -Wall -Wextra -Werror -static "$HERE/fakes.c" -o "$OUT/fakes"
 
 # ---- one test root per scenario --------------------------------------------------------------
-WORK=/data/system_de/nyazygisk
+WORK=/data/system_de/kzd
 R=
 NS_PID=
 fail=0

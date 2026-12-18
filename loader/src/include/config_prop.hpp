@@ -14,7 +14,7 @@ namespace config_prop {
 #ifdef WORK_DIRECTORY
 inline constexpr const char *kPath = KZ_CONFIG_PROP_STR(WORK_DIRECTORY) "/config.prop";
 #else
-inline constexpr const char *kPath = "/data/system_de/nyazygisk/config.prop";
+inline constexpr const char *kPath = "/data/system_de/kzd/config.prop";
 #endif
 #undef KZ_CONFIG_PROP_STR
 #undef KZ_CONFIG_PROP_STR_

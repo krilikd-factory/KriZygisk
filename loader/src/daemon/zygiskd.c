@@ -972,10 +972,10 @@ static int spawn_and_handshake(char *const *argv, const char *name, int lib_fd, 
 }
 
 static int spawn_companion(const struct module *m) {
-    const char *self = daemon_exe_path();
-    const char *nice = path_file_name(self);
-    if (!nice[0]) nice = "zygiskd";
-    char *arg0 = xasprintf("%s-%s", nice, m->name);
+    // argv[0] names the module, not the daemon: a companion's command line is one of the few
+    // strings of ours a scan can reach, and "zygiskd-<module>" is the shape every ptrace-based
+    // provider prints. The module's own name stays, so the logs still say whose companion it is.
+    char *arg0 = xasprintf("kzc-%s", m->name);
     char *argv[] = {arg0, "companion", NULL};
     int r = spawn_and_handshake(argv, m->name, m->lib_fd, "companion");
     free(arg0);
@@ -984,7 +984,7 @@ static int spawn_companion(const struct module *m) {
 
 static int spawn_zn_companion(const char *lib) {
     reap_companions();
-    char *argv[] = {"zygiskd-zn-companion", "zn-companion", (char *) lib, NULL};
+    char *argv[] = {"kzc-zn", "zn-companion", (char *) lib, NULL};
     return spawn_and_handshake(argv, NULL, -1, "ZN companion");
 }
 
@@ -1391,8 +1391,15 @@ static bool handle_get_process_flags(int fd) {
             if (zd_rc_changed(lk.result)) invalidate_process_flag_cache();
             if (zd_rc_changed(lk.result) || lk.result.kind == RC_ERROR) write_watcher_status(false);
             if (lk.unmount >= 0) {
-                flags |= PROCESS_EXCLUDED;
                 if (lk.unmount) flags |= PROCESS_ON_DENYLIST;
+                // v4.5: KriZygisk's own exclusion list follows denylist_mode for the module half
+                // of the decision, so one control answers it for both lists. With unmounting on,
+                // modules are skipped only in "unmount and load no module" (mode 1) - a module
+                // such as zygisk-detach has to stay loaded in an app whose root mounts are
+                // reverted, which is what it was before Zygisk Next users switched over.
+                // exclude_unmount=0 lists an app for no reason other than loading no module
+                // there, so that case keeps skipping them whatever the mode says.
+                if (!lk.unmount || mode == DENYLIST_UNMOUNT_SKIP) flags |= PROCESS_EXCLUDED;
             }
         }
     }

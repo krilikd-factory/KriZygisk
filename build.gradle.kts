@@ -23,7 +23,7 @@ val moduleName by extra("KriZygisk")
 // KriZygisk's own version line (v2.7 follows v2.6-kri.1, which was based on NyaZygisk v2.6).
 // module.prop shows only this name; the build number and commit stay in the ZIP name, the
 // daemon/injector logs (ZKSU_VERSION) and versionCode.
-val verName by extra("v4.4")
+val verName by extra("v4.5")
 // main was squashed on 15.12.2026 (old history: branch history-2026-12-15, 672 commits); the
 // base keeps versionCode rising past v4.1 (671), or managers would stop offering updates.
 val verCode by extra(672 + gitCommitCount)
@@ -35,7 +35,7 @@ val maxKsuVersion by extra(50000)
 val minMagiskVersion by extra(26402)
 // Inherited storage/protocol namespace, not branding: the daemon, the injector, the monitor,
 // the WebUI and existing config.prop files all use this path. Kept as is for this release.
-val workDirectory by extra("/data/system_de/nyazygisk")
+val workDirectory by extra("/data/system_de/kzd")
 // Update channel: module.prop points managers at update.json in this repository; the Release
 // workflow rewrites it for every published release (version, versionCode, the release ZIP).
 

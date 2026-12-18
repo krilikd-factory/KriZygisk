@@ -77,7 +77,7 @@ static struct world world(void) {
     chmod(w.root, 0755);
     w.work = join(w.root, "w");
     w.modules = join(w.root, "data/adb/modules");
-    w.cfgdir = join(w.root, "data/system_de/nyazygisk");
+    w.cfgdir = join(w.root, "data/system_de/kzd");
     w.cfg = join(w.cfgdir, "config.prop");
     w.tombs = join(w.root, "data/tombstones");
     w.list = join(w.root, "data/system/packages.list");
@@ -374,8 +374,11 @@ static void process_flags_and_shared_cache(void) {
     CHECK(f == (base | F_GRANTED_ROOT), "granted: %#x", f);
     f = zkd_get_process_flags(10088);
     CHECK(f == (base | F_ON_DENYLIST), "denylist: %#x", f);
+    // denylist_mode defaults to 2 ("unmount and load modules"), which the exclusion list follows:
+    // an app listed with exclude_unmount=1 has its mounts reverted and still loads its modules,
+    // so F_EXCLUDED (load none) is not set.
     f = zkd_get_process_flags(10001);
-    CHECK(f == (base | F_EXCLUDED | F_ON_DENYLIST), "excluded: %#x", f);
+    CHECK(f == (base | F_ON_DENYLIST), "excluded: %#x", f);
     f = zkd_get_process_flags(1000);
     CHECK(f == base, "system: %#x", f);
     int shm = zkd_get_shared_memory_fd();
@@ -388,7 +391,7 @@ static void process_flags_and_shared_cache(void) {
     CHECK((fcntl(shm, F_GETFL) & O_ACCMODE) == O_RDONLY, "the cache handle must be read-only");
     CHECK(mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, shm, 0) == MAP_FAILED);
     bool found;
-    CHECK(shm_flags(shm, 10001, &found) == (base | F_EXCLUDED | F_ON_DENYLIST) && found, "cached");
+    CHECK(shm_flags(shm, 10001, &found) == (base | F_ON_DENYLIST) && found, "cached");
     // A config change: published, the cache cleared, the next answer recomputed.
     char *tmp = join(w.cfgdir, "config.prop.tmp");
     put(tmp, "exclude_apps=com.example.alpha\nexclude_unmount=0\ndenylist_mode=1\n");
@@ -401,6 +404,12 @@ static void process_flags_and_shared_cache(void) {
     f = zkd_get_process_flags(10088);
     CHECK(f == (base | F_ON_DENYLIST | F_EXCLUDED), "denylist_mode=1: %#x", f);
     CHECK(has_log(&w, "I zygiskd64: denylist_mode is now 1"));
+    // denylist_mode=1 answers for the exclusion list too: unmounted and no module loads.
+    put(tmp, "exclude_apps=com.example.alpha\nexclude_unmount=1\ndenylist_mode=1\n");
+    CHECK(rename(tmp, w.cfg) == 0);
+    wait_file_has(ws, "generation=3", 3000);
+    f = zkd_get_process_flags(10001);
+    CHECK(f == (base | F_EXCLUDED | F_ON_DENYLIST), "excluded under denylist_mode=1: %#x", f);
     close(shm);
     free(tmp), free(ws);
     stop(&w);
@@ -938,7 +947,7 @@ static void denylisted_app_unchanged(void) {
     wait_file_has(ws, "last_result=initial", 3000);
     zkd_shm_revalidate();
     uint32_t deny = zkd_get_process_flags(10088), excl = zkd_get_process_flags(10001);
-    CHECK(deny & F_ON_DENYLIST && excl & F_EXCLUDED, "%#x %#x", deny, excl);
+    CHECK(deny & F_ON_DENYLIST && excl & F_ON_DENYLIST, "%#x %#x", deny, excl);
     int shm = zkd_get_shared_memory_fd();
     struct shm_gone g = {shm, 10088};
     CHECK(wait_for(3000, shm_there, &g), "not cached");
@@ -961,7 +970,7 @@ static void daemon_restart_remaps(void) {
     wait_file_has(ws, "last_result=initial", 3000);
     zkd_shm_revalidate();
     uint32_t base = F_WANT_REPORT | F_ROOT_IS_MAGISK;
-    CHECK(zkd_get_process_flags(10001) == (base | F_EXCLUDED | F_ON_DENYLIST));
+    CHECK(zkd_get_process_flags(10001) == (base | F_ON_DENYLIST));
     scope_both(&w, "modA=+10999\nmodB=+10999\n");
     publish();
     CHECK(zkd_no_module_for(10123));
@@ -1123,8 +1132,8 @@ static void companion_roundtrip(void) {
     char *b = exchange(fd, "ping");
     close(fd);
     CHECK(strcmp(a, b) == 0, "a second companion was started: %s vs %s", a, b);
-    CHECK(count_procs(w.daemon, "zygiskd64-modA") == 1, "companion arg0");
-    CHECK(has_log(&w, "I zygiskd64-modA: Companion process started with fd="));
+    CHECK(count_procs(w.daemon, "kzc-modA") == 1, "companion arg0");
+    CHECK(has_log(&w, "I kzc-modA: Companion process started with fd="));
     CHECK(zkd_connect_companion(7) < 0, "index out of range");
     CHECK(has_log(&w, "W zygiskd64: Module index 7 is out of range (2)"));
     free(a), free(b);
@@ -1140,7 +1149,7 @@ static void zn_companion_and_broker(void) {
     char *a = exchange(fd, NULL);
     close(fd);
     CHECK(strcmp(a, "zn:zn") == 0, "%s", a);
-    CHECK(count_procs(w.daemon, "zygiskd-zn-companion") == 1);
+    CHECK(count_procs(w.daemon, "kzc-zn") == 1);
     int sv[2];
     CHECK(socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, sv) == 0);
     CHECK(zkd_register_zn_companion_broker(lib, strlen(lib), sv[0]));
@@ -1150,7 +1159,7 @@ static void zn_companion_and_broker(void) {
     char *b = exchange(fd, NULL);
     close(fd);
     CHECK(strcmp(b, "zn:zn") == 0, "%s", b);
-    CHECK(count_procs(w.daemon, "zygiskd-zn-companion") == 1, "the companion is reused");
+    CHECK(count_procs(w.daemon, "kzc-zn") == 1, "the companion is reused");
     // Not declared with `companion`, or not a module library at all: refused.
     CHECK(zkd_connect_zn_companion(w.lib, strlen(w.lib)) < 0);
     int sv2[2];

@@ -26,7 +26,7 @@ _Static_assert(_Alignof(_Atomic uint32_t) == _Alignof(uint32_t), "atomic alignme
 #define SCOPE_STR(x) SCOPE_STR_(x)
 #define SCOPE_DIR SCOPE_STR(WORK_DIRECTORY)
 #else
-#define SCOPE_DIR "/data/system_de/nyazygisk"
+#define SCOPE_DIR "/data/system_de/kzd"
 #endif
 
 static char *g_tmp_path = NULL;

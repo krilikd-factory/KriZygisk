@@ -153,7 +153,7 @@ static void record(const char *line) {
 int main(int argc, char **argv) {
     if (argc >= 3 && strcmp(argv[1], "trace") == 0) {
         // Fake injector: the monitor left the target parked in SIGSTOP and detached.
-        zygiskd::Init("/data/system_de/nyazygisk");
+        zygiskd::Init("/data/system_de/kzd");
         int pid = atoi(argv[2]);
         char line[128];
         snprintf(line, sizeof(line), "injected %d %s", pid, argc >= 4 ? argv[3] : "-");

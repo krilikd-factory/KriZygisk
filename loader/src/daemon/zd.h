@@ -34,8 +34,8 @@ extern const char *zd_path_config, *zd_path_config_dir, *zd_path_packages, *zd_p
 extern int zd_init_pid; // $ZD_INIT_PID, else 1
 #define ZD_INIT_PID zd_init_pid
 #else
-#define ZD_CONFIG_PATH "/data/system_de/nyazygisk/config.prop"
-#define ZD_CONFIG_DIR "/data/system_de/nyazygisk"
+#define ZD_CONFIG_PATH "/data/system_de/kzd/config.prop"
+#define ZD_CONFIG_DIR "/data/system_de/kzd"
 #define ZD_PACKAGES_LIST_PATH "/data/system/packages.list"
 #define ZD_MODULES_DIR "/data/adb/modules"
 #define ZD_TOMBSTONE_DIR "/data/tombstones"

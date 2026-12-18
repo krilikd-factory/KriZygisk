@@ -49,7 +49,7 @@ boot_wait() {
   done
   return 1
 }
-WORK=/data/system_de/nyazygisk
+WORK=/data/system_de/kzd
 # Everything that explains a failed run; logcat-boot.txt is taken right after the boot with
 # KriZygisk, before any check clears the log.
 save_logs() {
@@ -191,7 +191,7 @@ expect "PROCESS_ON_DENYLIST" '^flags ok 0x[0-9a-f]+ denylist'
 sh_ "magisk --sqlite \"DELETE FROM denylist WHERE package_name='$APP'\""
 
 say "KriZygisk exclusion list"
-C=/data/system_de/nyazygisk/config.prop
+C=/data/system_de/kzd/config.prop
 sh_ "cp $C $T/config.prop.bak 2>/dev/null; grep -v '^exclude_apps=' $C > $T/c 2>/dev/null; echo exclude_apps=$APP >> $T/c; cat $T/c > $C"
 sleep 3
 start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
