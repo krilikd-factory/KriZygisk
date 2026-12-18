@@ -73,7 +73,7 @@ int main() {
     }
 
     // Fallback module mapping (kernels before 3.17, no memfd_create): an unlinked file named
-    // like zygiskd's library_tmpfile, "<dir>/.runtime-ext.XXXXXX", which maps shows with
+    // like zygiskd's library_tmpfile, "<dir>/.app-code-cache.XXXXXX", which maps shows with
     // kZygiskModuleFallbackMapsPrefix in its path.
     char fb_path[128];
     snprintf(fb_path, sizeof(fb_path), "/data/local/tmp/.%s.XXXXXX", kZygiskModuleMemfdName);

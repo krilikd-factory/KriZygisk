@@ -7,9 +7,21 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
-## 🧬 KriZygisk v5.0
+## 🧬 KriZygisk v4.4
 
-**Everything KriZygisk had, plus everything NyaZygisk v2.7 could do: ZN modules in native services, a resident init bridge instead of tracing init, spoof.prop and live restart marks. The new parts are off until you turn them on.**
+**Cleaner unmount for excluded apps (every /data/adb mount and loop image, all root managers), KernelSU umount kept in step, ColorOS/OxygenOS fixes.**
+
+- 🧹 Unmount for excluded apps
+- 🔑 KernelSU unmount in step
+- 🏷 Name
+- 📱 ColorOS and OxygenOS
+- 🧪 Tested
+
+[Full notes](docs/release-notes/v4.4.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.4)
+
+## 🧬 KriZygisk v4.3
+
+**New in KriZygisk: ZN modules in native services, a resident init bridge instead of tracing init, spoof.prop and live restart marks. The new parts are off until you turn them on.**
 
 - 🧩 ZN modules in native services
 - 🌉 Init bridge
@@ -19,7 +31,7 @@ GitHub release with the ZIP. The short list that root managers show is
 - 📦 Size
 - 🧪 Tested
 
-[Full notes](docs/release-notes/v5.0.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v5.0)
+[Full notes](docs/release-notes/v4.3.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.3)
 
 ## 🧬 KriZygisk v4.2
 

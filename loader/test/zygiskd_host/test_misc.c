@@ -518,6 +518,33 @@ static void adb_overlays_are_flagged(void) {
     zd_mountinfo_free(v, n);
 }
 
+bool zd_test_unmount_targets(const char *path, struct strv *out);
+
+// NyaZygisk f719d85: every /data/adb path and every loop image mounted under /data/adb, for
+// every root; deepest first; "/" and unrelated mounts stay.
+static void unmount_covers_every_adb_path_and_loop_image(void) {
+    char *d = tmpdir("umt"), p[512];
+    snprintf(p, sizeof(p), "%s/mi", d);
+    put(p, "20 1 8:1 / / rw - ext4 /dev/root rw\n"
+           "30 20 7:5 / /data/adb/metamodule/mnt rw - ext4 /dev/block/loop5 rw\n"
+           "31 20 7:5 /m/system/bin /system/bin/x rw - ext4 /dev/block/loop5 rw\n"
+           "32 20 8:2 /adb/ksu/bin /system/bin/su rw - f2fs /dev/block/dm-9 rw\n"
+           "33 20 8:2 /adb /mnt/adb rw - f2fs /dev/block/dm-9 rw\n"
+           "34 20 8:2 /adbx /mnt/n rw - f2fs /dev/block/dm-9 rw\n"
+           "35 20 7:6 / /mnt/other rw - ext4 /dev/block/loop6 rw\n"
+           "36 20 0:9 / /data/adb/tmp rw - tmpfs tmpfs rw\n"
+           "37 20 0:10 / /debug_ramdisk rw - tmpfs magisk rw\n");
+    struct strv t = {0};
+    CHECK(zd_test_unmount_targets(p, &t));
+    const char *want[] = {"/debug_ramdisk", "/data/adb/tmp", "/mnt/adb", "/system/bin/su", "/system/bin/x",
+                          "/data/adb/metamodule/mnt"};
+    CHECK(t.n == 6, "got %zu", t.n);
+    for (size_t i = 0; i < 6; i++) CHECK(strcmp(t.v[i], want[i]) == 0, "%zu: %s", i, t.v[i]);
+    strv_free(&t);
+    rm_rf(d);
+    free(d);
+}
+
 static bool mi_ok(const char *t) {
     struct zd_mount *v;
     size_t n;
@@ -801,6 +828,7 @@ const struct test_case tests_misc[] = {
         {"mountinfo_tests::escaped_paths_are_decoded", escaped_paths_are_decoded},
         {"mountinfo_tests::adb_overlays_are_flagged", adb_overlays_are_flagged},
         {"mountinfo_tests::a_malformed_line_fails_the_whole_read", a_malformed_line_fails_the_whole_read},
+        {"mountinfo_tests::unmount_covers_every_adb_path_and_loop_image", unmount_covers_every_adb_path_and_loop_image},
         {"fdpass_tests::one_fd_stream_and_dgram", one_fd_stream_and_dgram},
         {"fdpass_tests::extra_fds_are_closed", extra_fds_are_closed},
         {"fdpass_tests::no_fd_is_an_error_without_leak", no_fd_is_an_error_without_leak},

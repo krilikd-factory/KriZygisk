@@ -83,6 +83,9 @@ sys.boot_completed=1|unsupported_device" "unknown|sys.boot_completed=1|unknown" 
 ro.product.brand=OnePlus
 ro.product.vendor.manufacturer=Xiaomi
 sys.boot_completed=1|conflicting" "one-signal|ro.product.brand=OnePlus
+sys.boot_completed=1|unknown" "oppo-only|ro.product.manufacturer=OPPO
+ro.product.brand=OPPO
+ro.product.vendor.brand=realme
 sys.boot_completed=1|unknown"; do
   name=${case%%|*}; rest=${case#*|}; props=${rest%|*}; want=${rest##*|}
   setup "t2$name" "$props" "$DEBUG_PROPS" "safe_resetprop=1
@@ -90,6 +93,16 @@ sys.boot_completed=1|unknown"; do
   run boot
   [ "$(writes)" = 0 ] && [ "$(st state)" = "$want" ] && ok "2 $name: zero writes, state=$want" || bad "2 $name writes=$(writes) state=$(st state)"
 done
+
+# 2b. OnePlus on ColorOS with OPPO vendor fields: same family, not a conflict.
+setup t2b "ro.product.manufacturer=OnePlus
+ro.product.brand=OnePlus
+ro.product.vendor.manufacturer=OPPO
+ro.product.vendor.brand=OPPO
+sys.boot_completed=1" "$DEBUG_PROPS" ""
+run boot
+[ "$(st device)" = oneplus ] && [ "$(st state)" = applied ] && [ "$(writes)" = 4 ] \
+  && ok "2b OnePlus + OPPO vendor fields: device=oneplus, applied" || bad "2b device=$(st device) state=$(st state) writes=$(writes)"
 
 # 3. Every forbidden class, offered through the legacy spoof.prop and config.prop: zero writes.
 setup t3 "$ONEPLUS" "ro.debuggable=0

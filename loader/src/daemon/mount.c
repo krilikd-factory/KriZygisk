@@ -82,29 +82,51 @@ static int cmp_mnt_desc(const void *a, const void *b) {
     return x < y ? 1 : x > y ? -1 : 0;
 }
 
-// A root or module mount: the module trees, the root implementations' own mounts, the bind
-// mounts of a module image on a loop device, overlays with a layer under /data/adb (NyaZygisk
-// 8a8e7bc adds the last two kinds for APatch too, plus /data/adb/modules as a root). "/" never.
-static bool is_root_mount(const struct zd_mount *m, const char *loop_source) {
+// A root or module mount: anything mounted at or under /data/adb, binds of /adb or /data/adb
+// trees, the root implementations' own mounts, the bind mounts of an image on a loop device
+// mounted under /data/adb, overlays with a layer under /data/adb (NyaZygisk 8a8e7bc, f719d85:
+// every /data/adb path and loop image, not only modules, for every root). "/" never.
+static bool under_adb(const char *p) {
+    return strcmp(p, "/data/adb") == 0 || strncmp(p, "/data/adb/", 10) == 0;
+}
+
+static bool in_list(const char *list, const char *s) {
+    for (; list && *list; list += strlen(list) + 1)
+        if (strcmp(list, s) == 0) return true;
+    return false;
+}
+
+static bool is_root_mount(const struct zd_mount *m, const char *loops) {
     if (strcmp(m->mount_point, "/") == 0) return false;
-    if (strncmp(m->root, "/adb/modules", 12) == 0 || strncmp(m->root, "/data/adb/modules", 17) == 0 ||
-        strncmp(m->mount_point, "/data/adb/modules", 17) == 0 || m->adb_overlay)
+    if (strcmp(m->root, "/adb") == 0 || strncmp(m->root, "/adb/", 5) == 0 || under_adb(m->root) ||
+        under_adb(m->mount_point) || m->adb_overlay)
         return true;
     if (m->source == NULL) return false;
-    if (loop_source && strcmp(m->source, loop_source) == 0) return true;
+    if (in_list(loops, m->source)) return true;
     for (const char *r = "magisk\0KSU\0APatch\0kpatch\0"; *r; r += strlen(r) + 1)
         if (strcmp(m->source, r) == 0) return true;
     return false;
 }
 
-// KernelSU and APatch can keep modules in an image on a loop device; its bind mounts name it.
-static const char *find_loop_source(const struct zd_mount *m, size_t count) {
-    int root = zd_root_get();
-    if (root != ROOT_KERNELSU && root != ROOT_APATCH) return NULL;
-    for (size_t i = 0; i < count; i++)
-        if (strcmp(m[i].mount_point, "/data/adb/modules") == 0)
-            return m[i].source && strncmp(m[i].source, "/dev/block/loop", 15) == 0 ? m[i].source : NULL;
-    return NULL;
+// Loop devices mounted under /data/adb (a module image, a metamodule's image): their bind mounts
+// elsewhere name only the device. NUL-separated, ended by an empty string; NULL with none.
+static char *find_loop_sources(const struct zd_mount *m, size_t count) {
+    char *v = NULL;
+    size_t len = 0;
+    for (size_t i = 0; i < count; i++) {
+        const char *s = m[i].source;
+        if (s == NULL || strncmp(s, "/dev/block/loop", 15) != 0 || !under_adb(m[i].mount_point) ||
+            in_list(v, s))
+            continue;
+        size_t k = strlen(s) + 1;
+        char *n = realloc(v, len + k + 1);
+        if (n == NULL) abort();
+        v = n;
+        memcpy(v + len, s, k);
+        len += k;
+        v[len] = '\0';
+    }
+    return v;
 }
 
 static bool read_mounts(const char *path, struct zd_mount **m, size_t *count) {
@@ -121,12 +143,13 @@ static bool read_mounts(const char *path, struct zd_mount **m, size_t *count) {
 }
 
 // The mount points to detach for a clean namespace, deepest (highest mount id) first. `loop`:
-// the module image's loop device when the table itself no longer shows it (a cleaned copy).
+// init's loop images (find_loop_sources) when the table itself no longer shows them (a cleaned copy).
 static bool collect_unmount_targets(const char *path, const char *loop, struct strv *out) {
     struct zd_mount *m;
     size_t count;
     if (!read_mounts(path, &m, &count)) return false;
-    if (loop == NULL) loop = find_loop_source(m, count);
+    char *own = loop ? NULL : find_loop_sources(m, count);
+    if (own) loop = own;
     struct zd_mount **sel = calloc(count + 1, sizeof(*sel));
     if (sel == NULL) abort();
     size_t ns = 0;
@@ -139,9 +162,16 @@ static bool collect_unmount_targets(const char *path, const char *loop, struct s
         strv_push(out, sel[i]->mount_point);
     }
     free(sel);
+    free(own);
     zd_mountinfo_free(m, count);
     return true;
 }
+
+#ifdef ZD_HOST_TEST
+bool zd_test_unmount_targets(const char *path, struct strv *out) {
+    return collect_unmount_targets(path, NULL, out);
+}
+#endif
 
 // ---------------------------------------------------------------------------------------------
 // Late module mounts (NyaZygisk 8a8e7bc): Clean is a slave copy, so what init mounts after the
@@ -154,7 +184,7 @@ static pthread_mutex_t g_refresh = PTHREAD_MUTEX_INITIALIZER;
 static int g_init_mi = -1; // /proc/1/mountinfo, only polled
 static uint64_t *g_sig;    // root mounts init had when Clean was last cleaned
 static size_t g_nsig;
-static char *g_loop;       // init's module loop device, NULL without one
+static char *g_loop;       // init's loop images (find_loop_sources), NULL without one
 static bool g_retry;       // the last check failed: check again without waiting for a change
 
 static uint64_t mount_sig(const struct zd_mount *m) {
@@ -170,13 +200,13 @@ static bool init_root_sigs(uint64_t **sig, size_t *n, char **loop) {
     char path[32];
     snprintf(path, sizeof(path), "/proc/%d/mountinfo", ZD_INIT_PID);
     if (!read_mounts(path, &m, &count)) return false;
-    const char *l = find_loop_source(m, count);
+    char *l = find_loop_sources(m, count);
     uint64_t *v = calloc(count + 1, sizeof(*v));
     if (v == NULL) abort();
     size_t k = 0;
     for (size_t i = 0; i < count; i++)
         if (is_root_mount(&m[i], l)) v[k++] = mount_sig(&m[i]);
-    *loop = l ? xstrdup(l) : NULL;
+    *loop = l;
     zd_mountinfo_free(m, count);
     *sig = v;
     *n = k;
