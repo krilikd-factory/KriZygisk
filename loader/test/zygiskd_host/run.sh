@@ -32,7 +32,7 @@ build() { # name extra-flags...
         "$CC" "${FLAGS[@]}" "$@" -c "$SRC/daemon/$f.c" -o "$OUT/$name.$f.o"
         dobjs+=("$OUT/$name.$f.o")
     done
-    for f in "${PORTABLE[@]}"; do objs+=("$OUT/$name.$f.o"); done
+    for f in "${PORTABLE[@]}" mount; do objs+=("$OUT/$name.$f.o"); done
     for f in "${TESTS[@]}" host_shim; do
         "$CC" "${FLAGS[@]}" "$@" -I"$SRC/include" -c "$HERE/$f.c" -o "$OUT/$name.$f.o"
     done

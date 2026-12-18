@@ -98,8 +98,11 @@ static bool apatch_query(int32_t uid, bool want_allow) {
 #define KSU_IOCTL_UID_GRANTED_ROOT 0xC0004B08u
 #define KSU_IOCTL_UID_SHOULD_UMOUNT 0xC0004B09u
 #define KSU_IOCTL_GET_MANAGER_UID 0x80004B0Au
+#define KSU_IOCTL_GET_FEATURE 0xC0004B0Du
 #define KSU_IOCTL_SET_FEATURE 0x40004B0Eu
 #define KSU_FEATURE_KERNEL_UMOUNT 1u
+#define KSU_FEATURE_FLAG_SUPPORTED 1u
+#define KSU_FEATURE_FLAG_FORCED 2u
 #define KERNEL_SU_OPTION ((int) 0xdeadbeefu)
 #define CMD_GET_VERSION 2
 #define CMD_UID_GRANTED_ROOT 12
@@ -225,6 +228,18 @@ static bool ksu_is_manager(int32_t uid) {
 
 static void ksu_set_kernel_umount(bool on) {
     if (ksu_version == V_NONE || ksu_fd < 0) return;
+    // Read first (upstream f719d85): nothing to write when the kernel lacks the feature, a boot
+    // parameter forces it (SET is refused then) or it already has the wanted value. Kernels
+    // without GET_FEATURE fail the read and are written as before.
+    struct {
+        uint32_t feature_id;
+        uint64_t value;
+        uint8_t supported;
+    } g = {KSU_FEATURE_KERNEL_UMOUNT, 0, 0};
+    if (ksu_ioctl(KSU_IOCTL_GET_FEATURE, &g) &&
+        (!(g.supported & KSU_FEATURE_FLAG_SUPPORTED) || (g.supported & KSU_FEATURE_FLAG_FORCED) ||
+         (g.value != 0) == on))
+        return;
     struct {
         uint32_t feature_id;
         uint64_t value;
@@ -283,10 +298,20 @@ uint64_t zd_root_generation(void) { return g_root == ROOT_MAGISK ? zd_mg_generat
 
 bool zd_root_cacheable(void) { return g_root != ROOT_MAGISK || zd_mg_loaded(); }
 
+static bool g_kernel_umount; // the owner chosen at start-up: true = the kernel unmounts
+
 void zd_root_take_over_umount(void) {
+    g_kernel_umount = false;
     if (g_root == ROOT_KERNELSU) ksu_set_kernel_umount(false);
 }
 
 void zd_root_hand_umount_to_kernel(void) {
+    g_kernel_umount = true;
     if (g_root == ROOT_KERNELSU) ksu_set_kernel_umount(true);
+}
+
+// The manager or a late boot stage can flip kernel_umount back; called at namespace caching,
+// Zygote restart and system_server start. One read when nothing changed.
+void zd_root_reassert_umount(void) {
+    if (g_root == ROOT_KERNELSU) ksu_set_kernel_umount(g_kernel_umount);
 }

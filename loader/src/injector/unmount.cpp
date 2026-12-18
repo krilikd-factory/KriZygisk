@@ -83,6 +83,11 @@ static bool is_adb_path(std::string_view p) {
     return p == "/data/adb" || starts_with(p, "/data/adb/");
 }
 
+// A bind of the /adb or /data/adb tree (the root is relative to the filesystem's own root).
+static bool is_adb_root(std::string_view r) {
+    return r == "/adb" || starts_with(r, "/adb/") || is_adb_path(r);
+}
+
 // An overlayfs whose lower, upper, work or data layer lives under /data/adb (a module overlay).
 // Overlay options escape ',' ':' and '\\' with a backslash; such paths are left as written,
 // which only means a module path with a comma or colon in it is not recognized.
@@ -189,15 +194,12 @@ std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round,
     }
 
     std::string_view mount_source_name, alt_source_name;
-    bool loop_modules = false;
 
     if (info_flags & PROCESS_ROOT_IS_APATCH) {
         mount_source_name = "APatch";
         alt_source_name = "kpatch";
-        loop_modules = true;
     } else if (info_flags & PROCESS_ROOT_IS_KSU) {
         mount_source_name = "KSU";
-        loop_modules = true;
     } else if (info_flags & PROCESS_ROOT_IS_MAGISK) {
         mount_source_name = "magisk";
     } else {
@@ -205,28 +207,25 @@ std::vector<mount_info> check_zygote_traces(uint32_t info_flags, size_t round,
         return traces;
     }
 
-    // KernelSU and APatch can keep modules in an image on a loop device: its bind mounts name
-    // the loop device, not /data/adb.
-    std::string_view module_loop_source;
-    if (loop_modules) {
-        for (const auto& info : mount_infos) {
-            if (info.target == "/data/adb/modules" && starts_with(info.source, "/dev/block/loop")) {
-                module_loop_source = info.source;
-                LOGV("detected loop device module source: %s", info.source.c_str());
-                break;
-            }
+    // Images on loop devices mounted under /data/adb (a module image, a metamodule's image):
+    // their bind mounts elsewhere name the loop device, not /data/adb. Any root can have them.
+    std::vector<std::string_view> adb_loop_sources;
+    for (const auto& info : mount_infos) {
+        if (is_adb_path(info.target) && starts_with(info.source, "/dev/block/loop")) {
+            adb_loop_sources.push_back(info.source);
+            LOGV("detected loop device source under /data/adb: %s", info.source.c_str());
         }
     }
 
     std::vector<const mount_info*> found;
     for (const auto& info : mount_infos) {
         if (info.target == "/") continue;
-        const bool should_unmount =
-            starts_with(info.root, "/adb/modules") || starts_with(info.root, "/data/adb/modules") ||
-            starts_with(info.target, "/data/adb/modules") || info.source == mount_source_name ||
-            (!alt_source_name.empty() && info.source == alt_source_name) ||
-            (!module_loop_source.empty() && info.source == module_loop_source) ||
-            is_adb_overlay(info.type, info.fs_options);
+        bool should_unmount = is_adb_path(info.target) || is_adb_root(info.root) ||
+                              info.source == mount_source_name ||
+                              (!alt_source_name.empty() && info.source == alt_source_name) ||
+                              is_adb_overlay(info.type, info.fs_options);
+        for (size_t i = 0; !should_unmount && i < adb_loop_sources.size(); i++)
+            should_unmount = info.source == adb_loop_sources[i];
 
         if (should_unmount) {
             found.push_back(&info);
