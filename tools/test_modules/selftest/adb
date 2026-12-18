@@ -44,11 +44,21 @@ case "$c" in
     else printf 'id=zygisksu\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n'; fi ;;
   *"INSERT OR REPLACE INTO denylist"*) touch "$ST/deny" ;;
   *"DELETE FROM denylist"*) rm -f "$ST/deny" ;;
-  *"echo exclude_apps="*) touch "$ST/excl" ;;
+  *"printf 'exclude_apps="*)
+    # e2e.sh prints exclude_apps, exclude_unmount and denylist_mode in that order, so the last
+    # two arguments of its printf are the pair the v4.5 exclusion rule reads.
+    printf '%s\n' "$c" | sed -n "s/.*printf 'exclude_apps=[^']*' *[^ ]* *\([^ ]*\) *\([^ ]*\).*/\1 \2/p" > "$ST/excl" ;;
   *"config.prop.bak"*) rm -f "$ST/excl" ;;
   "am start -W -n "*)
-    [ -f "$ST/broken" ] || [ -f "$ST/excl" ] && exit 0
-    [ -f "$ST/deny" ] && log "flags ok 0x2 denylist" || log "flags ok 0x0"
+    [ -f "$ST/broken" ] && exit 0
+    if [ -f "$ST/excl" ]; then
+      read -r fake_unmount fake_mode < "$ST/excl"
+      # An excluded app keeps its modules only where its mounts are reverted (exclude_unmount=1)
+      # and the mode loads modules on the DenyList (denylist_mode=2); otherwise nothing loads.
+      [ "$fake_unmount" = 1 ] && [ "$fake_mode" = 2 ] || exit 0
+      log "flags ok 0x2 denylist"
+    elif [ -f "$ST/deny" ]; then log "flags ok 0x2 denylist"
+    else log "flags ok 0x0"; fi
     log "companion ok uid=0"; log "fd ok exempt=1"; log "jni ok getUidForName=4243"
     log "plt ok getGidForName=4242 commit=1"; log "unload ok 4321" ;;
   *) : ;;

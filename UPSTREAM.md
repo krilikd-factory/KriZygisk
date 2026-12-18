@@ -798,6 +798,42 @@ Verified here: the host-test expectations that name the old strings were updated
 the host-test runs and any device validation — CI runs the first two; the phone check is the
 owner's.
 
+## The exclusion list and `denylist_mode` (2026-12-18)
+
+A user who moved from Zygisk Next reported that `zygisk-detach` stopped working. The module runs
+in `com.android.vending` and installs a PLT hook on `IPCThreadState::transact`; anyone who hides
+root from the Play Store puts it on a list, and on Zygisk Next that list only reverted mounts.
+KriZygisk's own exclusion list meant two things at once:
+
+```c
+if (lk.unmount >= 0) {
+    flags |= PROCESS_EXCLUDED;                       /* load no module */
+    if (lk.unmount) flags |= PROCESS_ON_DENYLIST;    /* and revert the mounts */
+}
+```
+
+So excluding an app to hide root from it also disabled every Zygisk module in it, silently. From
+v4.5 the module half follows `denylist_mode`, the control that already answers the same question
+for the root manager's DenyList:
+
+```c
+if (lk.unmount) flags |= PROCESS_ON_DENYLIST;
+if (!lk.unmount || mode == DENYLIST_UNMOUNT_SKIP) flags |= PROCESS_EXCLUDED;
+```
+
+`exclude_unmount=0` still lists an app for no reason other than loading no module in it, so that
+case skips modules whatever the mode says. One control now answers for both lists, which is why
+no new config key and no new WebUI toggle were added: an earlier attempt at a second Apps-page
+toggle failed `module/test/webui/run.js`'s one-screen layout check at 412x830 and was dropped.
+
+Evidence. The emulator e2e asserted the old behaviour (`excluded app still ran module code`), so
+run `50334649403` failed that one check on all eight images while every other check passed. Its
+logs are the device-side proof of the fix: in an excluded app the test module logged
+`flags ok 0x2 denylist` (`PROCESS_ON_DENYLIST` alone, no `PROCESS_EXCLUDED`) and then
+`plt ok getGidForName=4242 commit=1` on API 28, 30, 33, 34, 35, 36, 37.0 and 37.2. The case now
+covers all three states: `denylist_mode=2` expects the flag and a live PLT hook, `denylist_mode=1`
+and `exclude_unmount=0` expect no module lines at all.
+
 ## Decoupling from NyaZygisk (2026-12-18)
 
 Two detectors name the upstream project by name on a KriZygisk device: "Nyazygisk Detected" from
@@ -824,9 +860,12 @@ for the same reason. A detector can of course learn `kzd` and `kzc-`; what this 
 match against NyaZygisk's and Zygisk Next's published names, which is what the two reports above
 were keyed on.
 
-Not verified here. No device was available to this session, so the claim rests on the built
-artifact (`strings bin/arm64-v8a/zygiskd | grep -c nyazygisk` is 0) and on the host suites. Whether
-either detector's verdict changes has to be read off the phone.
+Verified how far CI reaches. The eight emulator images of run `50334649403` installed v4.5 over
+v4.4, migrated the work directory, booted, injected Zygote and ran the module checks, so the
+rename itself holds on a device from API 28 to 37; `strings` on each built `zygiskd`,
+`libzygisk.so` and `libzygisk_ptrace.so` returns no match for the old name. What no emulator can
+answer is whether either detector's verdict changes - those run on the phone, and neither is open
+source. That has to be read off the device.
 
 ## Anonymous-mapping shape (2026-12-18)
 
