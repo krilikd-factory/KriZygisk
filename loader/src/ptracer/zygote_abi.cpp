@@ -1,9 +1,14 @@
 #include "zygote_abi.hpp"
 
+#include <fcntl.h>
 #include <libgen.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
 
 #include <csignal>
 #include <cstring>
@@ -16,6 +21,30 @@
 #include "zkd_misc.h"
 
 namespace {
+
+// How far from a running Zygote's pid the daemon's own pid has to land. The detector only
+// needs the two or three pids after Zygote to make its guess; a window this wide also
+// covers a scan that walks a page of pids either side.
+constexpr pid_t kPidGuardWindow = 2048;
+
+// A daemon that dies is replaced at once rather than at the next Zygote exec, because every
+// spawn in between pays Connect()'s retry budget -- up to four seconds per app. A daemon
+// that cannot stay up, though, must not be forked in a tight loop.
+constexpr int kDaemonRestartLimit = 5;
+constexpr int kDaemonRestartWindowSeconds = 60;
+
+/// Reads a single number out of a /proc file. Returns -1 when it cannot be read.
+long read_proc_number(const char *path) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    char buf[32]{};
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0) return -1;
+    char *end = nullptr;
+    long value = strtol(buf, &end, 10);
+    return end == buf ? -1 : value;
+}
 
 // The daemon frames its status strings with a length that counts the terminator, so the
 // payload carries a trailing NUL. Strip it here, where both senders converge, to keep the
@@ -71,6 +100,82 @@ bool ZygoteAbiManager::is_in_crash_loop() {
     return counter.count >= ZygoteAbiManager::CRASH_LOOP_RETRY_COUNT;
 }
 
+void ZygoteAbiManager::move_pid_cursor_away_from_zygote() {
+    auto zygotes = running_zygotes();
+    if (zygotes.empty()) return;  // the early path: nothing to be adjacent to
+
+    long last = read_proc_number("/proc/sys/kernel/ns_last_pid");
+    long pid_max = read_proc_number("/proc/sys/kernel/pid_max");
+    if (last < 0 || pid_max <= 0) return;
+
+    pid_t next = static_cast<pid_t>(last) + 1;
+    pid_t worst = -1;
+    for (auto z : zygotes) {
+        if (next >= z - kPidGuardWindow && next <= z + kPidGuardWindow) {
+            if (z > worst) worst = z;
+        }
+    }
+    if (worst < 0) return;
+
+    // Past the window, plus a tail taken from the clock so the distance is not itself a
+    // constant to look for. The kernel skips pids that are in use and wraps at pid_max, so
+    // a value it cannot take costs nothing.
+    struct timespec jitter{};
+    clock_gettime(CLOCK_MONOTONIC, &jitter);
+    const long tail = (jitter.tv_nsec / 1000) % 1024;
+    long target = worst + kPidGuardWindow + tail;
+    if (target >= pid_max) target = 300 + tail;
+
+    int fd = open("/proc/sys/kernel/ns_last_pid", O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        LOGW("daemon%s: cannot open the pid cursor (errno %d); zygote %d stays adjacent",
+             abi_name_, errno, worst);
+        return;
+    }
+    char buf[32];
+    int len = snprintf(buf, sizeof(buf), "%ld", target);
+    if (write(fd, buf, len) != len) {
+        LOGW("daemon%s: pid cursor write refused (errno %d)", abi_name_, errno);
+    } else {
+        LOGI("daemon%s: pid cursor moved from %ld to %ld, clear of zygote %d", abi_name_,
+             last, target, worst);
+    }
+    close(fd);
+}
+
+void ZygoteAbiManager::refresh_snapshot_if_stale(bool just_started) {
+    if (just_started) {
+        // Forked here and now: it reads the mounted modules at startup. Whether that set is
+        // final depends on when this ran, which start_daemon_early() decides for itself.
+        return;
+    }
+    if (daemon_snapshot_refreshed_) return;
+    // The daemon has been up since post-fs-data, so its socket is long bound and this is one
+    // round trip, not the one-second retries a just-forked daemon would cost.
+    if (zygiskd::RefreshModules()) {
+        LOGI("daemon%s: module snapshot refreshed before the first injection", abi_name_);
+        daemon_snapshot_refreshed_ = true;
+    } else {
+        LOGW("daemon%s: module snapshot could not be refreshed", abi_name_);
+    }
+}
+
+void ZygoteAbiManager::start_daemon_early() {
+    bool started = false;
+    if (!ensure_daemon_created(&started)) {
+        LOGW("daemon%s could not be started early; the next zygote will start it", abi_name_);
+        return;
+    }
+    if (started) {
+        // Modules are mounted by the root manager around this stage, and the order is not
+        // ours to fix, so the snapshot this daemon loaded is treated as provisional: the
+        // first injection refreshes it.
+        daemon_snapshot_refreshed_ = false;
+        LOGI("daemon%s started early (pid %d), ahead of any zygote", abi_name_,
+             status_.daemon_pid);
+    }
+}
+
 bool ZygoteAbiManager::ensure_daemon_created(bool* started) {
     if (started) *started = false;
     if (status_.daemon_pid != -1 && kill(status_.daemon_pid, 0) == -1 && errno == ESRCH) {
@@ -78,6 +183,7 @@ bool ZygoteAbiManager::ensure_daemon_created(bool* started) {
         status_.daemon_running = false;
     }
     if (status_.daemon_pid == -1) {
+        move_pid_cursor_away_from_zygote();
         auto pid = fork();
         if (pid < 0) {
             PLOGE("create daemon (abi=%s)", abi_name_);
@@ -103,6 +209,7 @@ bool ZygoteAbiManager::ensure_daemon_created(bool* started) {
         status_.supported = true;
         status_.daemon_pid = pid;
         status_.daemon_running = true;
+        daemon_snapshot_refreshed_ = true;
         if (started) *started = true;
     }
     return status_.daemon_running;
@@ -114,15 +221,20 @@ const char* ZygoteAbiManager::check_and_prepare_injection() {
         return nullptr;
     }
     status_.zygote_injected = false;
-    if (!ensure_daemon_created()) {
+    bool started = false;
+    if (!ensure_daemon_created(&started)) {
         monitor_.request_stop("daemon not running");
         return nullptr;
     }
+    refresh_snapshot_if_stale(started);
     return tracer_path_.c_str();
 }
 
 const char* ZygoteAbiManager::prepare_aux_injection() {
-    return ensure_daemon_created() ? tracer_path_.c_str() : nullptr;
+    bool started = false;
+    if (!ensure_daemon_created(&started)) return nullptr;
+    refresh_snapshot_if_stale(started);
+    return tracer_path_.c_str();
 }
 
 bool ZygoteAbiManager::handle_daemon_exit_if_match(int pid, int process_status) {
@@ -136,6 +248,32 @@ bool ZygoteAbiManager::handle_daemon_exit_if_match(int pid, int process_status) 
         status_.daemon_pid = -1;
         if (status_.daemon_error_info.empty()) {
             status_.daemon_error_info = status_str;
+        }
+        // Replace it now. Waiting for the next zygote exec, as every version before this
+        // one did, leaves the socket unbound for as long as the system keeps running, and
+        // every app started in that time pays Connect()'s four one-second retries inside
+        // its own ptrace stop -- which is what "all apps open slowly" looks like from the
+        // outside. The budget keeps a daemon that cannot stay up from being forked in a
+        // loop; past it the old behaviour stands and the next zygote tries again.
+        if (monitor_.get_tracing_state() != EXITING) {
+            struct timespec now{};
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            if (now.tv_sec - daemon_restarts_.last_start_time.tv_sec <
+                kDaemonRestartWindowSeconds) {
+                daemon_restarts_.count++;
+            } else {
+                daemon_restarts_.count = 1;
+            }
+            daemon_restarts_.last_start_time = now;
+            if (daemon_restarts_.count <= kDaemonRestartLimit) {
+                bool started = false;
+                if (ensure_daemon_created(&started) && started) {
+                    LOGI("daemon%s replaced at once (pid %d)", abi_name_, status_.daemon_pid);
+                }
+            } else {
+                LOGW("daemon%s died %d times in %d s; leaving it to the next zygote",
+                     abi_name_, daemon_restarts_.count, kDaemonRestartWindowSeconds);
+            }
         }
         monitor_.update_status();
         return true;

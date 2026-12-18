@@ -667,6 +667,10 @@ void AppMonitor::run() {
     // With the KRILIKD exec gate the kernel reports Zygote execs, so init is never traced;
     // without it (any other kernel, or exec_gate=off) the monitor traces init as before.
     refresh_zn_targets(true);  // before the gate: its watch list includes the service paths
+    // Before anything is armed, so the daemon's pid is allocated here among the post-fs-data
+    // services rather than one or two pids after Zygote's, and so its socket is bound long
+    // before the first tracee asks for it.
+    zygote_.start_daemon_early();
     gate_mode_ = gate_handler_.Init();
     // The exec gate wins: with it the kernel reports execs, and nothing is loaded into init.
     if (!gate_mode_ && is_init_agent_enabled()) agent_mode_ = start_init_agent();
