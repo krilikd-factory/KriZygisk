@@ -1,5 +1,23 @@
 # KriZygisk
 
+## v4.9
+
+- 🔢 The daemon is started when the monitor starts, not when Zygote execs. A daemon forked at the Zygote's exec gets the pid right after it — three boots on the same phone read 5189/5191, 5149/5150 and 5166/5168 — and `kill(pid, 0)` answers `EPERM` for a live process and `ESRCH` for a dead one whatever its owner, so any app can find "a live process one or two pids after Zygote" without reading `/proc` at all. That is the number Zygisk Detector 1.3.7 prints as its candidate pid for Zygisk Next and for ReZygisk at once. Started with the monitor, the daemon's pid is allocated among the post-fs-data services instead.
+- 🎲 When the daemon has to be created while a Zygote is already running (a replacement, a late load), `/proc/sys/kernel/ns_last_pid` is moved past a 2048-pid guard window plus a random tail first. Best effort: a kernel that refuses the write costs nothing.
+- ⚡ A daemon that dies is replaced at once, within a budget of five restarts a minute. Until now the replacement waited for the next Zygote exec, and every app started in between spent up to four seconds in the injector's connect retries, inside its own ptrace stop — which is what "all apps open slowly" looks like from the outside.
+- ⏱ The injector logs how long it held each process, in milliseconds, for both outcomes, so the cost of injection in app start-up time can be read off `logcat` instead of guessed.
+- 🔄 A daemon started before the modules were mounted refreshes its module snapshot before the first injection, so starting it early cannot cost a module.
+
+---
+
+- 🔢 Демон запускается вместе с монитором, а не в момент exec Zygote. Демон, порождённый на exec Zygote, получает следующий за ним pid — три загрузки одного телефона дали 5189/5191, 5149/5150 и 5166/5168 — а `kill(pid, 0)` отвечает `EPERM` для живого процесса и `ESRCH` для мёртвого независимо от владельца, так что любое приложение находит «живой процесс через один-два pid после Zygote», вообще не читая `/proc`. Именно это число Zygisk Detector 1.3.7 показывает как кандидата сразу и для Zygisk Next, и для ReZygisk. Запущенный вместе с монитором, демон получает pid среди служб post-fs-data.
+- 🎲 Если демон всё же приходится создавать при уже работающем Zygote (замена, поздняя загрузка), `/proc/sys/kernel/ns_last_pid` сначала сдвигается за окно в 2048 pid плюс случайный хвост. По возможности: ядро, которое запись не разрешает, ничего не стоит.
+- ⚡ Умерший демон заменяется сразу, с лимитом в пять перезапусков в минуту. Раньше замена ждала следующего exec Zygote, и каждое приложение, запущенное в это время, тратило до четырёх секунд на повторы подключения внутри собственной ptrace-остановки — снаружи это выглядит как «все приложения долго открываются».
+- ⏱ Инжектор пишет в лог, сколько миллисекунд он держал каждый процесс, при любом исходе: цену инъекции во времени запуска приложения теперь можно прочитать в `logcat`, а не угадывать.
+- 🔄 Демон, запущенный до монтирования модулей, обновляет снимок списка модулей перед первой инъекцией, поэтому ранний старт не может стоить модуля.
+
+---
+
 ## v4.8
 
 - 🫥 Every mapping the custom linker makes carries a name: the image used to be the only executable region in an app's `/proc/<pid>/maps` with neither a file nor a name (read from a dump of `com.chunqiuzygiskdetector` on a OnePlus 12, 18.12.2026 — one such region in 3814 lines). Executable runs are named as ART names its JIT code cache, the rest as its data cache.

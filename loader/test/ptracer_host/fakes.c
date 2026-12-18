@@ -13,6 +13,7 @@
 // Commands for /init:
 //   spawn NAME PATH [ARG...]    fork, exec PATH with ARGs (argv[0] = PATH), remember the pid
 //   kill NAME SIG               send SIG (a number) to NAME
+//   killpid PID SIG             send SIG to PID, for a process init did not spawn
 //   tracer                      write "tracer <TracerPid of PID 1>"
 //   exit                        end the test (the namespace and everything in it go)
 #define _GNU_SOURCE
@@ -142,6 +143,11 @@ static void command(char *line) {
         pid_t pid = lookup(argv[1]);
         int r = pid > 0 ? kill(pid, atoi(argv[2])) : -1;
         note("init.log", "killed %s %d %s", argv[1], pid, r == 0 ? "ok" : "failed");
+    } else if (strcmp(argv[0], "killpid") == 0 && argc == 3) {
+        // By number, for a process init never spawned: the daemon is forked by the monitor.
+        pid_t pid = (pid_t)atoi(argv[1]);
+        int r = pid > 0 ? kill(pid, atoi(argv[2])) : -1;
+        note("init.log", "killed pid %d %s", pid, r == 0 ? "ok" : "failed");
     } else if (strcmp(argv[0], "tracer") == 0) {
         note("init.log", "tracer %d", tracer_pid());
     } else if (strcmp(argv[0], "exit") == 0) {

@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string_view>
 
 #include "daemon.hpp"  // For GetTmpPath
@@ -433,7 +434,20 @@ static int handle_trace(int argc, char **argv) {
     // in zygiskd::Connect() -- PingHeartbeat uses Connect(5), i.e. four one-second retries
     // -- which comfortably outlasts a fork+exec of zygiskd. The retries run inside the
     // ptrace-stopped tracee, so the only cost of losing the race is a short stall.
+    // Every app start waits on this call, so its cost is the module's cost in app launch
+    // time. Logged in milliseconds at the end, for both outcomes: without a number there is
+    // nothing to tell a slow daemon from a slow injection.
+    struct timespec inject_begin{};
+    clock_gettime(CLOCK_MONOTONIC, &inject_begin);
+    auto injection_ms = [&inject_begin]() -> long {
+        struct timespec end{};
+        clock_gettime(CLOCK_MONOTONIC, &end);
+        return (end.tv_sec - inject_begin.tv_sec) * 1000 +
+               (end.tv_nsec - inject_begin.tv_nsec) / 1000000;
+    };
+
     if (!trace_target(pid, mode)) {
+        LOGW("injection into %s %d failed after %ld ms", target, pid, injection_ms());
         // Resume the target uninjected rather than killing it, in every mode. A SPAWN
         // target is parked in SIGSTOP by the monitor, so it must be released or the boot
         // hangs; killing it instead feeds a zygote restart loop, which Android's
@@ -451,6 +465,7 @@ static int handle_trace(int argc, char **argv) {
         return EXIT_FAILURE;
     }
 
+    LOGI("injected %s %d in %ld ms", target, pid, injection_ms());
     // Success, reset the global PID so we don't accidentally send signals on exit
     g_traced_pid = 0;
     printf("successfully attached and injected into PID: %d\n", pid);
