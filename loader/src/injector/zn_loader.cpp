@@ -190,13 +190,15 @@ bool loadModulesFromBootstrapFd(int boot_fd) {
     setsockopt(boot_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(boot_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
-    // Header: anonymous_memory, custom_linker, PLT engine (0 YukiPLT, 1 ByteHook, 2 LSPlt).
-    uint8_t header[3] = {};
+    // Header: anonymous_memory, custom_linker, PLT engine (0 YukiPLT, 1 ByteHook, 2 LSPlt),
+    // memfd_cover. A native service usually may not read config.prop at all, so the monitor
+    // sends every switch the injected code needs; loader and monitor always ship together.
+    uint8_t header[4] = {};
     if (zkd_xread(boot_fd, header, sizeof(header)) != static_cast<ssize_t>(sizeof(header))) {
         LOGE("ZN bootstrap: failed to read config header");
         return false;
     }
-    set_config_snapshot(header[0] != 0, header[1] != 0);
+    set_config_snapshot(header[0] != 0, header[1] != 0, header[3] != 0);
 #ifndef __riscv
     zn::hook::setPltEngine(header[2] == 2   ? zn::hook::PltEngine::kLsplt
                            : header[2] == 1 ? zn::hook::PltEngine::kByteHook

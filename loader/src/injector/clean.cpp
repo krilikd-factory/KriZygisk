@@ -1,9 +1,11 @@
 #include <elf.h>
+#include <linux/memfd.h>
 #include <linux/mman.h>
 #include <link.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -92,6 +94,14 @@ bool is_custom_linker_enabled() { return config_line_present("custom_linker=1");
 // PLT hook engine for ZN modules: yukiplt (default), bytehook, or lsplt.
 bool is_lsplt_engine_configured() { return config_line_present("plt_engine=lsplt"); }
 
+// Back a covered mapping with a memfd instead of anonymous memory: what the anonymous_memory
+// path does unless config.prop turns it off. There is no WebUI switch for it on purpose. The
+// cover is strictly the better of the two shapes wherever the policy allows an executable
+// memfd mapping, and where it does not, open() finds out and the anonymous path runs instead,
+// so there is nothing for a user to decide. "memfd_cover=0" is the escape hatch for a device
+// where the fallback itself misbehaves. With anonymous_memory off, none of this runs at all.
+bool is_memfd_cover_enabled() { return !config_line_present("memfd_cover=0"); }
+
 // Per-launch snapshot. Zygote reads config.prop once right before it forks (or specializes)
 // and the new process answers every later question - one per loaded module, plus the ZN
 // loader's - from that copy instead of opening config.prop again each time. The copy is
@@ -103,6 +113,7 @@ struct ConfigSnapshot {
     bool for_child = false;
     bool anonymous_memory = false;
     bool custom_linker = false;
+    bool memfd_cover = false;
 };
 ConfigSnapshot g_config_snapshot;
 
@@ -114,19 +125,23 @@ bool snapshot_applies() {
 }  // namespace
 
 void take_config_snapshot(bool for_child) {
-    static const char *const kNeedles[] = {"anonymous_memory=1", "custom_linker=1"};
-    const unsigned found = config_prop::scan(kNeedles, 2, false);
+    static const char *const kNeedles[] = {"anonymous_memory=1", "custom_linker=1",
+                                           "memfd_cover=0"};
+    const unsigned found = config_prop::scan(kNeedles, 3, false);
     g_config_snapshot.anonymous_memory = (found & 1u) != 0;
     g_config_snapshot.custom_linker = (found & 2u) != 0;
+    // The only opt-out line; its absence leaves the cover on.
+    g_config_snapshot.memfd_cover = (found & 4u) == 0;
     g_config_snapshot.for_child = for_child;
     g_config_snapshot.taker = getpid();
 }
 
 // A native service (ZN_OTHER) usually may not read config.prop at all: the injector reads it and
 // sends the two switches over the bootstrap socket; they apply to this process like a snapshot.
-void set_config_snapshot(bool anonymous_memory, bool custom_linker) {
+void set_config_snapshot(bool anonymous_memory, bool custom_linker, bool memfd_cover) {
     g_config_snapshot.anonymous_memory = anonymous_memory;
     g_config_snapshot.custom_linker = custom_linker;
+    g_config_snapshot.memfd_cover = memfd_cover;
     g_config_snapshot.for_child = false;
     g_config_snapshot.taker = getpid();
 }
@@ -139,6 +154,10 @@ bool config_anonymous_memory() {
 
 bool config_custom_linker() {
     return snapshot_applies() ? g_config_snapshot.custom_linker : is_custom_linker_enabled();
+}
+
+bool config_memfd_cover() {
+    return snapshot_applies() ? g_config_snapshot.memfd_cover : is_memfd_cover_enabled();
 }
 
 static size_t page_size() {
@@ -403,108 +422,245 @@ static const char *cover_name(int prot) {
     return nullptr;
 }
 
+// Protection the replacement must end up with: the range's own, minus the write bit when
+// this range is RWX and the caller asked to drop it. Computed before anything is mapped so
+// the replacement is built at its final protection and the target goes straight from its old
+// one to this, with no intermediate state. An earlier version mmap'd the copy with every bit
+// the target would ever need (so an executable range's copy was RWX from the start) and only
+// narrowed it with a second mprotect AFTER the swap, which left every executable range
+// briefly writable and executable at once. v2.4 never had this window; match it.
+static int final_prot_of(const MapRange &r, bool clear_write_permission) {
+    const bool was_rwx =
+        (r.prot & (PROT_READ | PROT_WRITE | PROT_EXEC)) == (PROT_READ | PROT_WRITE | PROT_EXEC);
+    return (clear_write_permission && was_rwx) ? (r.prot & ~PROT_WRITE) : r.prot;
+}
+
+// Copies the range into `dst` and erases the ELF identity there. The source is made readable
+// for the copy when it was not, and put back exactly as it was afterwards.
+static bool copy_scrubbed(const MapRange &r, void *dst, Scrub scrub) {
+    const size_t size = r.end - r.start;
+    void *addr = reinterpret_cast<void *>(r.start);
+    const bool added_read = (r.prot & PROT_READ) == 0;
+    if (added_read && mprotect(addr, size, r.prot | PROT_READ) != 0) {
+        PLOGE("maps-spoof: make source readable failed [%p, %p]", addr,
+              reinterpret_cast<void *>(r.end));
+        return false;
+    }
+    memcpy(dst, addr, size);
+    scrub_elf_identity(dst, size, scrub);
+    if (added_read && mprotect(addr, size, r.prot) != 0) {
+        PLOGE("maps-spoof: restore source protection failed [%p, %p]", addr,
+              reinterpret_cast<void *>(r.end));
+        return false;
+    }
+    return true;
+}
+
+// Moves the finished replacement, already at its final protection and still at its own
+// scratch address, over the target range. `src` is released either way.
+static bool publish_over(void *src, const MapRange &r, int final_prot) {
+    const size_t size = r.end - r.start;
+    void *addr = reinterpret_cast<void *>(r.start);
+    if (mremap(src, size, size, MREMAP_MAYMOVE | MREMAP_FIXED, addr) == MAP_FAILED) {
+        PLOGE("maps-spoof: mremap failed [%p, %p]", addr, reinterpret_cast<void *>(r.end));
+        munmap(src, size);
+        return false;
+    }
+    if (final_prot != r.prot) {
+        LOGV("maps-spoof: cleared write permission for [%p, %p]", addr,
+             reinterpret_cast<void *>(r.end));
+    }
+    return true;
+}
+
+// Instruction cache and CFI shadow for a range that is now executable at its new backing.
+static void finish_executable(const MapRange &r) {
+    if ((r.prot & PROT_EXEC) == 0) return;
+    const size_t size = r.end - r.start;
+    sync_cfi_shadow(r.start, r.start, size);
+    __builtin___clear_cache(reinterpret_cast<char *>(r.start),
+                            reinterpret_cast<char *>(r.start + size));
+}
+
+// A memfd that backs one contiguous run of a covered image, in place of anonymous memory.
+//
+// Anonymizing a mapping takes its path away, and v4.4 gave the result a cover name. Neither
+// answers what a scan actually reads. On Android 10 and later ART's JIT code cache is a memfd
+// created as "jit-cache" and mapped with MemMap::MapFile (runtime/jit/jit_memory_region.cc),
+// so the one executable mapping a clean app process has is file-backed; the anonymous path
+// ART falls back to maps a single region named "data-code-cache". An *anonymous executable*
+// mapping is therefore the anomaly whatever it is called, and naming one after the JIT cache
+// claims to be a thing that on such a device is never anonymous.
+//
+// With memfd_cover on, the replacement is cut from a memfd of that same name: every segment of
+// one run shares one inode at the offset its address gives, which is the shape ART's own dual
+// view has. Executing from a process's own memfd is what the JIT does, so the policy rule this
+// needs is the one ART needs (the ZN stub slab in zn_hook.cpp already relies on it). Where a
+// policy refuses it anyway, open() finds out before anything is published and every range
+// falls back to the anonymous path with no change in behaviour.
+class CoverImage {
+public:
+    CoverImage() = default;
+    CoverImage(const CoverImage &) = delete;
+    CoverImage &operator=(const CoverImage &) = delete;
+    ~CoverImage() { reset(); }
+
+    bool ready() const { return fd_ >= 0; }
+    int fd() const { return fd_; }
+    off_t offset_of(uintptr_t start) const { return static_cast<off_t>(start - base_); }
+
+    bool open(uintptr_t base, size_t span, bool needs_exec) {
+        reset();
+        if (span == 0) return false;
+        int fd = static_cast<int>(syscall(__NR_memfd_create, kCoverMemfdName, MFD_CLOEXEC));
+        if (fd < 0) {
+            PLOGE("maps-cover: memfd_create failed");
+            return false;
+        }
+        if (ftruncate(fd, static_cast<off_t>(span)) != 0) {
+            PLOGE("maps-cover: ftruncate %zu failed", span);
+            ::close(fd);
+            return false;
+        }
+        // The one permission this path needs that the anonymous path does not: mapping the
+        // descriptor executable. SELinux decides that at mmap, so a refusal surfaces here,
+        // with nothing of the target touched yet and the anonymous path still available.
+        if (needs_exec) {
+            const size_t pg = page_size();
+            void *probe = mmap(nullptr, pg, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0);
+            if (probe == MAP_FAILED) {
+                PLOGE("maps-cover: policy refuses an executable memfd mapping, using anonymous");
+                ::close(fd);
+                return false;
+            }
+            munmap(probe, pg);
+        }
+        fd_ = fd;
+        base_ = base;
+        return true;
+    }
+
+    void reset() {
+        if (fd_ >= 0) ::close(fd_);
+        fd_ = -1;
+        base_ = 0;
+    }
+
+private:
+    int fd_ = -1;
+    uintptr_t base_ = 0;
+};
+
+// Replacement cut from the run's memfd. The bytes are written through a shared view that is
+// dropped again, so once this returns no writable handle on them is left anywhere: the fd is
+// private to this process and closed with the run.
+static bool replace_from_cover(CoverImage &cover, const MapRange &r, int final_prot, Scrub scrub) {
+    const size_t size = r.end - r.start;
+    const off_t off = cover.offset_of(r.start);
+
+    void *fill = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, cover.fd(), off);
+    if (fill == MAP_FAILED) {
+        PLOGE("maps-cover: writable view at offset %lld failed", static_cast<long long>(off));
+        return false;
+    }
+    const bool copied = copy_scrubbed(r, fill, scrub);
+    munmap(fill, size);
+    if (!copied) return false;
+
+    void *copy = mmap(nullptr, size, final_prot, MAP_PRIVATE, cover.fd(), off);
+    if (copy == MAP_FAILED) {
+        PLOGE("maps-cover: private view at offset %lld failed", static_cast<long long>(off));
+        return false;
+    }
+    if (final_prot & PROT_EXEC) {
+        __builtin___clear_cache(reinterpret_cast<char *>(copy),
+                                reinterpret_cast<char *>(copy) + size);
+    }
+    if (!publish_over(copy, r, final_prot)) return false;
+    // No PR_SET_VMA_ANON_NAME here: the mapping is file-backed and already carries the
+    // memfd's name. prctl would fail on it anyway.
+    finish_executable(r);
+    return true;
+}
+
+// Replacement cut from anonymous memory: the path every build had before memfd_cover, and the
+// one a run falls back to when the cover is off or the policy refuses it.
+static bool replace_with_anon(const MapRange &r, int final_prot, Scrub scrub) {
+    const size_t size = r.end - r.start;
+    void *addr = reinterpret_cast<void *>(r.start);
+
+    // The scratch copy only needs RW to receive the copy below.
+    void *copy = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+    if (copy == MAP_FAILED) {
+        LOGV("maps-spoof: mmap preflight failed for [%p, %p]", addr,
+             reinterpret_cast<void *>(r.end));
+        return false;
+    }
+    if (!copy_scrubbed(r, copy, scrub)) {
+        munmap(copy, size);
+        return false;
+    }
+    if (final_prot & PROT_EXEC) {
+        // Flush the newly copied pages to PoU before mprotect/mremap publishes them at `addr`,
+        // so no thread can fetch stale data before the post-mremap invalidation completes.
+        __builtin___clear_cache(reinterpret_cast<char *>(copy),
+                                reinterpret_cast<char *>(copy) + size);
+    }
+    // Apply the final permissions while the copy is still at its own, harmless address: an
+    // execmem denial surfaces here, before the original mapping is touched at all. This also
+    // folds in the optional write-bit drop, scoped to exactly the range this call matched and
+    // is about to replace anyway - never a fresh scan of /proc/self/maps for "any RWX entry",
+    // which would also catch other subsystems' legitimate RWX mappings (ART's JIT cache, a GPU
+    // shader compiler cache) that have nothing to do with our module. Downgrading one of those
+    // breaks its owner the next time it writes to memory it still believes is writable.
+    if (mprotect(copy, size, final_prot) != 0) {
+        PLOGE("maps-spoof: set replacement permissions failed [%p, %p]", addr,
+              reinterpret_cast<void *>(r.end));
+        munmap(copy, size);
+        return false;
+    }
+    if (!publish_over(copy, r, final_prot)) return false;
+
+    // The mremap already removed the file path from /proc/self/maps. What the range is called
+    // from here on is cover_name's decision; a null name leaves it unnamed. Never
+    // "dalvik-DEX data" on executable pages: DEX data is never executable, and the pairing is
+    // an immediate detection on its own.
+    prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, addr, size, cover_name(final_prot));
+    finish_executable(r);
+    return true;
+}
+
 static int anonymize_ranges(const MapRange *ranges, int nr, bool clear_write_permission = false,
                             Scrub scrub = Scrub::kHeader) {
+    const bool want_cover = config_memfd_cover();
     int done = 0;
-    for (int i = 0; i < nr; ++i) {
-        size_t size = ranges[i].end - ranges[i].start;
-        if (size == 0) continue;
-        void *addr = reinterpret_cast<void *>(ranges[i].start);
+    int i = 0;
+    while (i < nr) {
+        // One contiguous run of segments shares one backing inode, each at the offset its own
+        // address gives inside the run. A gap - a range that does not start where the previous
+        // one ended - begins a new run, so two separate images never share an inode.
+        int end = i + 1;
+        while (end < nr && ranges[end].start == ranges[end - 1].end) ++end;
 
-        // Final protection the target address should have once this call returns —
-        // ranges[i].prot, minus the write bit when this range is RWX and the caller
-        // asked to drop it (see below). Computed once so it can be applied to the
-        // scratch copy BEFORE the mremap swap: the target then goes straight from its
-        // old protection to this exact final one, with no intermediate state. An
-        // earlier version of this function instead mmap'd the copy with every bit the
-        // target would ever need (so an executable range's copy was RWX from the
-        // start) and only narrowed it down with a *second* mprotect AFTER the mremap —
-        // which left every executable range briefly simultaneously writable and
-        // executable (W+X) for the few instructions between the swap and that
-        // follow-up call. v2.4 never had this window; match it.
-        const bool was_rwx = (ranges[i].prot & (PROT_READ | PROT_WRITE | PROT_EXEC)) ==
-                            (PROT_READ | PROT_WRITE | PROT_EXEC);
-        const int final_prot = (clear_write_permission && was_rwx)
-                                   ? (ranges[i].prot & ~PROT_WRITE)
-                                   : ranges[i].prot;
-
-        // The scratch copy only needs RW to receive the memcpy below.
-        void *copy = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
-        if (copy == MAP_FAILED) {
-            LOGV("maps-spoof: mmap preflight failed for [%p, %p]", addr,
-                 reinterpret_cast<void *>(ranges[i].end));
-            continue;
+        CoverImage cover;
+        if (want_cover) {
+            bool needs_exec = false;
+            for (int k = i; k < end; ++k) {
+                if (final_prot_of(ranges[k], clear_write_permission) & PROT_EXEC) needs_exec = true;
+            }
+            cover.open(ranges[i].start, ranges[end - 1].end - ranges[i].start, needs_exec);
         }
 
-        bool added_read = (ranges[i].prot & PROT_READ) == 0;
-        if (added_read && mprotect(addr, size, ranges[i].prot | PROT_READ) != 0) {
-            PLOGE("maps-spoof: make source readable failed [%p, %p]", addr,
-                  reinterpret_cast<void *>(ranges[i].end));
-            munmap(copy, size);
-            continue;
+        for (int k = i; k < end; ++k) {
+            if (ranges[k].end <= ranges[k].start) continue;
+            const int final_prot = final_prot_of(ranges[k], clear_write_permission);
+            if (cover.ready() && replace_from_cover(cover, ranges[k], final_prot, scrub)) {
+                ++done;
+                continue;
+            }
+            if (replace_with_anon(ranges[k], final_prot, scrub)) ++done;
         }
-
-        memcpy(copy, addr, size);
-        scrub_elf_identity(copy, size, scrub);
-
-        if (added_read && mprotect(addr, size, ranges[i].prot) != 0) {
-            PLOGE("maps-spoof: restore source protection failed [%p, %p]", addr,
-                  reinterpret_cast<void *>(ranges[i].end));
-            munmap(copy, size);
-            continue;
-        }
-
-        // Apply the target's final permissions to the copy now, while it is still at
-        // its own, harmless address — an execmem denial on an executable range
-        // surfaces here, before the original mapping at `addr` is touched at all, same
-        // safety property as the old preflight-on-mmap approach but without ever
-        // creating an RWX mapping to get there. This also folds in the optional
-        // write-bit drop: scoped to exactly the range this call already matched and is
-        // about to anonymize anyway — never a fresh scan of /proc/self/maps for "any
-        // RWX entry", which would also catch other subsystems' legitimate RWX mappings
-        // (e.g. ART's JIT cache, a GPU shader compiler cache) that happen to exist in
-        // this process and have nothing to do with our module. Downgrading one of
-        // those breaks its owner the next time it writes to memory it still believes
-        // is writable.
-        if (ranges[i].prot & PROT_EXEC) {
-            // Flush the newly copied pages to PoU before mprotect/mremap publishes them
-            // at `addr`, eliminating any brief window where another thread could fetch
-            // stale data before the post-mremap VA invalidation completes.
-            __builtin___clear_cache(reinterpret_cast<char *>(copy),
-                                    reinterpret_cast<char *>(copy) + size);
-        }
-
-        if (mprotect(copy, size, final_prot) != 0) {
-            PLOGE("maps-spoof: set replacement permissions failed [%p, %p]", addr,
-                  reinterpret_cast<void *>(ranges[i].end));
-            munmap(copy, size);
-            continue;
-        }
-
-        if (mremap(copy, size, size, MREMAP_MAYMOVE | MREMAP_FIXED, addr) == MAP_FAILED) {
-            PLOGE("maps-spoof: mremap failed [%p, %p]", addr,
-                  reinterpret_cast<void *>(ranges[i].end));
-            munmap(copy, size);
-            continue;
-        }
-        if (final_prot != ranges[i].prot) {
-            LOGV("maps-spoof: cleared write permission for [%p, %p]", addr,
-                 reinterpret_cast<void *>(ranges[i].end));
-        }
-
-        // The mremap already removed the file path from /proc/self/maps. What the range
-        // is called from here on is cover_name's decision; a null name leaves it unnamed.
-        // Never "dalvik-DEX data" on executable pages: DEX data is never executable, and
-        // the pairing is an immediate detection on its own.
-        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, addr, size, cover_name(final_prot));
-
-        if (ranges[i].prot & PROT_EXEC) {
-            sync_cfi_shadow(ranges[i].start, ranges[i].start, size);
-            __builtin___clear_cache(reinterpret_cast<char *>(addr),
-                                    reinterpret_cast<char *>(ranges[i].start + size));
-        }
-
-        ++done;
+        i = end;
     }
     return done;
 }

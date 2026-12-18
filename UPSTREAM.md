@@ -846,6 +846,43 @@ Zygote's own lines were evicted and the run failed for the log rather than the h
 `2af0e8d`); `logcat -G 16M` before the setups keeps a whole boot, and the capture now names all
 three buffers.
 
+## memfd cover for anonymized mappings (2026-12-18)
+
+The maps scrub replaced a mapping with anonymous memory and, from v4.4, gave the result a cover
+name. The premise of that naming does not hold on a modern device. ART creates its JIT code
+cache as `memfd_create("jit-cache")` and maps both views with `MemMap::MapFile`
+(`runtime/jit/jit_memory_region.cc:85,110-199`); the anonymous path it falls back to only runs
+when `memfd_create` fails and RWX memory is allowed, and that single anonymous region is named
+`data-code-cache` (same file, 105-106 and 217-219), with the `dalvik-` prefix
+`libartbase/base/mem_map.cc:284` adds. So on Android 10 and later a clean app process owns no
+executable anonymous mapping at all: ours was the anomaly whatever it was called, and the cover
+name claimed to be a thing that is never anonymous there.
+
+From v4.6 the replacement is cut from a memfd of that same name instead. One contiguous run of
+segments shares one inode, each at the offset its address gives inside the run, so the shape is
+the one ART's dual view has, and the executable segment stays file-backed. A gap starts a new
+run, so two images never share an inode. The bytes are written through a shared view that is
+dropped again; the descriptor is private to the process and closed with the run, so nothing
+keeps a writable handle on code pages.
+
+The one permission this needs that the anonymous path does not is mapping the descriptor
+executable, which SELinux decides at `mmap`. `CoverImage::open` probes for it with one page
+before anything is published, so a policy that refuses it costs one failed `mmap` and every
+range falls back to the anonymous replacement unchanged. The ZN stub slab
+(`zn_hook.cpp:249`) already relies on the same rule, which is the rule ART's JIT needs.
+
+No WebUI switch: wherever an executable memfd mapping is allowed the cover is the better of the
+two shapes, and where it is not the fallback is automatic, so there is nothing for a user to
+decide. `memfd_cover=0` in `config.prop` forces the anonymous path for a device where the
+fallback itself misbehaves.
+
+Not verified here. No device was available to this session. What this session checked is that
+all four ABIs build, that the host suites still pass, and that the fallback is reached by the
+same code path as before. Whether a detector's verdict moves has to be read off a phone - and
+on the one device this was measured on, turning `anonymous_memory` off entirely did not move
+either Zygisk Detector 1.3.7 or Native Check-Eros 4.6.7, so neither verdict is keyed on the
+shape this section changes.
+
 ## Decoupling from NyaZygisk (2026-12-18)
 
 Two detectors name the upstream project by name on a KriZygisk device: "Nyazygisk Detected" from
