@@ -1,7 +1,7 @@
 {
  "arm64-v8a": {
   "action.sh": 75,
-  "bin/arm64-v8a/kzd": 88312,
+  "bin/arm64-v8a/kzd": 88296,
   "boot-completed.sh": 219,
   "bootlib.sh": 1313,
   "diagnostics.sh": 26092,
@@ -53,7 +53,7 @@
  },
  "riscv64": {
   "action.sh": 75,
-  "bin/riscv64/kzd": 78016,
+  "bin/riscv64/kzd": 78048,
   "boot-completed.sh": 219,
   "bootlib.sh": 1313,
   "diagnostics.sh": 26092,
@@ -79,7 +79,7 @@
  },
  "x86_64": {
   "action.sh": 75,
-  "bin/x86_64/kzd": 89352,
+  "bin/x86_64/kzd": 89336,
   "boot-completed.sh": 219,
   "bootlib.sh": 1313,
   "diagnostics.sh": 26092,
