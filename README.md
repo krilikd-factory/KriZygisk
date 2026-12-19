@@ -178,9 +178,9 @@ The daemon decides once per boot and writes `kernel_hiding.status`; the WebUI sh
 
 | `kernel_hiding=` | Behaviour |
 |:---|:---|
-| `auto` (default) | hand over to the kernel on KernelSU when `ksu_susfs` / `susfs` in `/data/adb/ksu/bin` reports a version |
+| `off` (default) | KriZygisk unmounts itself and turns `kernel_umount` off |
+| `auto` | hand over to the kernel on KernelSU when `ksu_susfs` / `susfs` in `/data/adb/ksu/bin` reports a version |
 | `on` | hand over on any KernelSU kernel |
-| `off` | KriZygisk unmounts itself and turns `kernel_umount` off, as before |
 
 APatch and Magisk always keep KriZygisk's own unmounting. The setting applies after a reboot.
 

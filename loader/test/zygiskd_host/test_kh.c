@@ -19,11 +19,11 @@ static char *script(const char *dir, const char *name, const char *body) {
 
 #define MODE(s) zd_kh_parse_mode(s, strlen(s))
 
-static void mode_defaults_to_auto(void) {
-    CHECK(MODE("") == KH_AUTO);
-    CHECK(MODE("anonymous_memory=1\n") == KH_AUTO);
-    CHECK(MODE("kernel_hiding=maybe\n") == KH_AUTO);
-    CHECK(MODE("# kernel_hiding=off\n") == KH_AUTO);
+static void mode_defaults_to_off(void) {
+    CHECK(MODE("") == KH_OFF);
+    CHECK(MODE("anonymous_memory=1\n") == KH_OFF);
+    CHECK(MODE("kernel_hiding=maybe\n") == KH_OFF);
+    CHECK(MODE("# kernel_hiding=off\n") == KH_OFF);
 }
 
 static void mode_values(void) {
@@ -191,7 +191,7 @@ static void init_is_once_and_respects_off(void) {
 }
 
 const struct test_case tests_kh[] = {
-        {"kernel_hiding_tests::mode_defaults_to_auto", mode_defaults_to_auto},
+        {"kernel_hiding_tests::mode_defaults_to_off", mode_defaults_to_off},
         {"kernel_hiding_tests::mode_values", mode_values},
         {"kernel_hiding_tests::susfs_version_accepts_real_shapes", susfs_version_accepts_real_shapes},
         {"kernel_hiding_tests::susfs_version_rejects_noise", susfs_version_rejects_noise},
