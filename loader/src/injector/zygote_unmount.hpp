@@ -28,8 +28,10 @@ inline const char *zygote_keeps_mount(const std::string &target, const std::stri
     // /product/bin is system binaries, not resource overlays, so it alone stays detachable.
     if (zku_path_within(target, "/product/bin")) return nullptr;
     // Whole partitions the framework resolves resources from at runtime (NUL-separated, as in
-    // daemon/mount.c, so there is no pointer array on 32-bit).
-    for (const char *o = "/product\0/my_product"; *o; o += std::strlen(o) + 1)
+    // daemon/mount.c, so there is no pointer array on 32-bit). The explicit trailing "\0" is
+    // the list terminator: without it the step past "/my_product" lands one byte beyond the
+    // literal (UBSan caught that read).
+    for (const char *o = "/product\0/my_product\0"; *o; o += std::strlen(o) + 1)
         if (zku_path_within(target, o)) return "overlay";
     // An "/overlay" path component marks a resource-overlay mount on any partition: NyaZygisk
     // 463d62b names /system, /system_ext, /vendor and /odm; matching the component covers those
@@ -37,4 +39,20 @@ inline const char *zygote_keeps_mount(const std::string &target, const std::stri
     size_t p = target.find("/overlay");
     if (p != std::string::npos && (p + 8 == target.size() || target[p + 8] == '/')) return "overlay";
     return nullptr;
+}
+
+// Whether an fd a child zygote holds open (its /proc/self/fd link text) lives under a mount
+// that Clean would detach. A child zygote (webview_zygote, an app_zygote) runs ForkCommon() ->
+// FileDescriptorTable::ReopenOrDetach() again on every later fork: an inherited fd whose
+// backing mount Clean detached makes each of those forks abort with ENOENT (NyaZygisk 6db1ec7).
+// Only absolute paths are files; /dev nodes, " (deleted)" links and sockets/pipes/anon inodes
+// ("socket:[...]", "anon_inode:...") are skipped, as upstream does.
+inline bool zku_fd_under_trace(const std::string &fd_path, const std::string &trace_target) {
+    if (fd_path.empty() || fd_path[0] != '/') return false;
+    if (zku_path_within(fd_path, "/dev")) return false;
+    static constexpr char kDeleted[] = " (deleted)";
+    constexpr size_t kDel = sizeof(kDeleted) - 1;
+    if (fd_path.size() >= kDel && fd_path.compare(fd_path.size() - kDel, kDel, kDeleted) == 0)
+        return false;
+    return zku_path_within(fd_path, trace_target.c_str());
 }
