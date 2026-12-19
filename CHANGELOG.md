@@ -7,6 +7,20 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.5
+
+**KriZygisk owns per-app unmounting by default, the anonymized-memory cover is reshaped like ART's, the daemon/injector/linker carry their own names, the daemon starts with the monitor, and the root tracer forwards the config so an injected Zygote never opens it.**
+
+- 🧹 Unmounting
+- 🧬 Anonymized memory cover
+- 🏷 Own names
+- 🧰 Daemon
+- 💉 Injector
+- 🧪 Debug
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.5.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.5)
+
 ## 🧬 KriZygisk v4.4
 
 **Cleaner unmount for excluded apps (every /data/adb mount and loop image, all root managers), KernelSU umount kept in step, ColorOS/OxygenOS fixes.**
