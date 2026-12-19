@@ -138,7 +138,7 @@ int api_connectCompanion(void* handle) {
         if (hyosInChild()) return -1;
     }
     // No daemon Init in this process: the fallback would connect to "/cp64.sock".
-    if (zygiskd::GetTmpPath().empty()) return -1;
+    if (zkd_tmp_path_len() == 0) return -1;
     return zygiskd::ConnectZnCompanion(h->lib_path);
 }
 

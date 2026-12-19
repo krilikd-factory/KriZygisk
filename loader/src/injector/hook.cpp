@@ -681,8 +681,9 @@ bool hook_entry(void *start_addr, size_t block_size) {
 
     uintptr_t reserved_base = 0;
     size_t reserved_size = 0;
-    g_hook->linker_trace_cleaned = clean_linker_trace(zygiskd::GetTmpPath().data(), 1, 0, true,
-                                                      &reserved_base, &reserved_size);
+    zygiskd::TmpPathBuf tp;
+    g_hook->linker_trace_cleaned =
+        clean_linker_trace(tp.c_str(), 1, 0, true, &reserved_base, &reserved_size);
     if (!g_hook->linker_trace_cleaned) {
         LOGE("failed to drop libzygisk.so from linker solist; keeping mapping to prevent "
              "dl_iterate_phdr crashes");

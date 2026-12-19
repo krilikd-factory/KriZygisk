@@ -5,6 +5,7 @@
 
 #include "daemon.hpp"
 #include "logging.hpp"
+#include "obfstr.hpp"
 #include "module_loader.hpp"
 #include "system_server.hpp"
 #include "trace.hpp"
@@ -26,12 +27,12 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode) {
             zn::loadModulesFromBootstrapFd(boot_fd);
             close(boot_fd);
         }
-        clean_linker_trace("libzygisk.so", 1, 0, true);
+        clean_linker_trace(OBF("libzygisk.so").c_str(), 1, 0, true);
         clean_libc_trace();
         if (config_anonymous_memory()) {
             modloader::WithImagesLocked(
                 [](void *) {
-                    spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
+                    spoof_virtual_maps(OBF("libzygisk.so").c_str(), /*private_only=*/true,
                                        /*clear_write_permission=*/false,
                                        /*scrub_phdrs=*/true);
                 },
@@ -52,12 +53,15 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode) {
         // record, the atexit entries, and with anonymous memory the libzygisk.so path in
         // maps. libzygisk.so stays mapped here, so its pages are copied, not unmapped. ZN
         // modules loaded through the system loader were scrubbed by loadAllModules itself.
-        clean_linker_trace(zygiskd::GetTmpPath().data(), 1, 0, true);
+        {
+            zygiskd::TmpPathBuf tp;
+            clean_linker_trace(tp.c_str(), 1, 0, true);
+        }
         clean_libc_trace();
         if (is_anonymous_memory_enabled()) {
             modloader::WithImagesLocked(
                 [](void *) {
-                    spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
+                    spoof_virtual_maps(OBF("libzygisk.so").c_str(), /*private_only=*/true,
                                        /*clear_write_permission=*/false,
                                        /*scrub_phdrs=*/true);
                 },
