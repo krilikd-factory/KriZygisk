@@ -178,9 +178,9 @@ The daemon decides once per boot and writes `kernel_hiding.status`; the WebUI sh
 
 | `kernel_hiding=` | Behaviour |
 |:---|:---|
-| `off` (default) | KriZygisk unmounts itself and turns `kernel_umount` off |
-| `auto` | hand over to the kernel on KernelSU when `ksu_susfs` / `susfs` in `/data/adb/ksu/bin` reports a version |
-| `on` | hand over on any KernelSU kernel |
+| `auto` (default) | hand over to the kernel on KernelSU when `ksu_susfs` / `susfs` in `/data/adb/ksu/bin` reports a version; the injector then detaches the OEM-rooted binds the kernel's path list misses, per DenyList app |
+| `on` | hand over on any KernelSU kernel (same OEM-path supplement) |
+| `off` | KriZygisk unmounts itself and turns `kernel_umount` off (strips module binds from Zygote for every app — breaks modules that modify stock apps) |
 
 APatch and Magisk always keep KriZygisk's own unmounting. The setting applies after a reboot.
 
