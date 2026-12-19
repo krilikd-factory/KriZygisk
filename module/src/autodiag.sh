@@ -195,7 +195,7 @@ EOF
     shift; S_SCHED="$*"
   fi
   # On screen: oom_score_adj 0 is the top app. Screenshots only then, unchanged ones dropped.
-  if [ -n "$main" ] && [ "$(cat "/proc/$main/oom_score_adj" 2>/dev/null)" = 0 ]; then
+  if [ -n "$main" ] && [ "$(cat "${KZ_AUTODIAG_OOM_DIR:-/proc}/$main/oom_score_adj" 2>/dev/null)" = 0 ]; then
     S_LASTFG=$now
     if [ "$S_SHOTS" -lt "$MAX_SHOTS" ] && [ $((now - S_LASTSHOT)) -ge 7 ] && [ "$e" -ge 4 ]; then
       S_LASTSHOT=$now; sh_f="$S_DIR/screen_t$e.png"
