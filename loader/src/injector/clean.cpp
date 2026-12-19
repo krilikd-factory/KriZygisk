@@ -597,6 +597,7 @@ private:
         munmap(probe, pg);
         fd_ = fd;
         length_ = kCoverExecRegion + static_cast<off_t>(pg);
+        LOGV("maps-cover: executable memfd probe ok, cover ready (fd=%d)", fd);
         return true;
     }
 
@@ -615,7 +616,11 @@ static bool replace_from_cover(CoverImage &cover, const MapRange &r, int final_p
     const size_t size = r.end - r.start;
     void *addr = reinterpret_cast<void *>(r.start);
     off_t off = 0;
-    if (!cover.reserve(size, (final_prot & PROT_EXEC) != 0, &off)) return false;
+    if (!cover.reserve(size, (final_prot & PROT_EXEC) != 0, &off)) {
+        LOGV("maps-cover: reserve failed (region full?) size=%zu exec=%d", size,
+             (final_prot & PROT_EXEC) != 0);
+        return false;
+    }
 
     void *fill = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, cover.fd(), off);
     if (fill == MAP_FAILED) {
@@ -697,6 +702,10 @@ static bool replace_with_anon(const MapRange &r, int final_prot, Scrub scrub) {
 static int anonymize_ranges(const MapRange *ranges, int nr, bool clear_write_permission = false,
                             Scrub scrub = Scrub::kHeader) {
     const bool want_cover = config_memfd_cover();
+    // Diagnostics only: LOGV compiles to nothing under NDEBUG, so the release build is byte for
+    // byte what it was before this instrumentation (the installed-size budget and the reproducible
+    // job both depend on that). The debug build keeps the lines and prints the cover decision.
+    LOGV("maps-cover: anonymize nr=%d want_cover=%d", nr, want_cover);
     int done = 0;
     for (int i = 0; i < nr; ++i) {
         if (ranges[i].end <= ranges[i].start) continue;
@@ -706,9 +715,11 @@ static int anonymize_ranges(const MapRange *ranges, int nr, bool clear_write_per
         // to make the segments of one image share an inode, and now they all do.
         if (want_cover && CoverImage::instance().ready() &&
             replace_from_cover(CoverImage::instance(), ranges[i], final_prot, scrub)) {
+            LOGV("maps-cover: range[%d] prot=%d -> COVER", i, final_prot);
             ++done;
             continue;
         }
+        LOGV("maps-cover: range[%d] prot=%d -> ANON (want_cover=%d)", i, final_prot, want_cover);
         if (replace_with_anon(ranges[i], final_prot, scrub)) ++done;
     }
     return done;
