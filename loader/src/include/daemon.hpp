@@ -2,6 +2,7 @@
 // these inline wrappers keep the C++ callers' types (std::string, std::vector, UniqueFd).
 #pragma once
 
+#include <limits.h>
 #include <unistd.h>
 
 #include <string>
@@ -53,6 +54,12 @@ private:
 
 namespace zygiskd {
 
+// Zero a buffer in a way the optimizer may not drop (unlike plain memset on a dying local).
+inline void secure_wipe(void* p, size_t n) {
+    volatile unsigned char* v = static_cast<volatile unsigned char*>(p);
+    while (n--) *v++ = 0;
+}
+
 struct Module {
     std::string name;
     UniqueFd memfd;
@@ -75,7 +82,32 @@ enum class MountNamespace { Clean = ZKD_NS_CLEAN, Root = ZKD_NS_ROOT };
 
 inline void Init(const char* path) { zkd_init(path); }
 
-inline std::string GetTmpPath() { return zkd_tmp_path(); }
+inline std::string GetTmpPath() {
+    char buf[PATH_MAX];
+    size_t n = zkd_tmp_path_copy(buf, sizeof(buf));
+    std::string s(buf, n);
+    secure_wipe(buf, n);
+    return s;
+}
+
+// Work directory decoded onto the stack and wiped on destruction. For callers that run
+// inside an app process (the injected libzygisk.so), where even a transient plaintext copy
+// on the heap — as GetTmpPath()'s std::string briefly is — is worth avoiding.
+class TmpPathBuf {
+public:
+    TmpPathBuf() : len_(zkd_tmp_path_copy(buf_, sizeof(buf_))) {}
+    ~TmpPathBuf() { secure_wipe(buf_, sizeof(buf_)); }
+    TmpPathBuf(const TmpPathBuf&) = delete;
+    TmpPathBuf& operator=(const TmpPathBuf&) = delete;
+
+    const char* c_str() const { return buf_; }
+    size_t size() const { return len_; }
+    bool empty() const { return len_ == 0; }
+
+private:
+    char buf_[PATH_MAX];
+    size_t len_;
+};
 
 inline int Connect(uint8_t retry) { return zkd_connect(retry); }
 

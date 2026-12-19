@@ -154,7 +154,10 @@ void* run_system_server_hooks(void*) {
     LOGV("triggering server_specialize_post");
     ctx.server_specialize_post();
 
-    clean_linker_trace(zygiskd::GetTmpPath().data(), 1, 0, true);
+    {
+        zygiskd::TmpPathBuf tp;
+        clean_linker_trace(tp.c_str(), 1, 0, true);
+    }
 
     // 5. Clean up the local JNI reference to prevent memory leaks in the ART
     if (gids) {
