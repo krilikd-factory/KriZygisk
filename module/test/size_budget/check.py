@@ -25,6 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASELINE = os.path.join(HERE, 'baseline.json')
 CUSTOMIZE = os.path.join(HERE, '..', '..', 'src', 'customize.sh')
 BLOCK = 4096
+# Extracted only when DEBUG=true (customize.sh): never in the release ZIP this budget measures.
+DEBUG_ONLY = {'autodiag.sh'}
 
 # ABI directory in the ZIP -> the name customize.sh's $ARCH branch uses (for the report only).
 ABIS = ('arm64-v8a', 'armeabi-v7a', 'x86_64', 'riscv64')
@@ -40,6 +42,8 @@ def installer_rules(text):
             if dest != '$MODPATH':
                 raise SystemExit('customize.sh: %s goes to %s, expected $MODPATH' % (name, dest))
             per_abi[abi].append(name)
+        elif name in DEBUG_ONLY:
+            continue
         elif dest == '$MODPATH':
             common.append(name)
     # sepolicy.rule is extracted to $TMPDIR for ksud's check, then moved into the module.

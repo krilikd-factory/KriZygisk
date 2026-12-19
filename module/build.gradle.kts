@@ -96,6 +96,12 @@ androidComponents.onVariants { variant ->
             // and turned every non-UTF-8 byte of webroot/icon.png into U+FFFD, so no app could
             // decode the module-list icon.
             exclude("**/*.png", "**/*.jpg", "**/*.webp")
+            // The automatic detector log collector is a debug tool: a release ZIP has neither it
+            // nor the lines that call it (the ones that end in "# @debug").
+            if (buildTypeLowered != "debug") {
+                exclude("autodiag.sh")
+                filter { line: String -> if (line.trimEnd().endsWith("# @debug")) null else line }
+            }
             filter<FixCrLfFilter>("eol" to FixCrLfFilter.CrLf.newInstance("lf"))
         }
         from("$projectDir/src") {
@@ -123,6 +129,9 @@ androidComponents.onVariants { variant ->
                 "WORK_DIRECTORY" to "$workDirectory",
             )
             filter<ReplaceTokens>("tokens" to tokens)
+            if (buildTypeLowered != "debug") {
+                filter { line: String -> if (line.trimEnd().endsWith("# @debug")) null else line }
+            }
             filter<FixCrLfFilter>("eol" to FixCrLfFilter.CrLf.newInstance("lf"))
         }
         into("bin") {
