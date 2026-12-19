@@ -19,6 +19,8 @@ cp "$SRC/autodiag.sh" "$SRC/bootlib.sh" "$SRC/diagnostics.sh" "$M/"
 printf "version=v-test\ndescription=[KriZygisk]\n" > "$M/module.prop"
 spawn; Z=$SP; spawn; PM=$SP; spawn; PAZ=$SP; spawn; PI=$SP; spawn; PX=$SP
 echo "$PM" > "$T/main_pid"
+# The detector is on screen (top app: oom_score_adj 0), whatever the host gives a sleep process.
+mkdir -p "$T/oom/$PM"; echo 0 > "$T/oom/$PM/oom_score_adj"; export KZ_AUTODIAG_OOM_DIR="$T/oom"
 cat > "$T/ps.txt" <<X
 $Z 0 zygote64
 $PX 10200 org.example.notes
