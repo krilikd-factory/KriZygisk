@@ -267,8 +267,6 @@ static void startup_reports_and_status_files(void) {
                           "last_result=initial\n", "last_error=none\n", "generation=1\n"};
     for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++) CHECK(strstr(t, keys[i]), "%s missing:\n%s", keys[i], t);
     free(t);
-    char *lock = join(w.work, "daemon64.lock");
-    CHECK(path_exists(lock));
     CHECK(has_log(&w, "I kzd64: Welcome to KriZygisk ("));
     CHECK(has_log(&w, "I kzd64: Current root implementation: Magisk"));
     CHECK(has_log(&w, "I kzd64: Loading module `modA`..."));
@@ -276,7 +274,7 @@ static void startup_reports_and_status_files(void) {
     struct stat st;
     char *sock = join(w.work, "cp64.sock");
     CHECK(stat(sock, &st) == 0 && (st.st_mode & 0777) == 0777, "socket mode %o", st.st_mode & 0777);
-    free(kh), free(cg), free(ms), free(ws), free(lock), free(sock);
+    free(kh), free(cg), free(ms), free(ws), free(sock);
     stop(&w);
 }
 
@@ -1320,8 +1318,16 @@ static void command_line_and_single_instance(void) {
     CHECK(run_wait(&w, "companion", "x", out, sizeof(out)) == 0);
     CHECK(has_log(&w, "E kzd64: Companion: Invalid file descriptor provided."));
     start(&w);
+    // The start-up lock is gone once the daemon serves: a held flock would list its PID in the
+    // world-readable /proc/locks. The live listener turns the second instance away instead.
+    char *locks = get("/proc/locks");
+    char needle[32];
+    snprintf(needle, sizeof(needle), " %d ", (int) w.daemon);
+    CHECK(locks == NULL || strstr(locks, needle) == NULL, "daemon still holds a lock: %s", locks);
+    free(locks);
     CHECK(run_wait(&w, "--workdir", w.work, out, sizeof(out)) == 0);
-    CHECK(has_log(&w, "E kzd64: Zygiskd daemon failed: Another daemon instance already holds"));
+    CHECK(has_log(&w, "E kzd64: Zygiskd daemon failed: Failed to create the daemon socket"));
+    CHECK(has_log(&w, "Address already in use"));
     struct zkd_module *m;
     size_t n = zkd_read_modules(10123, &m);
     CHECK(n == 2, "the first daemon was disturbed");

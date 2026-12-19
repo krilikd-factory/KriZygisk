@@ -263,13 +263,22 @@ static bool fill_addr(const char *path, struct sockaddr_un *a, socklen_t *len) {
 }
 
 int zd_unix_listener(const char *path) {
-    unlink(path);
     struct sockaddr_un a;
     socklen_t alen;
     if (!fill_addr(path, &a, &alen)) return -1;
     // CLOEXEC: companions are started with fork+exec and must not inherit the listener.
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
+    // A live listener is another daemon of this ABI: never unlink it out from under its clients.
+    // This, not a file lock held for the daemon's lifetime, keeps a second instance out once the
+    // first is serving (a held flock names the daemon's PID in the world-readable /proc/locks).
+    // A refused connect leaves an AF_UNIX socket unconnected, so the same descriptor binds below.
+    if (connect(fd, (struct sockaddr *) &a, alen) == 0) {
+        close(fd);
+        errno = EADDRINUSE;
+        return -1;
+    }
+    unlink(path);
     if (bind(fd, (struct sockaddr *) &a, alen) != 0 || listen(fd, 128) != 0) {
         int e = errno;
         close(fd);
