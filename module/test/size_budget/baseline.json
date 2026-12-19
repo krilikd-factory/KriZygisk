@@ -1,7 +1,7 @@
 {
  "arm64-v8a": {
   "action.sh": 75,
-  "bin/arm64-v8a/kzd": 88296,
+  "bin/arm64-v8a/kzd": 88312,
   "boot-completed.sh": 219,
   "bootlib.sh": 1313,
   "diagnostics.sh": 26092,
@@ -9,7 +9,7 @@
   "hotinstall.sh": 328,
   "late-load.sh": 218,
   "lib/arm64-v8a/libsys_bridge.so": 21064,
-  "lib/arm64-v8a/libzygisk.so": 323672,
+  "lib/arm64-v8a/libzygisk.so": 323752,
   "lib/arm64-v8a/libzygisk_ptrace.so": 114976,
   "module.prop": 352,
   "post-fs-data.sh": 272,
@@ -53,7 +53,7 @@
  },
  "riscv64": {
   "action.sh": 75,
-  "bin/riscv64/kzd": 78048,
+  "bin/riscv64/kzd": 78016,
   "boot-completed.sh": 219,
   "bootlib.sh": 1313,
   "diagnostics.sh": 26092,
@@ -61,7 +61,7 @@
   "hotinstall.sh": 328,
   "late-load.sh": 218,
   "lib/riscv64/libsys_bridge.so": 17920,
-  "lib/riscv64/libzygisk.so": 202008,
+  "lib/riscv64/libzygisk.so": 202056,
   "lib/riscv64/libzygisk_ptrace.so": 101928,
   "module.prop": 352,
   "post-fs-data.sh": 272,
@@ -79,7 +79,7 @@
  },
  "x86_64": {
   "action.sh": 75,
-  "bin/x86_64/kzd": 89336,
+  "bin/x86_64/kzd": 89352,
   "boot-completed.sh": 219,
   "bootlib.sh": 1313,
   "diagnostics.sh": 26092,
@@ -87,7 +87,7 @@
   "hotinstall.sh": 328,
   "late-load.sh": 218,
   "lib/x86_64/libsys_bridge.so": 20184,
-  "lib/x86_64/libzygisk.so": 361216,
+  "lib/x86_64/libzygisk.so": 361264,
   "lib/x86_64/libzygisk_ptrace.so": 124256,
   "module.prop": 352,
   "post-fs-data.sh": 272,
