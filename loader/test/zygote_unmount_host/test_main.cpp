@@ -8,7 +8,7 @@
 static int failures;
 
 static void expect(const char *target, const char *opts, bool magisk, const char *want) {
-    const char *got = zygote_keeps_mount(target, opts, magisk);
+    const char *got = zygote_keeps_mount(target, opts);
     bool ok = want == nullptr ? got == nullptr : got != nullptr && std::string(got) == want;
     std::printf("%s %-24s %-28s magisk=%d -> %s\n", ok ? "ok  " : "FAIL", target, opts, magisk,
                 got ? got : "detach");
@@ -17,19 +17,35 @@ static void expect(const char *target, const char *opts, bool magisk, const char
 
 int main() {
     // mountinfo's optional fields: a shared mount (its own peer group), a slave of one, both.
-    expect("/system/bin/app", "rw,relatime shared:12", false, "shared trace without a master");
-    expect("/system/bin/app", "rw,relatime shared:12", true, "shared trace without a master");
+    // A slave-and-shared mount (master:N + shared:M) is kept too: its detach can propagate
+    // sideways to already-forked siblings (NyaZygisk 463d62b).
+    expect("/system/bin/app", "rw,relatime shared:12", false, "shared trace");
+    expect("/system/bin/app", "rw,relatime shared:12", true, "shared trace");
     expect("/system/bin/app", "rw,relatime master:12", false, nullptr);
-    expect("/system/bin/app", "rw,relatime shared:40 master:12", false, nullptr);
+    expect("/system/bin/app", "rw,relatime shared:40 master:12", false, "shared trace");
     expect("/system/bin/app", "rw,relatime", false, nullptr);
-    // The rules that were there before.
+    // Font and /product overlays.
     expect("/system/fonts/x.ttf", "ro master:3", false, "font overlay");
-    expect("/product", "ro master:3", false, "/product overlay");
-    expect("/product/overlay", "ro master:3", false, nullptr);
-    expect("/product/overlay", "ro master:3", true, "/product overlay");
+    expect("/product", "ro master:3", false, "overlay");
+    // /product overlays are kept for every root now, not only Magisk.
+    expect("/product/overlay", "ro master:3", false, "overlay");
+    expect("/product/overlay", "ro master:3", true, "overlay");
     expect("/product/bin/tool", "ro master:3", true, nullptr);
+    // '/' path boundaries: /product/bin itself is detachable, /productfoo is not a /product path.
+    expect("/product/bin", "ro master:3", false, nullptr);
+    expect("/productfoo", "ro master:3", false, nullptr);
+    // Resource overlays on the other partitions (NyaZygisk 463d62b).
+    expect("/system/overlay", "ro master:3", false, "overlay");
+    expect("/system_ext/overlay/pkg.apk", "ro master:3", false, "overlay");
+    expect("/vendor/overlay", "ro master:3", true, "overlay");
+    expect("/odm/overlay", "ro master:3", false, "overlay");
+    expect("/my_product", "ro master:3", false, "overlay");
+    expect("/my_product_extra", "ro master:3", false, nullptr);
+    // The "/overlay" match is a whole path component, not a prefix of a longer name.
+    expect("/vendor/overlayish", "ro master:3", false, nullptr);
+    expect("/data/x/overlay", "ro master:3", false, "overlay");
     // A shared trace is kept whatever else holds for it.
-    expect("/product/bin/tool", "ro shared:7", true, "shared trace without a master");
+    expect("/product/bin/tool", "ro shared:7", true, "shared trace");
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
