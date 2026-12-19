@@ -49,6 +49,10 @@ bool config_memfd_cover();
 bool config_snapshot_anonymous_memory();
 // Makes the given switches this process's snapshot (ZN_OTHER: sent by the injector).
 void set_config_snapshot(bool anonymous_memory, bool custom_linker, bool memfd_cover);
+// Installs the config switches the root ptracer parsed from config.prop (bitmask per
+// fwd_config.hpp). Once installed, every is_*_enabled() and take_config_snapshot() in this
+// process answers from the forwarded copy instead of opening config.prop.
+void install_forwarded_config(unsigned bits);
 
 struct SavedCfiShadow {
     uintptr_t dst_addr = 0;
