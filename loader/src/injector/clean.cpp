@@ -536,9 +536,19 @@ public:
         return cover;
     }
 
+    // The verdict, the descriptor and the cursors belong to the process that made them. A fork
+    // copies all three into the child: a refusal decided under Zygote's SELinux domain would then
+    // keep every app on the anonymous path although the app's own domain maps an executable memfd
+    // (its ART JIT cache is one), and a cover Zygote did open would put one inode into every app
+    // at once - a shared inode across processes that no clean app has. So a process that did not
+    // decide the verdict itself probes again and opens its own memfd.
     bool ready() {
-        if (!tried_) {
+        const pid_t self = static_cast<pid_t>(syscall(__NR_getpid));
+        if (!tried_ || owner_ != self) {
+            if (tried_) LOGV("maps-cover: verdict inherited from pid %d, probing again", owner_);
+            drop_inherited();
             tried_ = true;
+            owner_ = self;
             usable_ = open();
         }
         return usable_;
@@ -571,6 +581,17 @@ private:
     CoverImage(const CoverImage &) = delete;
     CoverImage &operator=(const CoverImage &) = delete;
 
+    // Forget a parent's cover. Its descriptor is closed only in this process; the parent's
+    // mappings keep their own reference to the memfd, so nothing already published moves.
+    void drop_inherited() {
+        if (fd_ >= 0) ::close(fd_);
+        fd_ = -1;
+        usable_ = false;
+        length_ = 0;
+        data_next_ = 0;
+        exec_next_ = kCoverExecRegion;
+    }
+
     bool open() {
         const int fd = static_cast<int>(syscall(__NR_memfd_create, kCoverMemfdName, MFD_CLOEXEC));
         if (fd < 0) {
@@ -602,6 +623,7 @@ private:
     }
 
     int fd_ = -1;
+    pid_t owner_ = 0;
     bool tried_ = false;
     bool usable_ = false;
     off_t length_ = 0;

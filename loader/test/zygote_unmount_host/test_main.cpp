@@ -46,6 +46,25 @@ int main() {
     expect("/data/x/overlay", "ro master:3", false, "overlay");
     // A shared trace is kept whatever else holds for it.
     expect("/product/bin/tool", "ro shared:7", true, "shared trace");
+
+    // Child-zygote fd guard (NyaZygisk 6db1ec7): which open fds pin a Clean trace.
+    auto fd = [](const char *path, const char *trace, bool want) {
+        bool got = zku_fd_under_trace(path, trace);
+        bool ok = got == want;
+        std::printf("%s fd %-36s under %-22s -> %d\n", ok ? "ok  " : "FAIL", path, trace, got);
+        failures += !ok;
+    };
+    fd("/data/adb/modules/m/system/lib64/x.so", "/data/adb/modules", true);
+    fd("/data/adb/modules", "/data/adb/modules", true);
+    fd("/data/adb/modulesX/f", "/data/adb/modules", false);   // '/' boundary
+    fd("/system/fonts/a.ttf", "/system/fonts/a.ttf", true);    // file bind mount
+    fd("/system/fonts/a.ttf (deleted)", "/system/fonts", false);
+    fd("/dev/null", "/dev", false);
+    fd("/dev/__properties__/x", "/", false);
+    fd("socket:[1234]", "/", false);
+    fd("anon_inode:[eventfd]", "/", false);
+    fd("", "/system", false);
+    fd("/apex/com.android.art/lib64/libart.so", "/system", false);
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
