@@ -17,7 +17,7 @@ spawn() { sleep 300 >/dev/null 2>&1 & KIDS="$KIDS $!"; SP=$!; }
 M="$T/mod"; B="$T/bin"; mkdir -p "$M" "$B" "$T/work" "$T/kz/diag" "$T/dl"
 cp "$SRC/autodiag.sh" "$SRC/bootlib.sh" "$SRC/diagnostics.sh" "$M/"
 printf "version=v-test\ndescription=[KriZygisk]\n" > "$M/module.prop"
-spawn; Z=$SP; spawn; PM=$SP; spawn; PAZ=$SP; spawn; PI=$SP; spawn; PX=$SP
+spawn; Z=$SP; spawn; PM=$SP; spawn; PAZ=$SP; spawn; PI=$SP; spawn; PX=$SP; spawn; PO=$SP
 echo "$PM" > "$T/main_pid"
 # The detector is on screen (top app: oom_score_adj 0), whatever the host gives a sleep process.
 mkdir -p "$T/oom/$PM"; echo 0 > "$T/oom/$PM/oom_score_adj"; export KZ_AUTODIAG_OOM_DIR="$T/oom"
@@ -27,6 +27,7 @@ $PX 10200 org.example.notes
 $PM 10741 com.chunqiunativecheck
 $PAZ 10741 com.chunqiunativecheck_zygote
 $PI 99001 com.chunqiunativecheck:p4xxze
+$PO 99002 com.other.app:isolated_svc
 X
 printf '#!/bin/sh\necho "PID UID NAME"\ncat "%s/ps.txt"\n' "$T" > "$B/ps"
 printf '#!/bin/sh\n[ "$1" = sys.boot_completed ] && echo 1 || echo "fake-$1"\n' > "$B/getprop"
@@ -67,7 +68,9 @@ ok "zygote64 maps at session start" '[ -s "$X/zygote64_$Z.maps.start" ]'
 ok "the process status, mounts, fds and threads" '[ -s "$X/main_$PM.status" ] && [ -s "$X/main_$PM.mountinfo" ] && [ -f "$X/main_$PM.fd" ] && [ -s "$X/main_$PM.threads" ]'
 ok "logcat: the detector and KriZygisk lines, not other apps" 'grep -q "probe line" "$X/logcat.txt" && grep -q kzcore64 "$X/logcat.txt" && ! grep -q unrelated "$X/logcat.txt"'
 ok "no raw logcat left in the archive" '[ ! -e "$X/.logcat.raw" ]'
-ok "screenshots while the detector is on screen, at most 4" 'n=$(ls "$X"/screen_*.png 2>/dev/null | wc -l); [ "$n" -ge 1 ] && [ "$n" -le 4 ]'
+ok "screenshots while the detector is on screen, at most 3 early ones" 'n=$(ls "$X"/screen_t*.png 2>/dev/null | wc -l); [ "$n" -ge 1 ] && [ "$n" -le 3 ]'
+ok "on-screen ticks are counted" 'grep -q "^on_screen_ticks=[1-9]" "$X/info.txt"'
+ok "another app's isolated process is not collected" '! ls "$X" | grep -q "_$PO\."'
 ok "KriZygisk state" '[ -s "$X/kz/events.log" ] && [ -f "$X/kz/module.prop.installed" ]'
 ok "session info" 'grep -q "^package=com.chunqiunativecheck" "$X/info.txt" && grep -q "^mode_this_boot=A" "$X/info.txt"'
 ok "the other app is not collected, only listed as skipped" '! ls "$O" | grep -q notes && grep -qx org.example.notes "$T/kz/autodiag/skipped"'

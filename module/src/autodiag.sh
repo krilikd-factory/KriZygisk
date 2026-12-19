@@ -34,7 +34,7 @@ DL="${KZ_AUTODIAG_DL:-/sdcard/Download}"
 OUTD="$DL/KriZygisk_autodiag"
 PART_MAX=${KZ_AUTODIAG_PART_MAX:-$((25 * 1024 * 1024))}
 MAX_SESSIONS=40
-MAX_SHOTS=4
+MAX_SHOTS=3
 PS=/system/bin/ps; [ -x "$PS" ] || PS=ps
 
 # Detectors known by package; anything else is matched by the words in is_target.
@@ -150,7 +150,7 @@ baseline() {
 # --- the session (one at a time) ----------------------------------------------------------------
 S_PKG=
 session_start() { # PKG
-  S_PKG=$1 S_T0=$(upt) S_SEEN=' ' S_LASTFG=$(upt) S_LASTSHOT=0 S_SHOTS=0 S_SCHED='3 10 25 50 90 150' S_GONE=0
+  S_PKG=$1 S_T0=$(upt) S_SEEN=' ' S_LASTFG=$(upt) S_LASTSHOT=0 S_SHOTS=0 S_LASTHASH= S_FG=0 S_SHOTFAIL=0 S_SCHED='3 10 25 50 90 150' S_GONE=0
   S_NAME="$(date +%m%d_%H%M%S)_${MODE}_$1" S_DIR="$OUTD/$S_NAME"
   mkdir -p "$S_DIR"
   zygotes | while read -r z p; do dump_proc "$p" "$S_DIR" "$z" start 0; done
@@ -174,7 +174,9 @@ session_tick() { # LIST (pid uid name lines)
   while read -r p u n; do
     case "$n" in
       "$S_PKG"|"$S_PKG"_zygote|"$S_PKG":*) ;;
-      *sandboxed_process*|*privileged_process*|*webview*) continue ;;
+      *sandboxed_process*|*privileged_process*|*webview*|crash_dump*) continue ;;
+      # Another app's isolated process (com.x.y:...) is not this detector's.
+      *.*.*) continue ;;
       *) [ "$u" -ge 90000 ] 2>/dev/null || continue ;;
     esac
     case "$n" in "$S_PKG"|"$S_PKG"_zygote) alive=1 ;; esac
@@ -196,13 +198,18 @@ EOF
   fi
   # On screen: oom_score_adj 0 is the top app. Screenshots only then, unchanged ones dropped.
   if [ -n "$main" ] && [ "$(cat "${KZ_AUTODIAG_OOM_DIR:-/proc}/$main/oom_score_adj" 2>/dev/null)" = 0 ]; then
-    S_LASTFG=$now
-    if [ "$S_SHOTS" -lt "$MAX_SHOTS" ] && [ $((now - S_LASTSHOT)) -ge 7 ] && [ "$e" -ge 4 ]; then
-      S_LASTSHOT=$now; sh_f="$S_DIR/screen_t$e.png"
+    S_LASTFG=$now S_FG=$((S_FG + 1))
+    # The first few distinct screens, then one rolling screen_last.png: the verdict the user saw
+    # last before leaving the detector.
+    if [ $((now - S_LASTSHOT)) -ge 7 ] && [ "$e" -ge 4 ]; then
+      S_LASTSHOT=$now
+      if [ "$S_SHOTS" -lt "$MAX_SHOTS" ]; then sh_f="$S_DIR/screen_t$e.png"; else sh_f="$S_DIR/.screen_new.png"; fi
       if screencap -p "$sh_f" 2>/dev/null && [ -s "$sh_f" ]; then
         h=$(md5sum "$sh_f" | cut -d' ' -f1)
-        if [ "$h" = "$S_LASTHASH" ]; then rm -f "$sh_f"; else S_LASTHASH=$h S_SHOTS=$((S_SHOTS + 1)); fi
-      else rm -f "$sh_f"; fi
+        if [ "$h" = "$S_LASTHASH" ]; then rm -f "$sh_f"
+        elif [ "$S_SHOTS" -lt "$MAX_SHOTS" ]; then S_LASTHASH=$h S_SHOTS=$((S_SHOTS + 1))
+        else S_LASTHASH=$h; mv -f "$sh_f" "$S_DIR/screen_last.png"; fi
+      else rm -f "$sh_f"; S_SHOTFAIL=$((S_SHOTFAIL + 1)); fi
     fi
   fi
   # The end: the app is gone, or it has been off screen for 15 s (after 30 s), or 4 minutes passed.
@@ -227,7 +234,8 @@ session_end() {
   rm -f "$S_DIR/.logcat.raw"
   kz_state "$S_DIR"
   { device_info
-    echo "== session"; echo "package=$S_PKG"; echo "seconds=$e"; echo "pids=$S_SEEN"; echo "screenshots=$S_SHOTS"
+    echo "== session"; echo "package=$S_PKG"; echo "seconds=$e"; echo "pids=$S_SEEN"; echo "screenshots=$S_SHOTS last=$([ -f "$S_DIR/screen_last.png" ] && echo yes || echo no)"
+    echo "on_screen_ticks=$S_FG screencap_failed=$S_SHOTFAIL"
     dumpsys package "$S_PKG" 2>/dev/null | grep -m2 -E 'versionName|versionCode'; } > "$S_DIR/info.txt" 2>&1
   pack "$S_NAME"; prune; bundle
   echo "$S_SEEN" >> "$ST/done"
