@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // Android cross-DSO CFI keeps a global "[anon:cfi shadow]" that bionic's linker
 // fills for every library it loads: each 256 KiB granule of address space maps
@@ -34,7 +35,20 @@ inline uintptr_t CfiShadowByteOffset(uintptr_t addr) {
 // shadow at [shadow_start, shadow_end) must already be writable. Returns the
 // number of slots changed. No-op (returns 0) if the range falls outside the
 // shadow.
+// `changed`, when given, receives the byte offset (from shadow_start) of each slot changed.
 int CfiMarkUncheckedRange(uintptr_t shadow_start, uintptr_t shadow_end, uintptr_t base,
-                          size_t size);
+                          size_t size, std::vector<uintptr_t> *changed = nullptr);
+
+// The undo, for a module we unmap again: every slot at the given offsets that still reads
+// kUncheckedShadow goes back to kInvalidShadow, as bionic leaves the granules of a library
+// it unloads. A slot something else has claimed since (>= 2) is left alone. Without this
+// the shadow keeps "unchecked" granules over address space where nothing is mapped, which
+// a process can read in its own "[anon:cfi shadow]" (NyaZygisk leaves the same marks).
+// The shadow must be writable. Returns the number of slots restored.
+int CfiUnmarkSlots(uintptr_t shadow_start, uintptr_t shadow_end,
+                   const std::vector<uintptr_t> &offsets);
+
+// True when the shadow page at [page, page + page_size) holds kInvalidShadow only.
+bool CfiPageAllInvalid(uintptr_t page, size_t page_size);
 
 }  // namespace linker

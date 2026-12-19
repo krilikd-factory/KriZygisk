@@ -54,7 +54,15 @@ void *Dlsym(void *handle, const char *name) {
 }
 
 bool Dlclose(void *handle) {
-    if (linker::IsOurHandle(handle)) return linker::Dlclose(handle);
+    if (linker::IsOurHandle(handle)) {
+        // The image's CFI marks go with it (see register_cfi_unchecked in Dlopen).
+        auto *img = static_cast<linker::Image *>(handle);
+        const uintptr_t base = img->map_start();
+        const size_t size = img->size();
+        if (!linker::Dlclose(handle)) return false;
+        unregister_cfi_unchecked(base, size);
+        return true;
+    }
     return dlclose(handle) == 0;
 }
 

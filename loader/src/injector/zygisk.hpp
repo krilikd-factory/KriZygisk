@@ -62,6 +62,8 @@ bool restore_cfi_shadow(const SavedCfiShadow &saved);
 // checks that land in a module we mapped ourselves (which bionic never
 // registered) are allowed instead of aborting. No-op when no CFI shadow exists.
 void register_cfi_unchecked(uintptr_t base, size_t size);
+// Undo of register_cfi_unchecked for the same range, when the module is unmapped again.
+void unregister_cfi_unchecked(uintptr_t base, size_t size);
 
 // `scrub_phdrs` additionally erases the program headers from the anonymized copy. Only
 // for an image the linker no longer knows about, such as libzygisk.so after
