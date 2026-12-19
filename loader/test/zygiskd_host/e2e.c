@@ -253,7 +253,7 @@ static void startup_reports_and_status_files(void) {
     char *kh = join(w.cfgdir, "kernel_hiding.status"), *cg = join(w.cfgdir, "crash_protection.status");
     char *ms = join(w.cfgdir, "modules.status"), *ws = join(w.cfgdir, "watcher.status");
     char *t = get(kh);
-    CHECK(t && strcmp(t, "schema=1\nmode=off\nsusfs=not_probed\nsusfs_version=\nunmount_owner=krizygisk\n") == 0, "%s", t);
+    CHECK(t && strcmp(t, "schema=1\nmode=auto\nsusfs=not_probed\nsusfs_version=\nunmount_owner=krizygisk\n") == 0, "%s", t);
     free(t);
     t = get(cg);
     CHECK(t && strncmp(t, "schema=1\nenabled=1\nboot_id=", 27) == 0, "%s", t);

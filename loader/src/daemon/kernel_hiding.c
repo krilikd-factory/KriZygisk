@@ -1,8 +1,9 @@
 // kernel_hiding.rs: who owns per-app module unmounting, the kernel (KRILIKD + SUSFS) or
-// KriZygisk. `kernel_hiding` in config.prop: off (default) keeps KriZygisk's own unmounting; auto
-// hands the work to the kernel only on KernelSU when a SUSFS userspace tool reports a version; on
-// forces it on KernelSU. An unset or unrecognized value means off. Other root stacks always keep
-// KriZygisk's own unmounting.
+// KriZygisk. `kernel_hiding` in config.prop: auto (default) hands the work to the kernel only on
+// KernelSU when a SUSFS userspace tool reports a version, and the injector then detaches the
+// OEM-rooted binds the kernel's fixed path list misses; on forces it on KernelSU; off keeps
+// KriZygisk's own unmounting. An unset or unrecognized value means auto. Other root stacks always
+// keep KriZygisk's own unmounting.
 #include <errno.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -23,7 +24,7 @@ uint8_t zd_kh_parse_mode(const char *cfg, size_t n) {
         if (eq_lit(l, len, "kernel_hiding=on") || eq_lit(l, len, "kernel_hiding=1")) return KH_ON;
         if (eq_lit(l, len, "kernel_hiding=off") || eq_lit(l, len, "kernel_hiding=0")) return KH_OFF;
     }
-    return KH_OFF;  // unset or unrecognized: KriZygisk owns unmounting by default
+    return KH_AUTO;  // unset or unrecognized: let the kernel own unmounting where it can
 }
 
 static bool digits(const char *s, size_t n) {
