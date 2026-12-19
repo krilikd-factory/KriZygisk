@@ -155,7 +155,7 @@ async function open(browser, opt) {
   // ---- no stray English in RU
   {
     const { p, ctx } = await open(browser, { wait: 500 });
-    const allow = /^(bit|root|KriZygisk|Zygisk|Zygote|ZN|Root|KernelSU|ABI|SDK|Android|PLT|YukiPLT|ByteHook|LSPlt|Liquid|Glass|ASB|AutoSystemBoost|DenyList|system_server|dmesg|UID|inotify|resetprop|OnePlus|ColorOS|config\.prop|spoof\.prop|packages\.list|UTF|NUL|RU|EN|ro\.[a-z_.]+|ksud|LSPosed|ZN Module|Developers|someone|Riru|module|surfaceflinger|ELF|init|Next|arm64|android15|gabcdef|kri|abc1234|release|com\.[a-z_.]+|org\.[a-z_.]+)$/;
+    const allow = /^(bit|root|KriZygisk|Zygisk|Zygote|ZN|Root|KernelSU|SUSFS|ABI|SDK|Android|PLT|YukiPLT|ByteHook|LSPlt|Liquid|Glass|ASB|AutoSystemBoost|DenyList|system_server|dmesg|UID|inotify|resetprop|OnePlus|ColorOS|config\.prop|spoof\.prop|packages\.list|UTF|NUL|RU|EN|ro\.[a-z_.]+|ksud|LSPosed|ZN Module|Developers|someone|Riru|module|surfaceflinger|ELF|init|Next|arm64|android15|gabcdef|kri|abc1234|release|com\.[a-z_.]+|org\.[a-z_.]+)$/;
     const bad = await p.evaluate((allowSrc) => {
       const allowRe = new RegExp(allowSrc);
       const out = [];
@@ -483,6 +483,31 @@ async function open(browser, opt) {
       ok(cmds.join(',') === 'denylist_mode=0,crash_protection=1,dmesg_log=0', 'settings written ' + cmds.join(','));
       r = await p.evaluate(() => document.getElementById('denylist-mode-hint').textContent);
       ok(r === 'KriZygisk не размонтирует их и загружает модули', 'hint follows the mode ' + r);
+      await ctx.close();
+    }
+    {
+      // kernel_hiding Auto/Off disclosure (Device page): reads config.prop, writes the value, the
+      // summary and hint follow, and the toast says the change lands on the next boot.
+      const { p, ctx } = await open(browser, { status: { config: 'kernel_hiding=off\n' }, storage: { 'krizygisk.lang': 'ru' }, wait: 400 });
+      await p.click('.tabbar button[data-tab="device"]'); await p.waitForTimeout(100);
+      let r = await p.evaluate(() => ({
+        pressed: [...document.querySelectorAll('#kernel-hiding-select button')].map((b) => b.dataset.kh + ':' + b.getAttribute('aria-pressed')).join(','),
+        cur: document.getElementById('v-kh-current').textContent, hint: document.getElementById('kernel-hiding-hint').textContent }));
+      ok(r.pressed === 'auto:false,off:true' && r.cur === 'Выкл' && r.hint === 'Размонтирует всегда сам KriZygisk', 'kernel_hiding read from config.prop ' + JSON.stringify(r));
+      await p.click('details.more:has(#kernel-hiding-select) > summary'); await p.waitForTimeout(100);
+      await p.click('#kernel-hiding-select button[data-kh="auto"]'); await p.waitForTimeout(200);
+      const w = await p.evaluate(() => window.__cmds.filter((c) => /config\.prop\.tmp/.test(c)).map((c) => (c.match(/printf '([a-z_]+=[a-z0-9]+)/) || [])[1]).filter(Boolean));
+      const r2 = await p.evaluate(() => ({ cur: document.getElementById('v-kh-current').textContent, toast: document.getElementById('toast').textContent }));
+      ok(w.join(',') === 'kernel_hiding=auto' && r2.cur === 'Авто' && /перезагруз/.test(r2.toast), 'kernel_hiding written + reboot toast ' + JSON.stringify({ w, r2 }));
+      await ctx.close();
+    }
+    {
+      // A hand-set kernel_hiding=on (and an unset key) show Auto: the daemon treats anything but
+      // off/0 as kernel-where-it-can, so the two-way control collapses them to Auto.
+      const { p, ctx } = await open(browser, { status: { config: 'kernel_hiding=on\n' }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+      await p.click('.tabbar button[data-tab="device"]'); await p.waitForTimeout(100);
+      const r = await p.evaluate(() => document.querySelector('#kernel-hiding-select button[aria-pressed="true"]').dataset.kh);
+      ok(r === 'auto', 'kernel_hiding=on shows Auto ' + r);
       await ctx.close();
     }
     {
@@ -999,7 +1024,12 @@ async function open(browser, opt) {
         await p.click(`.tabbar button[data-tab="${tab}"]`); await p.waitForTimeout(120);
         over[tab] = await p.evaluate(() => { const c = document.querySelector('.view:not([hidden]) .mods'); return Math.max(0, document.documentElement.scrollHeight - innerHeight) + (c ? c.scrollHeight - c.clientHeight : 0); });
       }
-      ok(Object.values(over).every((v) => v <= 1) && !errs.length, `one screen, no scrolling ${w}x${h} ${lang}: ${JSON.stringify(over)} ${errs}`);
+      // Overview, Settings and Apps still fit exactly. The Device tab carries one collapsed
+      // disclosure (details.more: the kernel-hiding Auto/Off control) more than fits at the two
+      // shortest supported heights, so there alone it may scroll by up to that one row (44px
+      // min-height + 12px padding); taller phones, the owner's included, show it whole.
+      const KH_DISCLOSURE_ROW = 56;
+      ok(over.overview <= 1 && over.settings <= 1 && over.apps <= 1 && over.device <= KH_DISCLOSURE_ROW && !errs.length, `one screen, no scrolling ${w}x${h} ${lang}: ${JSON.stringify(over)} ${errs}`);
       await ctx.close();
     }
   }

@@ -81,6 +81,12 @@ const I18N = {
     denylist_hint_0: "KriZygisk не размонтирует их и загружает модули",
     denylist_hint_1: "Размонтировать и не загружать модули",
     denylist_hint_2: "Размонтировать и загружать модули",
+    kernel_hiding: "Скрытие ядром",
+    kernel_hiding_auto: "Авто",
+    kernel_hiding_off: "Выкл",
+    kernel_hiding_hint_auto: "Ядро на KernelSU+SUSFS, иначе — сам KriZygisk",
+    kernel_hiding_hint_off: "Размонтирует всегда сам KriZygisk",
+    kh_saved_reboot: "Сохранено — применится после перезагрузки",
     dmesg_log: "Логи в dmesg",
     dmesg_log_hint: "Ключевые события сохраняются в журнале ядра",
     anonymous_memory_hint: "Если интерфейс системы не запускается — выключите первым",
@@ -292,6 +298,12 @@ const I18N = {
     denylist_hint_0: "KriZygisk does not unmount them and loads modules",
     denylist_hint_1: "Unmount and load no modules",
     denylist_hint_2: "Unmount and load modules",
+    kernel_hiding: "Kernel hiding",
+    kernel_hiding_auto: "Auto",
+    kernel_hiding_off: "Off",
+    kernel_hiding_hint_auto: "Kernel on KernelSU+SUSFS, otherwise KriZygisk itself",
+    kernel_hiding_hint_off: "KriZygisk always unmounts by itself",
+    kh_saved_reboot: "Saved — applies after reboot",
     dmesg_log: "Log to dmesg",
     dmesg_log_hint: "Key events are kept in the kernel log",
     anonymous_memory_hint: "If the system UI does not start, turn this off first",
@@ -654,6 +666,17 @@ document.addEventListener("DOMContentLoaded", () => {
       showToast(result && result.code === 0 ? "saved" : "save_failed", !(result && result.code === 0));
     }
   });
+  $("kernel-hiding-select").addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-kh]");
+    if (button && button.dataset.kh !== currentKernelHiding) {
+      const kh = button.dataset.kh;
+      currentKernelHiding = kh;
+      updateKernelHidingButtons();
+      const result = await queueConfigWrite("kernel_hiding", () => kh);
+      // The daemon decides the unmount owner once at start, so the change lands on the next boot.
+      showToast(result && result.code === 0 ? "kh_saved_reboot" : "save_failed", !(result && result.code === 0));
+    }
+  });
   $("btn-report").addEventListener("click", createReport);
   $("btn-copy").addEventListener("click", copyInfo);
   $("btn-selftest").addEventListener("click", selfTest);
@@ -734,6 +757,7 @@ function applyTranslations() {
   $("v-lang-code").textContent = currentLang.toUpperCase();
   updatePltEngineButtons();
   updateDenylistButtons();
+  updateKernelHidingButtons();
 
   renderOverview();
   renderApps();
@@ -746,6 +770,19 @@ function updateDenylistButtons() {
   });
   $("denylist-mode-hint").textContent = t(`denylist_hint_${currentDenylistMode}`);
   renderSetHero();
+}
+
+// Who unmounts module traces: auto (kernel on KernelSU+SUSFS, else KriZygisk) or off (KriZygisk
+// always). The daemon reads this once at start, so a change applies on the next boot; the actual
+// owner in effect is shown on the Device page (renderHiding). "on" from a hand-edited config.prop
+// shows as Auto here, since the daemon treats anything but off/0 as kernel-where-it-can.
+let currentKernelHiding = "auto";
+function updateKernelHidingButtons() {
+  $$("#kernel-hiding-select button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.kh === currentKernelHiding));
+  });
+  $("kernel-hiding-hint").textContent = t(`kernel_hiding_hint_${currentKernelHiding}`);
+  $("v-kh-current").textContent = t(`kernel_hiding_${currentKernelHiding}`);
 }
 
 // A tap on button `id` runs diagnostics.sh <command> once (the button is off until it returns)
@@ -1510,6 +1547,10 @@ async function refresh(showSuccessToast) {
         ? config.plt_engine
         : "yukiplt";
       updatePltEngineButtons();
+      // off/0 is the only value that keeps unmounting in KriZygisk; everything else (auto, on, 1,
+      // unset, unknown) means kernel-where-it-can, which the two-way control shows as Auto.
+      currentKernelHiding = ["off", "0"].includes(config.kernel_hiding) ? "off" : "auto";
+      updateKernelHidingButtons();
     }
     // No app toggle can run before the first read, so a write of another key queued meanwhile
     // leaves the exclude_apps just read current.
