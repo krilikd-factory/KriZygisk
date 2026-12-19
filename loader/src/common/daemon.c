@@ -120,7 +120,7 @@ int zkd_connect(uint8_t retry) {
     size_t dir_len = zkd_tmp_path_copy(dir, sizeof(dir));
     size_t name_len = sizeof(ZKD_CP_SOCKET_NAME) - 1;
     if (dir_len + name_len >= sizeof(addr.sun_path)) {
-        LOGE("socket path too long");
+        LOGE("socket path too long: %s%s", dir, ZKD_CP_SOCKET_NAME);
         secure_wipe(dir, dir_len);
         errno = ENAMETOOLONG;
         return -1;
