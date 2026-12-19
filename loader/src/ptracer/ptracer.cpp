@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "daemon.hpp"
+#include "fwd_config.hpp"
 #include "init_bridge_protocol.hpp"
 #include "logging.hpp"
 #include "main.hpp"
@@ -68,6 +69,31 @@ bool read_local_config_value(const char *key, std::string &out) {
     }
     fclose(fp);
     return found;
+}
+
+// Parses config.prop into the bitmask entry() takes as a forwarded config, so the injected
+// zygote / system_server (and their forks) never open config.prop themselves -- the root ptracer
+// is the only reader (NyaZygisk v2.7-460). Returns 0 when config.prop cannot be read, which
+// leaves the injector to read the file itself, i.e. the previous behaviour.
+uint32_t encode_forwarded_config() {
+    const std::string path = zygiskd::GetTmpPath() + "/config.prop";
+    if (access(path.c_str(), R_OK) != 0) return 0;
+    std::string v;
+    uint32_t bits = fwd_config::kSentinel;
+    if (read_local_config_value("anonymous_memory", v) && v == "1") bits |= fwd_config::kAnonMem;
+    if (read_local_config_value("custom_linker", v) && v == "1") bits |= fwd_config::kCustomLinker;
+    // The cover is on unless config.prop opts out; mirrors is_memfd_cover_enabled() in clean.cpp.
+    if (!(read_local_config_value("memfd_cover", v) && v == "0")) bits |= fwd_config::kMemfdCover;
+    uint32_t eng = fwd_config::kEngineYukiPlt;
+    if (read_local_config_value("plt_engine", v)) {
+        if (v == "lsplt") {
+            eng = fwd_config::kEngineLsplt;
+        } else if (v == "bytehook") {
+            eng = fwd_config::kEngineByteHook;
+        }
+    }
+    bits |= (eng << fwd_config::kEngineShift) & fwd_config::kEngineMask;
+    return bits;
 }
 
 std::string read_proc_selinux_ctx(pid_t pid) {
@@ -565,10 +591,11 @@ static bool inject_zn_other(int pid, struct user_regs_struct &regs, const char *
         return false;
     }
 
-    // 7. entry(start, size, boot fd, ZN_OTHER).
+    // 7. entry(start, size, boot fd, ZN_OTHER, 0). The config travels over the bootstrap socket
+    // for ZN_OTHER, so the forwarded-config argument is left unset (no sentinel).
     args = {static_cast<long>(reinterpret_cast<uintptr_t>(start_addr)),
             static_cast<long>(block_size), static_cast<long>(remote_boot_fd),
-            static_cast<long>(TraceMode::ZN_OTHER)};
+            static_cast<long>(TraceMode::ZN_OTHER), 0L};
     bool entry_returned = false;
     remote_call(pid, regs, entry_fn, ret_addr, args, &entry_returned);
     if (!entry_returned) {
@@ -801,6 +828,10 @@ static bool execute_remote_injection(int pid, struct user_regs_struct &regs, con
     if (remote_tmp_path == 0) return false;
     args.push_back((long) remote_tmp_path);
     args.push_back(mode);
+    // The root ptracer is the only config.prop reader: forward the effective switches so the
+    // injected zygote / system_server (and their forks) never open config.prop. The init bridge
+    // has its own entry() and ignores this extra argument.
+    args.push_back(static_cast<long>(init_agent ? 0u : encode_forwarded_config()));
     // entry() returns void, so only `ok` tells a clean return from a crash inside it. A
     // crash there has already damaged the target -- it ran our code on its own stack -- but
     // reporting success would hide that behind an injected process that misbehaves later.

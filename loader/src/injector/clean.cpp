@@ -30,6 +30,7 @@
 #include "atexit.hpp"
 #include "cfi.hpp"
 #include "config_prop.hpp"
+#include "fwd_config.hpp"
 #include "dl.hpp"
 #include "fossil.hpp"
 #include "logging.hpp"
@@ -84,14 +85,41 @@ bool clean_linker_trace(const char *path, size_t loaded_modules, size_t unloaded
 // True if config.prop contains exactly this "key=value" line.
 static bool config_line_present(const char *line) { return config_prop::scan(&line, 1, true) != 0; }
 
-bool is_anonymous_memory_enabled() { return config_line_present("anonymous_memory=1"); }
+// The switches the root ptracer parsed from config.prop and forwarded to entry(). Once valid,
+// every reader below answers from this copy and no longer opens config.prop (NyaZygisk v2.7-460).
+namespace {
+struct ForwardedConfig {
+    bool valid = false;
+    bool anonymous_memory = false;
+    bool custom_linker = false;
+    bool memfd_cover = true;  // on unless config.prop opts out
+};
+ForwardedConfig g_forwarded;
+}  // namespace
+
+void install_forwarded_config(unsigned bits) {
+    g_forwarded.anonymous_memory = (bits & fwd_config::kAnonMem) != 0;
+    g_forwarded.custom_linker = (bits & fwd_config::kCustomLinker) != 0;
+    g_forwarded.memfd_cover = (bits & fwd_config::kMemfdCover) != 0;
+    g_forwarded.valid = true;
+}
+
+bool is_anonymous_memory_enabled() {
+    if (g_forwarded.valid) return g_forwarded.anonymous_memory;
+    return config_line_present("anonymous_memory=1");
+}
 
 // Opt-in, like anonymous_memory: the custom module loader (loader/src/linker/) is
 // experimental, so a missing config.prop (fresh install) or a config without the key
 // keeps the plain android_dlopen_ext path until the WebUI explicitly turns it on.
-bool is_custom_linker_enabled() { return config_line_present("custom_linker=1"); }
+bool is_custom_linker_enabled() {
+    if (g_forwarded.valid) return g_forwarded.custom_linker;
+    return config_line_present("custom_linker=1");
+}
 
-// PLT hook engine for ZN modules: yukiplt (default), bytehook, or lsplt.
+// PLT hook engine for ZN modules: yukiplt (default), bytehook, or lsplt. With a forwarded
+// config the engine is installed directly (see entry()), so this file-backed check is only
+// reached on the fallback path.
 bool is_lsplt_engine_configured() { return config_line_present("plt_engine=lsplt"); }
 
 // Back a covered mapping with a memfd instead of anonymous memory: what the anonymous_memory
@@ -100,13 +128,17 @@ bool is_lsplt_engine_configured() { return config_line_present("plt_engine=lsplt
 // memfd mapping, and where it does not, open() finds out and the anonymous path runs instead,
 // so there is nothing for a user to decide. "memfd_cover=0" is the escape hatch for a device
 // where the fallback itself misbehaves. With anonymous_memory off, none of this runs at all.
-bool is_memfd_cover_enabled() { return !config_line_present("memfd_cover=0"); }
+bool is_memfd_cover_enabled() {
+    if (g_forwarded.valid) return g_forwarded.memfd_cover;
+    return !config_line_present("memfd_cover=0");
+}
 
-// Per-launch snapshot. Zygote reads config.prop once right before it forks (or specializes)
-// and the new process answers every later question - one per loaded module, plus the ZN
-// loader's - from that copy instead of opening config.prop again each time. The copy is
-// only used by the process it was taken for: a fork child (pid differs from the taker's
-// pid), or the specialized process itself. Zygote keeps reading the file directly.
+// Per-launch snapshot. Without a forwarded config Zygote reads config.prop once right before it
+// forks (or specializes) and the new process answers every later question - one per loaded
+// module, plus the ZN loader's - from that copy instead of opening config.prop again each time.
+// The copy is only used by the process it was taken for: a fork child (pid differs from the
+// taker's pid), or the specialized process itself. With a forwarded config the snapshot is
+// filled from that copy, so neither Zygote nor the child ever opens config.prop.
 namespace {
 struct ConfigSnapshot {
     pid_t taker = 0;
@@ -125,6 +157,16 @@ bool snapshot_applies() {
 }  // namespace
 
 void take_config_snapshot(bool for_child) {
+    if (g_forwarded.valid) {
+        // The root ptracer already parsed config.prop; fill the snapshot from the forwarded copy
+        // so this fork path never opens the file.
+        g_config_snapshot.anonymous_memory = g_forwarded.anonymous_memory;
+        g_config_snapshot.custom_linker = g_forwarded.custom_linker;
+        g_config_snapshot.memfd_cover = g_forwarded.memfd_cover;
+        g_config_snapshot.for_child = for_child;
+        g_config_snapshot.taker = getpid();
+        return;
+    }
     static const char *const kNeedles[] = {"anonymous_memory=1", "custom_linker=1",
                                            "memfd_cover=0"};
     const unsigned found = config_prop::scan(kNeedles, 3, false);

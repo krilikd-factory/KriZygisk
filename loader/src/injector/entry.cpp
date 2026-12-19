@@ -4,19 +4,21 @@
 #include <cstdint>
 
 #include "daemon.hpp"
+#include "fwd_config.hpp"
 #include "logging.hpp"
 #include "obfstr.hpp"
 #include "module_loader.hpp"
 #include "system_server.hpp"
 #include "trace.hpp"
 #include "zygisk.hpp"
+#include "zn_hook.hpp"
 #include "zn_loader.hpp"
 #include "zn_api.hpp"
 
 using namespace std;
 
 extern "C" [[gnu::visibility("default")]]
-void entry(void* addr, size_t size, const char* path, TraceMode mode) {
+void entry(void* addr, size_t size, const char* path, TraceMode mode, uintptr_t config) {
     LOGI("zygisk library injected, version %s [mode: %d]", ZKSU_VERSION, mode);
 
     if (mode == TraceMode::ZN_OTHER) {
@@ -39,6 +41,20 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode) {
                 nullptr);
         }
         return;
+    }
+
+    // The root ptracer parsed config.prop and forwarded the effective switches: install them so
+    // this injected process and its forks answer every feature-toggle question from the forwarded
+    // copy and never open config.prop themselves. A value without the sentinel (an older ptracer,
+    // or the init bridge) leaves the injector reading config.prop, i.e. the previous behaviour.
+    const uint32_t fwd = static_cast<uint32_t>(config);
+    if (fwd_config::valid(fwd)) {
+        install_forwarded_config(fwd);
+        using zn::hook::PltEngine;
+        const uint32_t eng = fwd_config::engine_of(fwd);
+        zn::hook::setPltEngine(eng == fwd_config::kEngineLsplt     ? PltEngine::kLsplt
+                               : eng == fwd_config::kEngineByteHook ? PltEngine::kByteHook
+                                                                    : PltEngine::kYukiPlt);
     }
 
     zygiskd::Init(path);
