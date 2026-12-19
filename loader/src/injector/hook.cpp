@@ -163,6 +163,10 @@ DCL_HOOK_FUNC(int, fork) {
 DCL_HOOK_FUNC(static int, unshare, int flags) {
     int saved_errno = errno;
     bool clean_after_unshare = false;
+    // kernel_hiding: the kernel unmounts this denylisted app's modules, but its fixed path list
+    // misses OEM-rooted binds (ColorOS /my_product, /odm, ...). Detach those leftovers in this
+    // app's own namespace after the unshare, without the global Clean-namespace switch.
+    bool supplement_kernel_unmount = false;
     // Once per process: a second unshare must not switch namespaces again (NyaZygisk 8a8e7bc).
     if (g_ctx && (flags & CLONE_NEWNS) && !(g_ctx->flags & SERVER_FORK_AND_SPECIALIZE) &&
         !(g_ctx->flags & MOUNT_NS_UPDATED)) {
@@ -175,8 +179,13 @@ DCL_HOOK_FUNC(static int, unshare, int flags) {
         if (should_unmount && g_hook->kernel_hiding &&
             (g_ctx->info_flags & PROCESS_KERNEL_UNMOUNTS)) {
             should_unmount = false;
+            // The kernel's umount list is a fixed set of known root paths and misses OEM-rooted
+            // module binds, so a detector on the DenyList still sees them. Stay in this app's own
+            // namespace (no Clean switch — modules the kernel keeps for non-denylisted apps are
+            // left alone) and detach only those leftover traces below.
+            supplement_kernel_unmount = true;
         }
-        if (!should_unmount && g_hook->zygote_unmounted_times > 0) {
+        if (!should_unmount && !supplement_kernel_unmount && g_hook->zygote_unmounted_times > 0) {
             ZygiskContext::update_mount_namespace(zygiskd::MountNamespace::Root);
         }
         // The daemon detaches module mounts that init gains after the snapshot (LSPosed's
@@ -190,10 +199,12 @@ DCL_HOOK_FUNC(static int, unshare, int flags) {
 
     errno = saved_errno;
     const int ret = old_unshare(flags);
-    if (ret == 0 && clean_after_unshare) {
+    if (ret == 0 && (clean_after_unshare || supplement_kernel_unmount)) {
         const int post_errno = errno;
-        // Re-clone the cleaned mount table so copy_mnt_ns() allocates fresh contiguous
-        // mount IDs without the holes the fallback umount2() cleanup left (NyaZygisk f719d85).
+        // clean_module_mount_traces() slaves "/" first, so these detaches never propagate back to
+        // the kernel's or any other app's namespace. Re-clone the cleaned mount table so
+        // copy_mnt_ns() allocates fresh contiguous mount IDs without the holes the umount2()
+        // cleanup left (NyaZygisk f719d85).
         if (ZygiskContext::clean_module_mount_traces()) {
             (void) old_unshare(CLONE_NEWNS);
         }
