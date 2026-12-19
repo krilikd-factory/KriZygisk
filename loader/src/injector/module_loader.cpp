@@ -27,7 +27,7 @@ void *Dlopen(int memfd, const char *name, bool *via_system, const char *custom_n
             // bionic never registered this module in the CFI shadow; mark its range
             // unchecked so cross-DSO CFI calls that land in it (e.g. a hook) pass.
             auto *img = static_cast<linker::Image *>(h);
-            register_cfi_unchecked(img->map_start(), img->size());
+            img->cfi_slots = register_cfi_unchecked(img->map_start(), img->size());
             LOGD("modloader: %s loaded by custom linker", linker_name ? linker_name : "(module)");
             return h;
         }
@@ -59,8 +59,9 @@ bool Dlclose(void *handle) {
         auto *img = static_cast<linker::Image *>(handle);
         const uintptr_t base = img->map_start();
         const size_t size = img->size();
+        const uint64_t slots = img->cfi_slots;
         if (!linker::Dlclose(handle)) return false;
-        unregister_cfi_unchecked(base, size);
+        unregister_cfi_unchecked(base, size, slots);
         return true;
     }
     return dlclose(handle) == 0;
