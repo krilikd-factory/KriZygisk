@@ -178,9 +178,9 @@ MeowZygisk (релиз v4, 2026-11-09; прочитан исходный код,
 
 | `kernel_hiding=` | Поведение |
 |:---|:---|
-| `auto` (по умолчанию) | отдать ядру на KernelSU, если `ksu_susfs` / `susfs` в `/data/adb/ksu/bin` сообщает версию |
+| `off` (по умолчанию) | KriZygisk размонтирует сам и выключает `kernel_umount` |
+| `auto` | отдать ядру на KernelSU, если `ksu_susfs` / `susfs` в `/data/adb/ksu/bin` сообщает версию |
 | `on` | отдать ядру на любом KernelSU |
-| `off` | KriZygisk размонтирует сам и выключает `kernel_umount`, как раньше |
 
 На APatch и Magisk KriZygisk всегда размонтирует сам. Настройка применяется после перезагрузки.
 
