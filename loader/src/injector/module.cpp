@@ -609,6 +609,54 @@ void ZygiskContext::run_modules_post() {
     }
 }
 
+// A child zygote (webview_zygote, app_zygote) runs ForkCommon() ->
+// FileDescriptorTable::ReopenOrDetach() again on every fork it makes. If Clean detached the
+// mount behind an fd it inherited from Zygote, each of those forks aborts with ENOENT, so such a
+// child keeps its mounts instead (NyaZygisk 6db1ec7). Reads the thread's own mountinfo, like
+// clean_module_mount_traces(), so the tgid-level procfs inode is never instantiated.
+static bool child_zygote_has_conflicting_fd(uint32_t info_flags, const char *process) {
+    constexpr uint32_t kKnownRoots =
+        PROCESS_ROOT_IS_MAGISK | PROCESS_ROOT_IS_KSU | PROCESS_ROOT_IS_APATCH;
+    if ((info_flags & kKnownRoots) == 0) return false;
+
+    char proc_target[48];
+    snprintf(proc_target, sizeof(proc_target), "self/task/%ld", static_cast<long>(gettid()));
+    auto traces = check_zygote_traces(info_flags, 0, proc_target);
+    if (traces.empty()) return false;
+
+    int fd_dir = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd_dir < 0) return false;
+
+    bool conflict = false;
+    char buf[4096];
+    char target[PATH_MAX];
+    long nread;
+    while (!conflict && (nread = syscall(__NR_getdents64, fd_dir, buf, sizeof(buf))) > 0) {
+        for (long bpos = 0; bpos < nread && !conflict;) {
+            auto d = reinterpret_cast<struct linux_dirent64 *>(buf + bpos);
+            bpos += d->d_reclen;
+            if (d->d_name[0] < '0' || d->d_name[0] > '9') continue;
+            const int fd = fast_atoi(d->d_name);
+            if (fd == fd_dir) continue;
+            ssize_t len = readlinkat(fd_dir, d->d_name, target, sizeof(target) - 1);
+            // A link that filled the buffer may be truncated: never judge a cut path.
+            if (len <= 0 || len >= static_cast<ssize_t>(sizeof(target) - 1)) continue;
+            target[len] = '\0';
+            const std::string fd_path(target, static_cast<size_t>(len));
+            for (const auto &trace : traces) {
+                if (zku_fd_under_trace(fd_path, trace.target)) {
+                    LOGW("child zygote [%s] keeps its mounts: fd %d resides under %s",
+                         process ? process : "unknown", fd, trace.target.c_str());
+                    conflict = true;
+                    break;
+                }
+            }
+        }
+    }
+    close(fd_dir);
+    return conflict;
+}
+
 void ZygiskContext::app_specialize_pre() {
     // K13: launch time, from here to the end of the module pre-callbacks (README "Launch time").
     timespec t0;
@@ -683,6 +731,17 @@ void ZygiskContext::app_specialize_pre() {
                                                             (t1.tv_nsec - t0.tv_nsec) / 1000) |
                                       (skipped ? 1u << 31 : 0));
         }
+    }
+
+    // After run_modules_pre(), so a module setting FORCE_DENYLIST_UNMOUNT cannot put a child
+    // zygote back on the Clean path when an fd it holds would ENOENT on its later forks
+    // (NyaZygisk 6db1ec7). Leaf app processes never fork again and are not affected.
+    const bool is_child_zygote =
+        (process != nullptr && strcmp(process, "webview_zygote") == 0) ||
+        (args.app->is_child_zygote != nullptr && *args.app->is_child_zygote);
+    if (is_child_zygote && (flags & DO_REVERT_UNMOUNT) &&
+        child_zygote_has_conflicting_fd(info_flags, process)) {
+        flags &= ~DO_REVERT_UNMOUNT;
     }
 }
 
