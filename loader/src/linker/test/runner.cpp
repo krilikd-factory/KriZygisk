@@ -416,19 +416,16 @@ void TestCfiShadow() {
     auto s2 = reinterpret_cast<uintptr_t>(sh2);
     auto e2 = s2 + sizeof(sh2);
     sh2[3] = 9;
-    std::vector<uintptr_t> slots;
+    uint64_t slots = 0;
     int marked = linker::CfiMarkUncheckedRange(s2, e2, base, 4u << linker::kCfiShadowGranularity,
                                                &slots);
-    Check("mark records one offset per changed slot",
-          marked == 3 && slots.size() == 3 && slots[0] == sizeof(uint16_t));
+    // base is granule 1; the range covers granules 1..4, of which 1, 2, 4 were invalid.
+    Check("mark records one bit per changed slot", marked == 3 && slots == 0b1011);
     sh2[4] = 5;  // a real library loaded over granule 4 after our mark
-    int restored = linker::CfiUnmarkSlots(s2, e2, slots);
+    int restored = linker::CfiUnmarkRange(s2, e2, base, slots);
     Check("unmark restores our unchecked slots", restored == 2 &&
           sh2[1] == linker::kCfiInvalidShadow && sh2[2] == linker::kCfiInvalidShadow);
     Check("unmark keeps foreign slots", sh2[3] == 9 && sh2[4] == 5);
-    Check("page with a live slot is not all-invalid", !linker::CfiPageAllInvalid(s2, sizeof(sh2)));
-    sh2[3] = sh2[4] = 0;
-    Check("cleared page is all-invalid", linker::CfiPageAllInvalid(s2, sizeof(sh2)));
 }
 
 // Real fault injection: enable MDWE (PR_MDWE_REFUSE_EXEC_GAIN) in a child

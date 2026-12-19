@@ -3,7 +3,7 @@
 namespace linker {
 
 int CfiMarkUncheckedRange(uintptr_t shadow_start, uintptr_t shadow_end, uintptr_t base,
-                          size_t size, std::vector<uintptr_t> *changed_offsets) {
+                          size_t size, uint64_t *changed_mask) {
     if (size == 0) return 0;
 
     uintptr_t end = base + size - 1;
@@ -17,18 +17,18 @@ int CfiMarkUncheckedRange(uintptr_t shadow_start, uintptr_t shadow_end, uintptr_
         if (*slot == kCfiInvalidShadow) {
             *slot = kCfiUncheckedShadow;
             ++changed;
-            if (changed_offsets) changed_offsets->push_back(p - shadow_start);
+            const uintptr_t i = (p - dst) / sizeof(uint16_t);
+            if (changed_mask && i < 64) *changed_mask |= uint64_t{1} << i;
         }
     }
     return changed;
 }
 
-int CfiUnmarkSlots(uintptr_t shadow_start, uintptr_t shadow_end,
-                   const std::vector<uintptr_t> &offsets) {
+int CfiUnmarkRange(uintptr_t shadow_start, uintptr_t shadow_end, uintptr_t base, uint64_t changed) {
     int restored = 0;
-    for (uintptr_t off : offsets) {
-        uintptr_t p = shadow_start + off;
-        if (p < shadow_start || p + sizeof(uint16_t) > shadow_end) continue;
+    for (uintptr_t i = 0; changed; ++i, changed >>= 1) {
+        uintptr_t p = shadow_start + CfiShadowByteOffset(base) + i * sizeof(uint16_t);
+        if (!(changed & 1) || p + sizeof(uint16_t) > shadow_end) continue;
         auto *slot = reinterpret_cast<uint16_t *>(p);
         if (*slot == kCfiUncheckedShadow) {
             *slot = kCfiInvalidShadow;
@@ -36,14 +36,6 @@ int CfiUnmarkSlots(uintptr_t shadow_start, uintptr_t shadow_end,
         }
     }
     return restored;
-}
-
-bool CfiPageAllInvalid(uintptr_t page, size_t page_size) {
-    const auto *s = reinterpret_cast<const uint16_t *>(page);
-    for (size_t i = 0; i < page_size / sizeof(uint16_t); ++i) {
-        if (s[i] != kCfiInvalidShadow) return false;
-    }
-    return true;
 }
 
 }  // namespace linker
