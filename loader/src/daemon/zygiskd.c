@@ -2102,21 +2102,10 @@ static bool initialize_globals(const char *tmp_path, const char *self_exe) {
     }
     g_tmp = xstrdup(tmp_path);
     g_self_exe = self_exe ? xstrdup(self_exe) : NULL;
-    // Two daemons of one ABI must not race on the control socket.
-    char *lock = xasprintf("%s/%s", g_tmp, ZD_LP("daemon32.lock", "daemon64.lock"));
-    int fd = open(lock, O_WRONLY | O_CREAT | O_CLOEXEC, 0666);
-    if (fd < 0) {
-        fail("Failed to open daemon lock %s: %s", lock, strerror(errno));
-        free(lock);
-        return false;
-    }
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
-        fail("Another daemon instance already holds %s: %s", lock, strerror(errno));
-        close(fd);
-        free(lock);
-        return false;
-    }
-    free(lock); // the descriptor (and the lock) stays for the daemon's lifetime
+    // Single instance per ABI is enforced by the control socket itself: zd_unix_listener probes
+    // whether the socket is already served and refuses to bind over a live one. A lock file held
+    // for the daemon's lifetime (the former flock) is avoided on purpose - it would list the
+    // daemon's PID in the world-readable /proc/locks, which an app can read even under hidepid.
     g_controller = xasprintf("%s/init_monitor", g_tmp);
     g_sock_path = xasprintf("%s/%s", g_tmp, ZD_LP("/cp32.sock", "/cp64.sock"));
     // NyaZygisk c624e58: kernels before 3.17 have no memfd_create. The cache is optional -
