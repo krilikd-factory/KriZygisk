@@ -29,7 +29,19 @@ _Static_assert(_Alignof(_Atomic uint32_t) == _Alignof(uint32_t), "atomic alignme
 #define SCOPE_DIR "/data/system_de/kzd"
 #endif
 
-static char *g_tmp_path = NULL;
+// The work directory, stored XOR-folded so no plaintext "/data/system_de/..." copy sits
+// resident in the injected library's memory (inherited by every forked app). Decoded only
+// into short-lived stack buffers at the point of use; see zkd_tmp_path_copy.
+static uint8_t *g_tmp_obf = NULL;
+static size_t g_tmp_len = 0;
+
+static inline uint8_t tmp_key(size_t i) { return (uint8_t) (0x5Au ^ (i * 0x27u + 0x11u)); }
+
+// Zero a buffer in a way the optimizer may not drop (unlike plain memset on a dying local).
+static void secure_wipe(void *p, size_t n) {
+    volatile unsigned char *v = (volatile unsigned char *) p;
+    while (n--) *v++ = 0;
+}
 static struct zkd_shm_flags *g_shm_base = NULL;
 static size_t g_shm_size;
 static bool g_shm_init_attempted = false;
@@ -52,13 +64,25 @@ static void close_keep_errno(int fd) {
 }
 
 void zkd_init(const char *path) {
-    char *copy = strdup(path ? path : "");
-    if (copy == NULL) return;
-    free(g_tmp_path);
-    g_tmp_path = copy;
+    const char *p = path ? path : "";
+    size_t n = strlen(p);
+    uint8_t *buf = malloc(n ? n : 1);
+    if (buf == NULL) return;
+    for (size_t i = 0; i < n; i++) buf[i] = (uint8_t) p[i] ^ tmp_key(i);
+    free(g_tmp_obf);
+    g_tmp_obf = buf;
+    g_tmp_len = n;
 }
 
-const char *zkd_tmp_path(void) { return g_tmp_path ? g_tmp_path : ""; }
+size_t zkd_tmp_path_copy(char *out, size_t cap) {
+    if (out == NULL || cap == 0) return 0;
+    size_t n = g_tmp_len < cap - 1 ? g_tmp_len : cap - 1;
+    for (size_t i = 0; i < n; i++) out[i] = (char) ((uint8_t) g_tmp_obf[i] ^ tmp_key(i));
+    out[n] = '\0';
+    return n;
+}
+
+size_t zkd_tmp_path_len(void) { return g_tmp_len; }
 
 void zkd_unmap_shared_memory(void) {
     if (g_shm_base) {
@@ -68,9 +92,14 @@ void zkd_unmap_shared_memory(void) {
 }
 
 static bool sock_key(struct zkd_scope_key *k) {
+    char dir[PATH_MAX];
+    size_t dir_len = zkd_tmp_path_copy(dir, sizeof(dir));
     char p[PATH_MAX];
-    snprintf(p, sizeof(p), "%s%s", zkd_tmp_path(), ZKD_CP_SOCKET_NAME);
-    return zkd_scope_key_of(p, k) && k->ino != 0;
+    snprintf(p, sizeof(p), "%s%s", dir, ZKD_CP_SOCKET_NAME);
+    bool ok = zkd_scope_key_of(p, k) && k->ino != 0;
+    secure_wipe(dir, dir_len);
+    secure_wipe(p, sizeof(p));
+    return ok;
 }
 
 static void set_socket_timeout(int fd, int timeout_ms) {
@@ -87,16 +116,18 @@ int zkd_connect(uint8_t retry) {
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
 
-    const char *dir = zkd_tmp_path();
-    size_t dir_len = strlen(dir);
+    char dir[PATH_MAX];
+    size_t dir_len = zkd_tmp_path_copy(dir, sizeof(dir));
     size_t name_len = sizeof(ZKD_CP_SOCKET_NAME) - 1;
     if (dir_len + name_len >= sizeof(addr.sun_path)) {
-        LOGE("socket path too long: %s%s", dir, ZKD_CP_SOCKET_NAME);
+        LOGE("socket path too long");
+        secure_wipe(dir, dir_len);
         errno = ENAMETOOLONG;
         return -1;
     }
     memcpy(addr.sun_path, dir, dir_len);
     memcpy(addr.sun_path + dir_len, ZKD_CP_SOCKET_NAME, name_len + 1);
+    secure_wipe(dir, dir_len);
     socklen_t socklen = sizeof(addr);
 
     while (retry--) {

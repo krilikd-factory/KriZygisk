@@ -68,11 +68,17 @@ struct zkd_zn_plan_entry {
     int lib_fd;
 };
 
-/// Sets the daemon's work directory (copied).
+/// Sets the daemon's work directory. Stored XOR-folded, never as plaintext: the injected
+/// library lives in zygote and is inherited by every forked app, so a resident plaintext
+/// copy of "/data/..." would be a trivial memory-scan fingerprint.
 void zkd_init(const char *path);
 
-/// The work directory set by zkd_init ("" before it).
-const char *zkd_tmp_path(void);
+/// Decodes the work directory into the caller's buffer (NUL-terminated, truncated to `cap`)
+/// and returns its length. The caller should wipe `out` after use. "" before zkd_init.
+size_t zkd_tmp_path_copy(char *out, size_t cap);
+
+/// Length of the work directory set by zkd_init, without decoding it (0 before zkd_init).
+size_t zkd_tmp_path_len(void);
 
 /// Connects to the daemon's socket, trying `retry` times one second apart. Returns a CLOEXEC
 /// socket with 3 s I/O timeouts, or -1.
