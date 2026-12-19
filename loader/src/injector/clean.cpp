@@ -329,6 +329,27 @@ bool restore_cfi_shadow(const SavedCfiShadow &saved) {
     return true;
 }
 
+// What register_cfi_unchecked changed for one range, so unregister_cfi_unchecked can undo
+// exactly that: the slots it flipped, and the shadow pages that were PROT_NONE before (never
+// written by bionic) and that the write made readable.
+struct CfiMark {
+    uintptr_t base = 0;
+    size_t size = 0;
+    std::vector<uintptr_t> slots;       // byte offsets from the shadow start
+    std::vector<uintptr_t> fresh_pages;  // page offsets from the shadow start
+};
+static std::vector<CfiMark> &cfi_marks() {
+    static std::vector<CfiMark> marks;
+    return marks;
+}
+
+static bool cfi_readable(const CfiShadowRange &shadow, uintptr_t page, size_t pg) {
+    for (const auto &[s, e] : shadow.readable_spans) {
+        if (page >= s && page + pg <= e) return true;
+    }
+    return false;
+}
+
 void register_cfi_unchecked(uintptr_t base, size_t size) {
     if (base == 0 || size == 0) return;
 
@@ -353,13 +374,58 @@ void register_cfi_unchecked(uintptr_t base, size_t size) {
         return;
     }
 
-    int changed = linker::CfiMarkUncheckedRange(shadow.start, shadow.end, base, size);
+    CfiMark mark{base, size, {}, {}};
+    int changed = linker::CfiMarkUncheckedRange(shadow.start, shadow.end, base, size, &mark.slots);
 
     if (reprotect)
         mprotect(reinterpret_cast<void *>(prot_start), prot_end - prot_start, shadow.prot);
+    for (uintptr_t p = prot_start; p < prot_end; p += pg) {
+        if (!cfi_readable(shadow, p, pg)) mark.fresh_pages.push_back(p - shadow.start);
+    }
+    if (!mark.slots.empty()) cfi_marks().push_back(std::move(mark));
 
     LOGV("cfi-shadow: marked %d granule(s) unchecked for [%p, %p]", changed,
          reinterpret_cast<void *>(base), reinterpret_cast<void *>(base + size));
+}
+
+void unregister_cfi_unchecked(uintptr_t base, size_t size) {
+    auto &marks = cfi_marks();
+    auto it = std::find_if(marks.begin(), marks.end(),
+                           [&](const CfiMark &m) { return m.base == base && m.size == size; });
+    if (it == marks.end()) return;
+    CfiMark mark = std::move(*it);
+    marks.erase(it);
+
+    CfiShadowRange shadow;
+    if (!find_cfi_shadow(&shadow)) return;
+    size_t pg = page_size();
+    uintptr_t lo = shadow.start + *std::min_element(mark.slots.begin(), mark.slots.end());
+    uintptr_t hi = shadow.start + *std::max_element(mark.slots.begin(), mark.slots.end()) +
+                   kCfiShadowEntrySize;
+    if (lo < shadow.start || hi > shadow.end) return;
+    uintptr_t prot_start = page_down(lo, pg);
+    uintptr_t prot_end = page_up(hi, pg);
+    if (mprotect(reinterpret_cast<void *>(prot_start), prot_end - prot_start,
+                 PROT_READ | PROT_WRITE) != 0) {
+        LOGE("cfi-shadow: unmark make writable failed");
+        return;
+    }
+    int restored = linker::CfiUnmarkSlots(shadow.start, shadow.end, mark.slots);
+    mprotect(reinterpret_cast<void *>(prot_start), prot_end - prot_start, shadow.prot);
+    // A page only our write had made readable, and holding nothing again, goes back to what
+    // bionic left there: an untouched PROT_NONE page with no memory behind it.
+    int dropped = 0;
+    for (uintptr_t off : mark.fresh_pages) {
+        uintptr_t p = shadow.start + off;
+        if (p < prot_start || p + pg > prot_end) continue;
+        if (!linker::CfiPageAllInvalid(p, pg)) continue;
+        if (madvise(reinterpret_cast<void *>(p), pg, MADV_DONTNEED) == 0 &&
+            mprotect(reinterpret_cast<void *>(p), pg, PROT_NONE) == 0) {
+            ++dropped;
+        }
+    }
+    LOGV("cfi-shadow: unmarked %d granule(s) for [%p, %p], %d page(s) back to PROT_NONE",
+         restored, reinterpret_cast<void *>(base), reinterpret_cast<void *>(base + size), dropped);
 }
 
 struct MapRange {

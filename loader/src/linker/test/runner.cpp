@@ -409,6 +409,26 @@ void TestCfiShadow() {
     // Out-of-shadow range is a no-op.
     int oob = linker::CfiMarkUncheckedRange(start, end, base, 64u << linker::kCfiShadowGranularity);
     Check("range past shadow end -> no change", oob == 0);
+
+    // Unmark: only the slots this mark flipped go back to invalid, and a slot that
+    // something else claimed in between is left alone.
+    uint16_t sh2[8] = {0};
+    auto s2 = reinterpret_cast<uintptr_t>(sh2);
+    auto e2 = s2 + sizeof(sh2);
+    sh2[3] = 9;
+    std::vector<uintptr_t> slots;
+    int marked = linker::CfiMarkUncheckedRange(s2, e2, base, 4u << linker::kCfiShadowGranularity,
+                                               &slots);
+    Check("mark records one offset per changed slot",
+          marked == 3 && slots.size() == 3 && slots[0] == sizeof(uint16_t));
+    sh2[4] = 5;  // a real library loaded over granule 4 after our mark
+    int restored = linker::CfiUnmarkSlots(s2, e2, slots);
+    Check("unmark restores our unchecked slots", restored == 2 &&
+          sh2[1] == linker::kCfiInvalidShadow && sh2[2] == linker::kCfiInvalidShadow);
+    Check("unmark keeps foreign slots", sh2[3] == 9 && sh2[4] == 5);
+    Check("page with a live slot is not all-invalid", !linker::CfiPageAllInvalid(s2, sizeof(sh2)));
+    sh2[3] = sh2[4] = 0;
+    Check("cleared page is all-invalid", linker::CfiPageAllInvalid(s2, sizeof(sh2)));
 }
 
 // Real fault injection: enable MDWE (PR_MDWE_REFUSE_EXEC_GAIN) in a child
