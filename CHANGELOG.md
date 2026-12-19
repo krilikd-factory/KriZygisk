@@ -7,6 +7,15 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.6
+
+**kernel_hiding goes back to auto by default, and in that mode the injector now detaches the OEM-rooted module binds the kernel's umount list misses — per DenyList app, in the app's own namespace — so detectors stop seeing them while modules that modify stock apps keep working for everything else.**
+
+- 🧹 Unmounting
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.6.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.6)
+
 ## 🧬 KriZygisk v4.5
 
 **KriZygisk owns per-app unmounting by default, the anonymized-memory cover is reshaped like ART's, the daemon/injector/linker carry their own names, the daemon starts with the monitor, and the root tracer forwards the config so an injected Zygote never opens it.**
