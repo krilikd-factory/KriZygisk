@@ -262,6 +262,8 @@ extract "$ZIPFILE" 'diagnostics.sh'            "$MODPATH"
 extract "$ZIPFILE" 'bootlib.sh'                "$MODPATH"
 extract "$ZIPFILE" 'boot-completed.sh'         "$MODPATH"
 extract "$ZIPFILE" 'action.sh'                 "$MODPATH"
+# Debug builds only: the automatic detector log collector (module/src/autodiag.sh).
+[ "$DEBUG" = true ] && extract "$ZIPFILE" 'autodiag.sh' "$MODPATH"  # @debug
 unzip -o "$ZIPFILE" "webroot/*" -x "*.sha256" -d "$MODPATH" >&2
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
 krz_ok "module scripts and WebUI" "скрипты модуля и WebUI"

@@ -379,6 +379,8 @@ jobs:
         run: bash module/test/diagnostics/run.sh
       - name: Safe mode in every late entry point
         run: bash module/test/entry_safe/run.sh
+      - name: autodiag.sh, the debug builds' detector log collector (busybox ash)
+        run: bash module/test/autodiag/run.sh
       - name: Upstream watch report format
         run: python3 .github/scripts/upstream_watch.py --self-test
       - name: Platform watch parser (Zygote.java to JNI signatures)
