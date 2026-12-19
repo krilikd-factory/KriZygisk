@@ -65,6 +65,10 @@ public:
     const ElfW(Phdr) * phdr() const { return phdr_; }
     size_t phnum() const { return phnum_; }
 
+    // CFI shadow slots the injector marked unchecked for this image (bit i = i-th slot from
+    // the slot of map_start()), so it can undo exactly those when the image is closed.
+    uint64_t cfi_slots = 0;
+
     // True if `addr` falls inside this image's mapped range.
     bool Contains(const void *addr) const {
         auto a = reinterpret_cast<uintptr_t>(addr);
