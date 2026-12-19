@@ -772,15 +772,14 @@ void ZygiskContext::nativeForkSystemServer_post() {
     fork_post();
 }
 
-bool abort_zygote_unmount(const std::vector<mount_info> &traces, uint32_t info_flags) {
+bool abort_zygote_unmount(const std::vector<mount_info> &traces) {
     if (traces.empty()) {
         LOGV("abort unmounting zygote with an empty trace list");
         return true;
     }
 
-    bool is_magisk = info_flags & PROCESS_ROOT_IS_MAGISK;
     return std::any_of(traces.begin(), traces.end(), [&](const mount_info &trace) {
-        const char *why = zygote_keeps_mount(trace.target, trace.vfs_options, is_magisk);
+        const char *why = zygote_keeps_mount(trace.target, trace.vfs_options);
         if (why) LOGV("abort unmounting zygote: %s (%s)", why, trace.target.c_str());
         return why != nullptr;
     });
@@ -813,7 +812,7 @@ void ZygiskContext::nativeForkAndSpecialize_pre() {
         g_hook->zygote_traces.size() == 0) {
         g_hook->zygote_traces = check_zygote_traces(info_flags, g_hook->zygote_unmounted_times);
 
-        if (!abort_zygote_unmount(g_hook->zygote_traces, info_flags)) {
+        if (!abort_zygote_unmount(g_hook->zygote_traces)) {
             auto removal_predicate = [](const mount_info &trace) {
                 LOGV("unmounting %s (mnt_id: %u)", trace.target.c_str(), trace.id);
                 if (umount2(trace.target.c_str(), MNT_DETACH) == 0) {
