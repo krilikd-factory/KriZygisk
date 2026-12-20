@@ -391,8 +391,10 @@ static void make_module_memfd_name(char *out, size_t out_sz) {
         close(fd);
     }
     if (!got) {
-        unsigned long mix =
-            (unsigned long) time(NULL) ^ ((unsigned long) getpid() << 16) ^ (unsigned long) out;
+        // 64-bit so the i*7 shift (up to 49) is defined on 32-bit ABIs, where long is 32-bit.
+        unsigned long long mix = (unsigned long long) time(NULL) ^
+                                 ((unsigned long long) getpid() << 16) ^
+                                 (unsigned long long) (uintptr_t) out;
         for (size_t i = 0; i < sizeof(rnd); i++) rnd[i] = (unsigned char) (mix >> (i * 7));
     }
     char token[sizeof(rnd) + 1];
