@@ -38,7 +38,7 @@
 
 #include "elf_util.h"
 #include "linker.hpp"
-#include "vma_name.hpp"
+#include "../linker/vma_name.hpp"
 #include "logging.hpp"
 #include "zygisk.hpp"
 
