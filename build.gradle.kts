@@ -24,11 +24,11 @@ val moduleName by extra("KriZygisk")
 // module.prop shows only this name; the build number and commit stay in the ZIP name, the
 // daemon/injector logs (ZKSU_VERSION) and versionCode.
 val verName by extra("v4.7")
-// main was squashed on 15.12.2026 (old history: branch history-2026-12-15, 672 commits). A
-// pre-squash build shipped versionCode 779 (seen installed on device), so the base must clear
-// that number or a manager treats every post-squash build as a downgrade and stops offering the
-// update. 800 keeps the computed versionCode above any known pre-squash build, with margin.
-val verCode by extra(800 + gitCommitCount)
+// main was squashed on 15.12.2026 (old history: branch history-2026-12-15, 672 commits); the
+// base keeps versionCode rising past v4.1 (671). CI's full checkout counts the whole history,
+// so 81ddb10 already built as versionCode 779 and the count only ever rises from there; the
+// base needs no lift. Only the version name is bumped (all prior builds showed v4.6).
+val verCode by extra(672 + gitCommitCount)
 val commitHash by extra(gitCommitHash)
 val minAPatchVersion by extra(10762)
 val minKsuVersion by extra(10940)
