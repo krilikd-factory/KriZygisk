@@ -1043,6 +1043,34 @@ Not verified here. Whether the two candidate lines disappear has to be read off 
 is verified is that the names are gone from the binaries, that nothing outside this repository
 read them, and that the suites below pass.
 
+## Upstream review after v4.4 (2026-12-20)
+
+NyaZygisk `f719d85`..`ecf139e` (2026-12-19) and NeoZygisk through `cc0bbba` (the commits after
+`666140e`/#178). Nothing new in ReZygisk.
+
+| Upstream change | Taken | Left out, and why |
+|---|---|---|
+| NyaZygisk `ecf139e` `obfuscated_string.hpp` + `kSelfLibraryName`: compile-time XOR of `"libzygisk.so"`, decoded into a wiped stack buffer | The idea, already ours, plus a finish pass (below). `OBF()` in `obfstr.hpp` does the same with a `consteval` constructor, a position-dependent keystream and a `Decoded` RAII buffer wiped behind an `asm` barrier against dead-store elimination. | The helper itself duplicates existing infrastructure; shipping it would be a second obfuscator in the same binary. |
+| NyaZygisk `ecf139e` config.prop read from `GetTmpPath()` instead of a compile-time `WORK_DIRECTORY` constant, buffer wiped; PLT engine forwarded as an int in the `entry()` config word (`trace.hpp` bits) | - | Already ours: the root ptracer reads config.prop and forwards the result (`7e2459c`), so the injected library never opens the work directory; the work-dir path is kept out of resident memory (`0c3b3fe`) and obfuscated (`config_prop.hpp`); the forwarded config word already carries the engine choice. |
+| NyaZygisk `ecf139e` `module.cpp`: `child_zygote_has_conflicting_fd`, shared-propagation tokenising, broadened `/product` + overlay protection | - | Already ours and broader: `zygote_keeps_mount` / `zku_fd_under_trace` (`zygote_unmount.hpp`, host-tested in `zygote_unmount_host`) keep any `shared:` peer, `/product` (bar `/product/bin`), `/my_product`, any `/overlay` path component (not a fixed partition list) and font overlays, and skip Clean for a child zygote whose inherited fd is under a detached trace. Ported earlier from NyaZygisk `463d62b`, `0840a99`, `6db1ec7`, which predate `f719d85`. |
+| NeoZygisk `cc0bbba` `module.cpp` fd-target allowlist in `sanitize_fds()` | - | Already ours: `kAllowedFdTargets` / `is_allowed_fd_target` keep framework fds opened after the snapshot (`/dev/null`, trace markers, `framework-res.apk`, aconfig maps). |
+| NyaZygisk `zygiskd/*.rs` (monitor, ctl, stage, init bridge, abi) | - | KriZygisk's monitor is C/C++; the behaviour is covered as recorded in the v4.3/v4.4 reviews. A Rust runtime would grow every ABI. |
+| NyaZygisk `cleanup.sh` (removes old `nyazygisk` runtime dirs), `uninstall.sh`, `customize.sh`, `sepolicy.rule`, version/branch/README | - | NyaZygisk-namespace housekeeping; KriZygisk's install already migrates `/data/system_de/nyazygisk` to `/data/system_de/kzd` and removes the old directory. |
+| NeoZygisk `cc0bbba` `module/build.gradle.kts`, `customize.sh` | - | Upstream version and branding. |
+
+Self-name obfuscation, finish pass. `entry.cpp` already wrapped `clean_linker_trace` /
+`spoof_virtual_maps` in `OBF("libzygisk.so")`, but two live anonymize calls still passed the
+plain literal — the resident-unmap path in `hook.cpp` and the HyperOS spawner in `zn_api.cpp` —
+and three release-level log lines in `hook.cpp` carried the name as a substring. A single
+plaintext use is enough to plant `libzygisk.so` in the injected library's `.rodata`, where an
+in-process memory or `strings` scan of the library finds it, undoing the obfuscation `entry.cpp`
+intended (only `LOGD`/`LOGV` are compiled out in release; `LOGW`/`LOGE` and the runtime
+`kz_log_quiet` leave the format strings in the binary). The two calls now use
+`OBF("libzygisk.so").c_str()`; the log lines say `self`. Source-level only so far: confirm with
+`strings` on the built release `libzygisk.so`. The monitor binary (`kzmon`) keeps the name where
+it legitimately resolves and injects the library — an app without root cannot read the monitor's
+memory, and the monitor needs the name to find the mapping.
+
 ## Updating the hook engines (manual workflow)
 
 Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,

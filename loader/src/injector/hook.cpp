@@ -25,6 +25,7 @@
 #include "misc.hpp"
 #include "module.hpp"
 #include "module_loader.hpp"
+#include "obfstr.hpp"
 #include "zn_hook.hpp"
 #include "zn_loader.hpp"
 #include "zygisk.hpp"
@@ -254,13 +255,13 @@ DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) 
         if (!g_hook->linker_trace_cleaned) {
             // Unmapping libzygisk.so while its soinfo is still linked in the linker's
             // solist leaves a dangling dlpi_phdr pointer, crashing dl_iterate_phdr callers.
-            LOGW("keep libzygisk.so mapped: solist entry was not dropped");
+            LOGW("keep self mapped: solist entry was not dropped");
             g_hook->should_unmap = false;
         } else if (modloader::HasLoadedImages() || zn::hasResidentState()) {
             // Surviving custom-linker modules bind dl_iterate_phdr / dladdr / dlsym /
             // dlclose through their GOT to interpose.cpp inside libzygisk.so, and ZN
             // modules / ByteHook trampolines retain function pointers into libzygisk.so.
-            LOGV("keep libzygisk.so mapped: custom-linker or ZN/ByteHook state still resident");
+            LOGV("keep self mapped: custom-linker or ZN/ByteHook state still resident");
             g_hook->should_unmap = false;
         }
         if (g_hook->should_spoof_maps && g_hook->anonymous_memory_enabled) {
@@ -273,7 +274,7 @@ DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) 
             // (g_images) mid copy-and-mremap. Our .data/.bss must stay writable.
             modloader::WithImagesLocked(
                 [](void *) {
-                    spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
+                    spoof_virtual_maps(OBF("libzygisk.so").c_str(), /*private_only=*/true,
                                        /*clear_write_permission=*/false,
                                        /*scrub_phdrs=*/true);
                 },
@@ -288,7 +289,7 @@ DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) 
             // Because both `pthread_attr_setstacksize` and `munmap` have the same function
             // signature, we can use `musttail` to let the compiler reuse our stack frame and thus
             // `munmap` will directly return to the caller of `pthread_attr_setstacksize`.
-            LOGV("unmap libzygisk.so loaded at %p with size %zu", start_addr, block_size);
+            LOGV("unmap self loaded at %p with size %zu", start_addr, block_size);
             [[clang::musttail]] return munmap(start_addr, block_size);
         }
         delete g_hook;
@@ -666,7 +667,7 @@ void HookContext::restore_zygote_hook(JNIEnv *env) {
     jclass clazz = env->FindClass(kZygote);
     if (clazz == nullptr || env->RegisterNatives(clazz, restore, static_cast<jint>(n)) != JNI_OK) {
         env->ExceptionClear();
-        LOGE("restoring the Zygote natives failed; keeping libzygisk mapped");
+        LOGE("restoring the Zygote natives failed; keeping self mapped");
         should_unmap = false;
     }
     if (clazz != nullptr) env->DeleteLocalRef(clazz);
@@ -696,7 +697,7 @@ bool hook_entry(void *start_addr, size_t block_size) {
     g_hook->linker_trace_cleaned =
         clean_linker_trace(tp.c_str(), 1, 0, true, &reserved_base, &reserved_size);
     if (!g_hook->linker_trace_cleaned) {
-        LOGE("failed to drop libzygisk.so from linker solist; keeping mapping to prevent "
+        LOGE("failed to drop self from linker solist; keeping mapping to prevent "
              "dl_iterate_phdr crashes");
     }
 

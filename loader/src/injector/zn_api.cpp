@@ -5,6 +5,7 @@
 #include "logging.hpp"
 #include "module_boundary.hpp"
 #include "module_loader.hpp"
+#include "obfstr.hpp"
 #include "zn_hook.hpp"
 #include "zygisk.hpp"
 
@@ -263,7 +264,7 @@ void hyosDeliverAppSpecialized(const char* pkg_name, const char* se_info) {
     if (g_hyos_anon_mem) {
         modloader::WithImagesLocked(
             [](void*) {
-                spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
+                spoof_virtual_maps(OBF("libzygisk.so").c_str(), /*private_only=*/true,
                                    /*clear_write_permission=*/false,
                                    /*scrub_phdrs=*/true);
                 spoof_module_maps(/*clear_write_permission=*/true);
