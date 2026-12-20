@@ -1071,6 +1071,58 @@ intended (only `LOGD`/`LOGV` are compiled out in release; `LOGW`/`LOGE` and the 
 it legitimately resolves and injects the library — an app without root cannot read the monitor's
 memory, and the monitor needs the name to find the mapping.
 
+## Unnamed executable anonymous mappings from the hook engines (2026-12-20)
+
+Device evidence (OnePlus 15, CPH2745, Android 17, KriZygisk at `verCode` 774, `anonymous_memory`
+on). A scan of the 春秋 Native-Check detector's processes for non-system executable mappings:
+
+    === com.chunqiunativecheck (hosts modules) ===
+    4a363000-4c363000 r-xs 02000000 00:01 92928  [anon_shmem:dalvik-jit-code-cache]  ← cover, ART-shaped
+    73b8d9e000-73b9007000 r-xp 00000000 00:00 0                                       ← ~2.46 MiB, no name
+    73b9023000-73b9024000 r-xp 00000000 00:00 0                                       ← 4 KiB, no name
+    75334a6000-75334ca000 r-xp 00000000 00:00 0                                       ← 144 KiB, no name
+    === com.chunqiunativecheck_zygote (loads no modules) === clean, none of the above
+
+The memfd cover is a byte-for-byte ART JIT replica (the `[anon_shmem:...]` line matches a clean
+OnePlus app), and the app_zygote that loads no modules is clean. What leaks is `r-xp 00:00 0` -
+executable anonymous memory with no VMA name, which `Anonymous-mapping shape` already names as the
+one two-field test a scanner needs. The cover enumerates loaded images and libzygisk.so; it does
+not see the hook engines' own code memory, which is where these come from:
+
+- **ZN stub slab** (`zn_hook.cpp` `allocateSlabLocked`). The RX dispatch page is anonymous and, in
+  the common app case where execmem is allowed, stayed nameless; only the restricted-domain memfd
+  fallback carried a name. Page size on this device is 4 KiB (the 4 KiB region above is 4 K-aligned
+  but not 16 K-aligned), so the 4 KiB leak is exactly this page. Fixed: the anon path now names the
+  RX page `dalvik-jit-code-cache` and the adjacent RW slot page `dalvik-jit-data-cache`.
+- **Dobby code arenas** (inline-hook trampolines: HyperOS `selinux_android_setcontext` /
+  `pthread_setname_np` inline fallback, and ZN-module inline hooks). Dobby's `OSMemory::Allocate`
+  maps `MAP_ANONYMOUS` and never names. Fixed in our own code, not the submodule: after a
+  successful `DobbyHook`, `*orig` points into the arena, so `name_dobby_trampoline` names that page
+  `dalvik-jit-code-cache`. (Dobby is a submodule the build takes from its pinned commit, so a change
+  inside it would not ship and the `Hook engines update` workflow would drop it.)
+
+Names reuse `linker_vma` (`NameFor` / `kCodeName` / `kDataName`) - ART's own JIT region names, which
+a clean process shows as `[anon:dalvik-*]`. Always on, not gated by `anonymous_memory`: a VMA name
+is free and an unnamed executable region is a finding whatever the cover setting.
+
+Not done here:
+- **ByteHook** names its trampoline/stack pages `bytehook-plt-trampolines` / `bytehook-stack` -
+  `[anon:...]` lines that name the framework outright. ByteHook is the `Nk-Be/bhook` submodule (the
+  NyaZygisk author's fork), so the fix is both a fingerprint and a decoupling step: fork bhook into
+  `krilikd-factory`, rename the two constants to the `linker_vma` names, repoint `.gitmodules` and
+  `hook_deps.py`. Not triggered in the capture above (no ByteHook PLT trampolines present), so
+  deferred. Alternative: prefer LSPlt (GOT rewrite, no exec trampolines) over ByteHook for ZN
+  `pltHook`.
+- The larger nameless regions (144 KiB, 2.46 MiB) are not yet attributed. A Dobby arena is small, so
+  2.46 MiB is more likely the detector's own instrumentation than ours. To confirm which of the
+  three belong to KriZygisk, run the same non-system-exec scan on an ordinary injected app and on
+  one KriZygisk does not inject; a region present only where we inject is ours.
+- ByteHook trampolines are RWX and stay RWX; ART is strictly W^X, so RWX anonymous executable memory
+  is itself a finding regardless of name. Separate from the naming fix.
+
+Source-level only so far: confirm on device by re-running the scan after flashing a build with this
+change and checking the 4 KiB RX stub page now reads `[anon:dalvik-jit-code-cache]`.
+
 ## Updating the hook engines (manual workflow)
 
 Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,

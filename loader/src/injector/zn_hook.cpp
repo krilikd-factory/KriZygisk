@@ -38,6 +38,7 @@
 
 #include "elf_util.h"
 #include "linker.hpp"
+#include "vma_name.hpp"
 #include "logging.hpp"
 #include "zygisk.hpp"
 
@@ -104,11 +105,28 @@ static bool dobby_destroy_quiesced(void* target) {
     return DobbyDestroy(target) == RT_SUCCESS && !scope.refused();
 }
 
+// A Dobby inline hook relocates the target's overwritten prologue into a trampoline inside a Dobby
+// code arena, which Dobby maps as anonymous executable memory with no VMA name - an "r-xp, no file,
+// no name" region, the one two-field test a maps scanner needs, since ART names every executable
+// region it owns (linker/vma_name.hpp). *orig points into that arena after a successful hook, so
+// name the page holding it the way ART names its JIT code. Done from here, not inside Dobby: Dobby
+// is a submodule the build takes verbatim from its pinned commit, so a change there would not ship.
+static void name_dobby_trampoline(dobby_dummy_func_t* orig) {
+    if (orig == nullptr || *orig == nullptr) return;
+    const long raw_pg = sysconf(_SC_PAGESIZE);
+    const size_t pg = raw_pg > 0 ? static_cast<size_t>(raw_pg) : 4096;
+    const auto addr = reinterpret_cast<uintptr_t>(*orig) & ~(static_cast<uintptr_t>(pg) - 1);
+    linker_vma::SetName(reinterpret_cast<void*>(addr), pg, linker_vma::kCodeName);
+}
+
 static bool dobby_hook_quiesced(void* target, dobby_dummy_func_t replace, dobby_dummy_func_t* orig) {
     {
         quiesce::ScopedTarget scope(target);
         if (DobbyHook(target, replace, orig) != RT_SUCCESS) return false;
-        if (!scope.refused()) return true;
+        if (!scope.refused()) {
+            name_dobby_trampoline(orig);
+            return true;
+        }
     }
     // Nothing was written to the target (a refusal stops every later patch of its scope),
     // so forgetting Dobby's record of the hook is the whole rollback.
@@ -314,6 +332,15 @@ private:
                 munmap(mem, pg * 2);
                 return false;
             }
+        } else {
+            // Anonymous execmem was allowed (the common app case), so the RX stub page stays an
+            // anonymous mapping. Left nameless it is "r-xp, no file, no name" - the one two-field
+            // test a maps scanner needs, since ART names every executable region it owns
+            // (linker/vma_name.hpp). Give it the name ART gives its JIT code, as the custom linker
+            // does for the images it maps; the adjacent RW slot page at code_base + pg takes the
+            // data-region name. The memfd fallback above is file-backed and needs no prctl.
+            linker_vma::SetName(reinterpret_cast<void*>(code_base), pg, linker_vma::kCodeName);
+            linker_vma::SetName(reinterpret_cast<void*>(data_base), pg, linker_vma::kDataName);
         }
 
         register_cfi_unchecked(code_base, pg);
