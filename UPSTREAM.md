@@ -1043,6 +1043,46 @@ Not verified here. Whether the two candidate lines disappear has to be read off 
 is verified is that the names are gone from the binaries, that nothing outside this repository
 read them, and that the suites below pass.
 
+## Per-boot module memfd names (2026-12-21)
+
+The deferred item from "Fingerprint divergence" ("Per-boot randomized memfd names: needs the
+maps scrub to match by descriptor or dev:inode instead of compiled prefixes"). The module
+memfd names were fixed strings compiled into the daemon (`app-code-cache`, `native-code-cache`
+in `zkd_misc.h` / `zygiskd.c`). The repository is public, so those strings are themselves a
+fork-specific needle a detector reads off the source and scans for in an injected app's
+`/proc/<pid>/maps` — the 春秋 Native Check-Eros method (fork-specific scans over anonymous
+segment names). With `anonymous_memory` off (the default) the module's `/memfd:app-code-cache
+(deleted)` mapping is visible and not scrubbed at all, so the fixed name was exposed as-is.
+
+| Change | Detail |
+|---|---|
+| Daemon names the module memfds per boot | `set_module_memfd_names` (`zygiskd.c`) builds `"<token>-code-cache"` once at start, token eight base32 chars from `/dev/urandom` (clock+pid mix on failure). The ART `<x>-code-cache` family shape is kept and the two names differ (Zygisk vs ZN), as before. `ZYGISK_MODULE_MEMFD_NAME`/`ZN_MODULE_MEMFD_NAME` are now those globals. The cover memfd stays the literal `jit-cache` (it must match ART's own JIT cache) and `gfxstats-shm` stays (daemon-only, never in an app's maps). |
+| Loader scrubs module maps by dev:inode, not name | `spoof_module_maps` takes the `MapIdentity{dev,ino}` list captured in `run_modules_pre` when each module is loaded (the mapping keeps that identity after the descriptor closes and the name turns `(deleted)`), instead of the `/memfd:<name>` / `/.<name>.` path scan. One path now covers both the memfd and the no-`memfd_create` unlinked-file fallback (their fd is the same), so the fallback prefix is no longer a separate needle. The write-bit clear stays scoped to exactly the matched identities (the `spoof_rwx_test` regression). The ZN loader already matched by fd (`spoof_fd_maps`), unchanged. |
+
+Why this is also more correct, not only quieter: identity matching survives a hot install that
+leaves an older Zygote's injector resident over a newer daemon (the name mismatch that the
+`32d89ac`-style rename trade called out no longer applies to the scrub), and a daemon restart
+may pick a new name with no effect on any injector. Nothing matches the name now: the daemon
+never tells the loader what it chose, and the crash guard attributes by ELF build id, not path.
+
+Scope and the rule-26 line: tied to the existing `anonymous_memory` scrub and the module load
+path; no new switch, no SELinux change, no property writes. The dlopen soname the loader passes
+(`kZygiskModuleMemfdName`) and `clean_linker_trace`'s solist name are unchanged — they are the
+linker's internal bookkeeping, dropped from the solist for system-loaded modules, and never a
+`/proc/maps` string. The compiled-in name is only reachable by `strings` on the binary, which
+needs root and is out of this pass (same position Identity takes for the work-directory name).
+
+Verified here: `loader/test/zygiskd_host` (133 cases, incl. the end-to-end daemon with real
+companions) builds and passes with the per-boot names; the `e2e` memfd-name assertions check
+the `-code-cache` shape instead of a literal. Not verified here (no NDK, no device in this
+session): the four-ABI `zipRelease` build, `spoof_rwx_test` (rewritten for the identity list,
+NDK-static only), the emulator e2e, the installed-size budget (this adds a little to `zygiskd`
+and `libzygisk.so`; refresh `baseline.json` with `KZ_SIZE_ALLOW_GROWTH=1` after the build, the
+owner's standing call for hiding), and whether a detector's verdict moves — that is a device
+read. HyperOS note: `zn_api.cpp`'s app-specialize scrub now uses the same (Zygote-path) identity
+list, which is empty in the hyos_spawner; its ZN modules are already anonymized by fd at load in
+the ZN loader, so this is a no-op there, not a regression.
+
 ## Updating the hook engines (manual workflow)
 
 Actions → **Hook engines update** compares each submodule (YukiPLT, ByteHook, LSPlt, Dobby,

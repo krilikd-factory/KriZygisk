@@ -496,6 +496,14 @@ void ZygiskContext::run_modules_pre(uid_t uid) {
             results[i] = ZKD_LOAD_DLOPEN_FAILED;
             continue;
         }
+        // Record this memfd's dev:inode while the descriptor is still open: the mapping keeps
+        // it in /proc/self/maps after the fd closes, so spoof_module_maps anonymizes exactly
+        // this mapping by identity and the daemon's memfd name can be per-boot (zygiskd.c).
+        if (g_hook != nullptr) {
+            struct stat memfd_st{};
+            if (fstat(m.memfd, &memfd_st) == 0)
+                g_hook->module_map_identity.push_back({memfd_st.st_dev, memfd_st.st_ino});
+        }
         void *entry = modloader::Dlsym(handle, "zygisk_module_entry");
         if (!entry) {
             results[i] = ZKD_LOAD_NO_ENTRY;

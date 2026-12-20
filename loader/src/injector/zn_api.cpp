@@ -1,5 +1,6 @@
 #include "zn_api.hpp"
 #include "daemon.hpp"
+#include "module.hpp"  // HookContext, g_hook: the module-load identity list for spoof_module_maps
 
 #include "elf_util.h"
 #include "logging.hpp"
@@ -266,7 +267,15 @@ void hyosDeliverAppSpecialized(const char* pkg_name, const char* se_info) {
                 spoof_virtual_maps("libzygisk.so", /*private_only=*/true,
                                    /*clear_write_permission=*/false,
                                    /*scrub_phdrs=*/true);
-                spoof_module_maps(/*clear_write_permission=*/true);
+                // ZN modules in the HyperOS spawner are loaded through the ZN loader, which
+                // anonymizes each by its own descriptor (spoof_fd_maps) at load time; this
+                // identity list is the Zygisk-path load record, empty here, so this call is a
+                // no-op in that process. It stays for the shared code path and for a future
+                // HyperOS flow that loads Zygisk modules.
+                if (g_hook != nullptr)
+                    spoof_module_maps(g_hook->module_map_identity.data(),
+                                      g_hook->module_map_identity.size(),
+                                      /*clear_write_permission=*/true);
             },
             nullptr);
     }
