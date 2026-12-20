@@ -502,7 +502,8 @@ void ZygiskContext::run_modules_pre(uid_t uid) {
         if (g_hook != nullptr) {
             struct stat memfd_st{};
             if (fstat(m.memfd, &memfd_st) == 0)
-                g_hook->module_map_identity.push_back({memfd_st.st_dev, memfd_st.st_ino});
+                g_hook->module_map_identity.push_back(
+                    {static_cast<dev_t>(memfd_st.st_dev), static_cast<ino_t>(memfd_st.st_ino)});
         }
         void *entry = modloader::Dlsym(handle, "zygisk_module_entry");
         if (!entry) {

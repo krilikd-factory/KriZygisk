@@ -199,8 +199,9 @@ int main() {
     // Match exactly our two module mappings by the identities captured above. other_map (anonymous,
     // no inode) and jit_map (a different inode) are deliberately not in the list, so the write-bit
     // clear cannot reach them — the scoping the former whole-maps RWX rescan got wrong.
-    const MapIdentity ids[] = {{module_st.st_dev, module_st.st_ino},
-                               {fallback_st.st_dev, fallback_st.st_ino}};
+    const MapIdentity ids[] = {
+        {static_cast<dev_t>(module_st.st_dev), static_cast<ino_t>(module_st.st_ino)},
+        {static_cast<dev_t>(fallback_st.st_dev), static_cast<ino_t>(fallback_st.st_ino)}};
     spoof_module_maps(ids, sizeof(ids) / sizeof(ids[0]), /*clear_write_permission=*/true);
 
     int module_prot = CurrentProt(reinterpret_cast<uintptr_t>(module_map));
