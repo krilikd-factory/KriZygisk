@@ -9,7 +9,7 @@
   "hotinstall.sh": 328,
   "late-load.sh": 218,
   "lib/arm64-v8a/libsys_bridge.so": 21064,
-  "lib/arm64-v8a/libzygisk.so": 323752,
+  "lib/arm64-v8a/libzygisk.so": 323832,
   "lib/arm64-v8a/libzygisk_ptrace.so": 114976,
   "module.prop": 352,
   "post-fs-data.sh": 272,
@@ -21,8 +21,8 @@
   "uninstall.sh": 212,
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
-  "webroot/index.html": 11772,
-  "webroot/script.js": 57269,
+  "webroot/index.html": 12261,
+  "webroot/script.js": 58490,
   "webroot/style.css": 26214
  },
  "armeabi-v7a": {
@@ -35,7 +35,7 @@
   "hotinstall.sh": 328,
   "late-load.sh": 218,
   "lib/armeabi-v7a/libsys_bridge.so": 15512,
-  "lib/armeabi-v7a/libzygisk.so": 210892,
+  "lib/armeabi-v7a/libzygisk.so": 210940,
   "lib/armeabi-v7a/libzygisk_ptrace.so": 82604,
   "module.prop": 352,
   "post-fs-data.sh": 272,
@@ -47,8 +47,8 @@
   "uninstall.sh": 212,
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
-  "webroot/index.html": 11772,
-  "webroot/script.js": 57269,
+  "webroot/index.html": 12261,
+  "webroot/script.js": 58490,
   "webroot/style.css": 26214
  },
  "riscv64": {
@@ -61,7 +61,7 @@
   "hotinstall.sh": 328,
   "late-load.sh": 218,
   "lib/riscv64/libsys_bridge.so": 17920,
-  "lib/riscv64/libzygisk.so": 202056,
+  "lib/riscv64/libzygisk.so": 202088,
   "lib/riscv64/libzygisk_ptrace.so": 101928,
   "module.prop": 352,
   "post-fs-data.sh": 272,
@@ -73,8 +73,8 @@
   "uninstall.sh": 212,
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
-  "webroot/index.html": 11772,
-  "webroot/script.js": 57269,
+  "webroot/index.html": 12261,
+  "webroot/script.js": 58490,
   "webroot/style.css": 26214
  },
  "x86_64": {
@@ -87,7 +87,7 @@
   "hotinstall.sh": 328,
   "late-load.sh": 218,
   "lib/x86_64/libsys_bridge.so": 20184,
-  "lib/x86_64/libzygisk.so": 361264,
+  "lib/x86_64/libzygisk.so": 361344,
   "lib/x86_64/libzygisk_ptrace.so": 124256,
   "module.prop": 352,
   "post-fs-data.sh": 272,
@@ -99,8 +99,8 @@
   "uninstall.sh": 212,
   "webroot/config.json": 20,
   "webroot/icon.png": 886,
-  "webroot/index.html": 11772,
-  "webroot/script.js": 57269,
+  "webroot/index.html": 12261,
+  "webroot/script.js": 58490,
   "webroot/style.css": 26214
  }
 }
