@@ -292,16 +292,28 @@ chmod 0550 "$WORK_DIR"
 chcon u:object_r:system_file:s0 "$WORK_DIR"
 chown system:system "$WORK_DIR"
 
-# First install only (no earlier KriZygisk and no saved settings): the concealment switches are
-# written out rather than left implicit, so the WebUI shows what is on. anonymous_memory, the
-# custom linker and init release after boot; the DenyList and the exclusion list both unmount and
-# keep modules (denylist_mode=2, exclude_unmount=1), which is what a module such as zygisk-detach
-# needs in an app whose mounts are reverted; spoof.prop is applied once per boot from the template
-# placed below. Crash protection is on by default anyway.
-# An update or a reinstall over saved settings keeps the user's config.prop untouched.
+# First install only (no earlier KriZygisk and no saved settings): every concealment switch is
+# written out rather than left implicit, so the WebUI shows the full set and the shipped default
+# is pinned even if a daemon's implicit default changes later. These are the maintainer's tuned
+# defaults for maximum concealment on a KernelSU + SUSFS stack:
+#   anonymous_memory=1, custom_linker=1, detach_init_after_boot=1  - the injector concealment trio.
+#   crash_protection=1                                             - a module that crashes Zygote is
+#                                                                    held off until the next reboot.
+#   plt_engine=yukiplt                                             - the YukiPLT hook engine (also the
+#                                                                    daemon's own default; pinned here).
+#   denylist_mode=2                                                - DenyList apps unmount AND keep
+#                                                                    modules (what zygisk-detach-style
+#                                                                    modules need in a reverted app).
+#   exclude_unmount=1                                              - an excluded app's mounts are
+#                                                                    reverted (safer concealment default;
+#                                                                    inert until apps are excluded).
+#   spoof_props=1                                                  - spoof.prop applied once per boot
+#                                                                    from the template placed below.
+# The DenyList itself (which apps) lives in the root manager, not here, so it is never shipped: each
+# user picks their own apps. An update or a reinstall over saved settings keeps config.prop untouched.
 if [ ! -f "$WORK_DIR/config.prop" ] && [ ! -f "/data/adb/modules/$MODID/module.prop" ]; then
   krz_note "first install: default settings" "первая установка: настройки по умолчанию"
-  printf 'anonymous_memory=1\ncustom_linker=1\ndetach_init_after_boot=1\ndenylist_mode=2\nexclude_unmount=1\nspoof_props=1\n' > "$WORK_DIR/config.prop"
+  printf 'anonymous_memory=1\ncustom_linker=1\ndetach_init_after_boot=1\ncrash_protection=1\nplt_engine=yukiplt\ndenylist_mode=2\nexclude_unmount=1\nspoof_props=1\n' > "$WORK_DIR/config.prop"
 fi
 
 if [ -f "$WORK_DIR/config.prop" ]; then
