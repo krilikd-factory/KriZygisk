@@ -79,7 +79,22 @@ int spoof_virtual_maps(const char *path_substr, bool private_only = true,
 int spoof_fd_maps(int fd, bool private_only = true);
 int spoof_loaded_object_maps(uintptr_t address, bool private_only = true);
 
-void spoof_module_maps(bool clear_write_permission);
+// Identity of one memfd (or unlinked fallback file) a module was loaded from, captured while
+// its descriptor was still open. The /proc/<pid>/maps line of such a mapping keeps this
+// dev:inode after the descriptor is closed and the name is "(deleted)", so the scrub matches
+// on identity instead of a compiled-in "/memfd:<name>" needle. That is what lets the daemon
+// give the memfds a per-boot name (zygiskd.c) without a public, fork-specific string for a
+// detector to key on, and it matches the same mapping whatever the daemon called it, so a hot
+// install that leaves an older Zygote's injector resident still scrubs the newer daemon's memfds.
+struct MapIdentity {
+    dev_t dev;
+    ino_t ino;
+};
+
+// Anonymize this process's own mappings of the given module memfds/fallback files, matched by
+// the dev:inode captured at load. Replaces the former "/memfd:<name>" / "/.<name>." name scan;
+// the identities are collected in HookContext::module_map_identity as each module is loaded.
+void spoof_module_maps(const MapIdentity *ids, size_t count, bool clear_write_permission);
 
 void spoof_zygote_fossil(char *search_from, char *search_to, const char *anchor);
 
