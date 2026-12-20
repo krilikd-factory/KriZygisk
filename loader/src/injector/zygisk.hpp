@@ -81,6 +81,12 @@ int spoof_loaded_object_maps(uintptr_t address, bool private_only = true);
 
 void spoof_module_maps(bool clear_write_permission);
 
+// Close the cover memfd descriptor once this process is done covering (after the final
+// self-spoof), so /proc/<pid>/fd no longer lists an open "/memfd:jit-cache" that a clean app
+// does not hold. The published views and the writable alias stay mapped and usable; a late
+// cover pass, if any, falls back to the anonymous path. Idempotent and safe when unused.
+void seal_cover();
+
 void spoof_zygote_fossil(char *search_from, char *search_to, const char *anchor);
 
 void send_seccomp_event_if_needed();

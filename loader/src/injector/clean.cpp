@@ -618,6 +618,25 @@ public:
         return true;
     }
 
+    // Covering for this process is done: drop the descriptor so /proc/<pid>/fd no longer shows
+    // an open "/memfd:jit-cache". A clean app does not hold that fd - ART maps its own jit cache
+    // and lets the mappings keep the memfd alive without an open descriptor (confirmed on device:
+    // a non-injected app's /proc/<pid>/fd lists no jit-cache memfd, while an injected one lists
+    // exactly this cover). The published views and the writable alias stay mapped and fully
+    // usable - a mapping keeps the memfd alive on its own - so hooks installed later still patch
+    // through the writable alias. Idempotent. Any cover pass that runs after this finds fd_ < 0
+    // (reserve) / usable_ == false (ready) and takes the anonymous path, the same fallback used
+    // when policy refuses an executable memfd, so sealing never crashes and never leaves a range
+    // uncovered: at worst a late range is anonymous instead of memfd-backed. A fork reopens its
+    // own cover through ready()/drop_inherited as before, unaffected by a parent's seal.
+    void seal() {
+        if (fd_ >= 0) {
+            ::close(fd_);
+            fd_ = -1;
+        }
+        usable_ = false;
+    }
+
 private:
     CoverImage() = default;
     CoverImage(const CoverImage &) = delete;
@@ -977,6 +996,11 @@ void spoof_module_maps(bool clear_write_permission) {
         spoof_virtual_maps(path, /*private_only=*/true, clear_write_permission);
     }
 }
+
+// Call once this process has finished covering (after the final self-spoof): closes the cover
+// memfd descriptor so /proc/<pid>/fd stops listing an open "/memfd:jit-cache" that a clean app
+// never holds. Safe to call even when the cover was never used or is already sealed.
+void seal_cover() { CoverImage::instance().seal(); }
 
 void spoof_zygote_fossil(char *search_from, char *search_to, const char *anchor) {
     Fossil::MountArgv suspicious_fossil = Fossil::MountArgv::find(search_from, search_to);

@@ -39,6 +39,7 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode, uintptr_t 
                                        /*scrub_phdrs=*/true);
                 },
                 nullptr);
+            seal_cover();
         }
         return;
     }
@@ -82,6 +83,7 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode, uintptr_t 
                                        /*scrub_phdrs=*/true);
                 },
                 nullptr);
+            seal_cover();
         }
         return;
     }

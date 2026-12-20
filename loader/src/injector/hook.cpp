@@ -280,6 +280,13 @@ DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) 
                 },
                 nullptr);
         }
+        // Covering is finished for this process: drop the cover memfd descriptor so a scan of
+        // /proc/<pid>/fd no longer finds an open "/memfd:jit-cache" that a clean app never holds.
+        // The covered views and the writable alias stay mapped (a mapping keeps the memfd alive),
+        // so this is safe even when we unmap ourselves just below.
+        if (g_hook->anonymous_memory_enabled) {
+            seal_cover();
+        }
         if (g_hook->should_unmap) {
             void *start_addr = g_hook->start_addr;
             size_t block_size = g_hook->block_size;
