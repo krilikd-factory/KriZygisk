@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -378,15 +379,30 @@ bool restore_cfi_shadow(const SavedCfiShadow &saved) {
 // put exactly those slots back to invalid. The shadow pages stay readable, holding zeros
 // again, as bionic leaves them after a dlclose.
 static uint64_t cfi_rewrite(uintptr_t base, size_t size, uint64_t undo) {
-    CfiShadowRange shadow;
-    if (!find_cfi_shadow(&shadow)) return 0;  // device/process without cross-DSO CFI
-
-    uintptr_t end = base + size - 1;
-    uintptr_t dst = shadow.start + cfi_shadow_offset(base);
-    uintptr_t dst_end = shadow.start + cfi_shadow_offset(end) + kCfiShadowEntrySize;
-    if (dst < shadow.start || dst_end > shadow.end || dst_end <= dst) {
-        LOGE("cfi-shadow: range outside shadow map");
-        return 0;
+    // bionic reserves the shadow once and never moves it (a fork keeps it at the same address),
+    // so one scan of /proc/self/maps serves every module of an app start, not one scan each.
+    // A range the remembered shadow does not cover scans again before giving up. The end is
+    // published after the start, so a reader that sees an end also sees its start.
+    static uintptr_t s_start;
+    static std::atomic<uintptr_t> s_end{0};
+    uintptr_t start = 0, shadow_end = 0, dst = 0, dst_end = 0;
+    for (bool fresh = false;; fresh = true) {
+        shadow_end = fresh ? 0 : s_end.load(std::memory_order_acquire);
+        if (shadow_end == 0) {
+            CfiShadowRange shadow;
+            if (!find_cfi_shadow(&shadow)) return 0;  // device/process without cross-DSO CFI
+            s_start = shadow.start;
+            s_end.store(shadow_end = shadow.end, std::memory_order_release);
+            fresh = true;
+        }
+        start = s_start;
+        dst = start + cfi_shadow_offset(base);
+        dst_end = start + cfi_shadow_offset(base + size - 1) + kCfiShadowEntrySize;
+        if (dst >= start && dst_end <= shadow_end && dst_end > dst) break;
+        if (fresh) {
+            LOGE("cfi-shadow: range outside shadow map");
+            return 0;
+        }
     }
 
     CfiPages pages;
@@ -394,9 +410,9 @@ static uint64_t cfi_rewrite(uintptr_t base, size_t size, uint64_t undo) {
 
     uint64_t slots = 0;
     if (undo) {
-        linker::CfiUnmarkRange(shadow.start, shadow.end, base, undo);
+        linker::CfiUnmarkRange(start, shadow_end, base, undo);
     } else {
-        linker::CfiMarkUncheckedRange(shadow.start, shadow.end, base, size, &slots);
+        linker::CfiMarkUncheckedRange(start, shadow_end, base, size, &slots);
     }
     cfi_seal(pages);
     return slots;
@@ -958,7 +974,8 @@ int spoof_loaded_object_maps(uintptr_t address, bool private_only) {
 // mapping keeps its dev:inode in /proc/<pid>/maps after the descriptor is closed and the name
 // turns "(deleted)", so matching on identity needs no compiled-in name and survives a per-boot
 // or cross-version memfd name.
-static int anonymize_by_identity(dev_t dev, ino_t ino, bool private_only,
+// One pass over /proc/self/maps covers all `count` identities (it was one pass per module).
+static int anonymize_by_identity(const MapIdentity *ids, size_t count, bool private_only,
                                  bool clear_write_permission) {
     MapRange ranges[64];
     int nr = 0;
@@ -973,8 +990,10 @@ static int anonymize_by_identity(dev_t dev, ino_t ino, bool private_only,
         if (sscanf(line, "%lx-%lx %4s %*s %x:%x %lu", &start, &end, perms,
                    &dev_major, &dev_minor, &inode) != 6)
             continue;
-        if (makedev(dev_major, dev_minor) != dev || static_cast<ino_t>(inode) != ino)
-            continue;
+        const dev_t dev = makedev(dev_major, dev_minor);
+        size_t i = 0;
+        while (i < count && (ids[i].dev != dev || ids[i].ino != static_cast<ino_t>(inode))) ++i;
+        if (i == count) continue;
         if (private_only && perms[3] != 'p')
             continue;
         int prot = (perms[0] == 'r' ? PROT_READ : 0) |
@@ -993,8 +1012,8 @@ static int anonymize_by_identity(dev_t dev, ino_t ino, bool private_only,
 int spoof_fd_maps(int fd, bool private_only) {
     struct stat st{};
     if (fd < 0 || fstat(fd, &st) != 0) return 0;
-    int done = anonymize_by_identity(st.st_dev, st.st_ino, private_only,
-                                     /*clear_write_permission=*/false);
+    const MapIdentity id{static_cast<dev_t>(st.st_dev), static_cast<ino_t>(st.st_ino)};
+    int done = anonymize_by_identity(&id, 1, private_only, /*clear_write_permission=*/false);
     LOGV("maps-spoof: anonymized %d segment(s) for fd=%d", done, fd);
     return done;
 }
@@ -1044,10 +1063,11 @@ void spoof_module_maps(const MapIdentity *ids, size_t count, bool clear_write_pe
     // one of our module's own (memfd-derived) mappings — never from a fresh, unscoped
     // /proc/self/maps rescan for "any RWX entry", which would also catch other subsystems'
     // legitimate RWX mappings (ART's JIT cache, a GPU shader compiler cache, ...).
-    if (ids == nullptr) return;
-    for (size_t i = 0; i < count; ++i) {
-        anonymize_by_identity(ids[i].dev, ids[i].ino, /*private_only=*/true,
-                              clear_write_permission);
+    //
+    // A pass takes at most 64 ranges; a full pass anonymized them all, so they no longer match
+    // and the next pass finds the rest.
+    if (ids == nullptr || count == 0) return;
+    while (anonymize_by_identity(ids, count, /*private_only=*/true, clear_write_permission) == 64) {
     }
 }
 
