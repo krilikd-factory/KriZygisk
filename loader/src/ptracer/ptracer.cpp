@@ -1294,6 +1294,14 @@ static bool perform_injection(int pid, TraceMode mode) {
     bool process_started = mode == TraceMode::STANDALONE || mode == TraceMode::SYSTEM_SERVER ||
                            mode == TraceMode::INIT_AGENT;
 
+    // debug_bisect=P: the stop and the release stay exactly as they are, only the library is
+    // not loaded. encode_forwarded_config() still runs, so fwd_config.status shows the switch.
+    if ((mode == TraceMode::SPAWN || mode == TraceMode::STANDALONE) &&
+        (encode_forwarded_config() & fwd_config::kBisectPtraceOnly) != 0) {
+        LOGI("debug_bisect P: zygote %d released with nothing injected", pid);
+        return true;
+    }
+
     if (process_started) {
         return inject_after_start(pid, lib_path.c_str(), mode);
     }

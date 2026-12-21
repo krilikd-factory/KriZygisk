@@ -1204,3 +1204,21 @@ could not be read back from logcat there; the file is the check that does not de
 log policy. The first device run (`debug_bisect=FJC`, `memfd_cover=0`) still showed the verdict in
 both detectors, but a procfs-ctime check on a fresh Settings process did not show `F` taking
 effect, so that run is not counted until the status file confirms the switches reached Zygote.
+
+Device results (v4.8-887). After a reboot with `debug_bisect=FJC` and `memfd_cover=0` the status
+file read `word=0x4b5a00e3 bisect=0xe0`: sentinel, anonymous memory, custom linker, YukiPLT, cover
+off, `F`+`J`+`C`. The forwarding code is the same in 886, so the earlier run counts: the verdict
+stayed in both detectors with all four steps taken away. With `debug_bisect=N` the status read
+`word=0x4b5a0107 bisect=0x100` and the verdict still stayed in both detectors. No hook, no module
+and no app-child step is the cause. Other entries showed up in Native Check-Eros with `N` only
+(suspicious library injection, LSPHook framework, abnormal process, risk apps). A likely reason:
+`N` also leaves system_server without Zygisk, so LSPosed and the app-list hiding in it do not run
+for that boot. This was not checked separately.
+
+| Letter | Step taken away | Why it is a candidate |
+|---|---|---|
+| `P` | Ptrace only: the monitor stops Zygote as usual, loads nothing into it and lets it go. Zygote, system_server and every app run without libzygisk; the daemon, the monitor, init's trace and the module files stay. | Splits what is left after `N`. Verdict stays: the cause is outside Zygote's memory (processes, files, properties, the ptrace itself). Verdict goes: it is in what loading libzygisk leaves in Zygote, which the existing `custom_linker`, `anonymous_memory` and `memfd_cover` switches split further. |
+
+`P` is handled in the root ptracer only (`perform_injection`, Zygote modes `SPAWN` and
+`STANDALONE`); the status file is written there, since `entry()` is never called. Built here and
+checked to compile.
