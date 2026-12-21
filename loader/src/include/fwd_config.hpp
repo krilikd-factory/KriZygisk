@@ -31,6 +31,35 @@ inline constexpr uint32_t kEngineYukiPlt = 0;   // default
 inline constexpr uint32_t kEngineByteHook = 1;
 inline constexpr uint32_t kEngineLsplt = 2;
 
+// Debug bisection switches (config.prop "debug_bisect=<letters>"), off unless named. Each one
+// takes away a single step of what an app child goes through, so a device test can tell which
+// step a detector keys on. Diagnostic only: no WebUI switch, not for daily use.
+//   F  list open descriptors through /proc/self/task/<tid>/fd instead of /proc/self/fd
+//   J  leave the Zygote natives as they are in a leaf app child (no RegisterNatives there)
+//   C  leave the linker's load/unload counters as they are
+inline constexpr uint32_t kBisectFdTask = 1u << 5;
+inline constexpr uint32_t kBisectNoJniRestore = 1u << 6;
+inline constexpr uint32_t kBisectNoCounters = 1u << 7;
+inline constexpr uint32_t kBisectMask = kBisectFdTask | kBisectNoJniRestore | kBisectNoCounters;
+
+inline constexpr uint32_t bisect_from_letters(const char *s) {
+    uint32_t bits = 0;
+    for (; s != nullptr && *s; ++s) {
+        switch (*s) {
+            case 'F': case 'f': bits |= kBisectFdTask; break;
+            case 'J': case 'j': bits |= kBisectNoJniRestore; break;
+            case 'C': case 'c': bits |= kBisectNoCounters; break;
+            default: break;
+        }
+    }
+    return bits;
+}
+
+static_assert(bisect_from_letters("FJC") == kBisectMask);
+static_assert(bisect_from_letters("j") == kBisectNoJniRestore);
+static_assert(bisect_from_letters("") == 0 && bisect_from_letters("x0") == 0);
+static_assert((kBisectMask & (kSentinelMask | kEngineMask | kAnonMem | kCustomLinker | kMemfdCover)) == 0);
+
 inline constexpr bool valid(uint32_t v) { return (v & kSentinelMask) == kSentinel; }
 
 inline constexpr uint32_t engine_of(uint32_t v) {

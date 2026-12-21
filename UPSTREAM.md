@@ -1171,3 +1171,27 @@ the submodule to upstream head, runs the host hook tests, sets the next patch ve
 release notes and changelog, builds both ZIPs, pushes to main and starts **Release**. A rewritten
 upstream history is reported and not taken. `check_only` shows the table and changes nothing.
 Logic: `.github/scripts/hook_deps.py`.
+
+## Bisection switches for the "Nyazygisk Detected" verdict (2026-12-21)
+
+Device state before this change (OnePlus 15, CPH2745, Android 17, v4.8-884). Both 春秋 detectors
+still say "Nyazygisk Detected" with each of these taken away in turn: modules (both detectors on
+the exclusion list), the ZN layer (`zygisk_only=1`), KernelSU's unmount, `spoof_props`,
+`anonymous_memory`, and time since boot. With the KriZygisk module disabled the verdict goes
+away. A comparison of the detector's own `/proc/<pid>/smaps` with KriZygisk on and off found no
+structural difference: the same set of regions, the same permissions, sizes, `VmFlags` and segment
+adjacency for every `.so`, and the same `Anonymous` in `libart`, `libandroid_runtime`, `libc` and
+`linker64`. Two count differences (`Private_Clean` on library pages, `FDSize`) were followed up on
+the device and turned out to be the detector's own behaviour. What is left is what an excluded app
+child still goes through. `debug_bisect=<letters>` in config.prop takes one of those steps away.
+The root ptracer reads it at injection and forwards it (`fwd_config.hpp`, bits 5..7), so a reboot
+applies it. There is no WebUI switch: this is for diagnosis only.
+
+| Letter | Step taken away | Why it is a candidate |
+|---|---|---|
+| `F` | `fork_pre` and `sanitize_fds` walk the main thread's `/proc/self/task/<tid>/fd` instead of `/proc/self/fd` (the same table). | The first open of `/proc/self/fd` creates that procfs inode in the child before the app runs any code, so its times date from the fork. NyaZygisk already moved its mountinfo read to the thread entry for this reason. |
+| `J` | A leaf app child does not call `RegisterNatives` to put the Zygote natives back (a child zygote always does). | The only write into ART method state in an excluded app. The entries left behind point into the unmapped library and are never reached: a leaf app never calls them. |
+| `C` | The linker's `g_module_load_counter`/`g_module_unload_counter` are left as they are. | `dl_iterate_phdr` reports them as `dlpi_adds`/`dlpi_subs`, readable by any app. |
+
+`memfd_cover=0` (already in config.prop) is the fourth step in the same test plan. Built here and
+checked to compile, with `static_assert`s on the letter parsing. Not tested on a device yet.

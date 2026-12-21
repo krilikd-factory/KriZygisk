@@ -93,6 +93,12 @@ uint32_t encode_forwarded_config() {
         }
     }
     bits |= (eng << fwd_config::kEngineShift) & fwd_config::kEngineMask;
+    if (read_local_config_value("debug_bisect", v)) {
+        bits |= fwd_config::bisect_from_letters(v.c_str()) & fwd_config::kBisectMask;
+        // Logged here, by the root monitor, so the string never sits in the injected library.
+        LOGI("debug_bisect=%s forwarded as 0x%x", v.c_str(),
+             static_cast<unsigned>(bits & fwd_config::kBisectMask));
+    }
     return bits;
 }
 

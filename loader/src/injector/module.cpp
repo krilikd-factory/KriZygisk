@@ -26,6 +26,7 @@
 #include "module_loader.hpp"
 #include "solist.hpp"
 #include "misc.hpp"
+#include "fwd_config.hpp"
 #include "zygisk.hpp"
 #include "zygote_unmount.hpp"
 #include "zn_api.hpp"
@@ -317,6 +318,20 @@ static bool is_allowed_fd_target(const char *target) {
     return false;
 }
 
+// The descriptor table to walk in an app child. /proc/self/fd is the process-level entry: the
+// first open creates its procfs inode, whose times then date from this fork, before the app ran
+// any code. debug_bisect F walks the main thread's own /proc/self/task/<tid>/fd instead (the same
+// table), which leaves the process-level inode untouched.
+static int open_fd_dir() {
+    if (debug_bisect(fwd_config::kBisectFdTask)) {
+        char path[48];
+        snprintf(path, sizeof(path), "/proc/self/task/%ld/fd", static_cast<long>(gettid()));
+        int fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (fd >= 0) return fd;
+    }
+    return open("/proc/self/fd", O_RDONLY | O_DIRECTORY);
+}
+
 void ZygiskContext::sanitize_fds() {
     if (!is_child()) {
         return;
@@ -359,7 +374,7 @@ void ZygiskContext::sanitize_fds() {
     }
 
     // Close all forbidden fds using direct syscall
-    int fd_dir = open("/proc/self/fd", O_RDONLY | O_DIRECTORY);
+    int fd_dir = open_fd_dir();
     if (fd_dir >= 0) {
         char buf[4096];
         int nread;
@@ -436,7 +451,7 @@ void ZygiskContext::fork_pre() {
     if (!is_child()) return;
 
     // Record all open fds using direct syscall to avoid heap allocations
-    int fd_dir = open("/proc/self/fd", O_RDONLY | O_DIRECTORY);
+    int fd_dir = open_fd_dir();
     if (fd_dir >= 0) {
         char buf[4096];
         int nread;

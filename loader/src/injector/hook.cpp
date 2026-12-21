@@ -28,6 +28,7 @@
 #include "obfstr.hpp"
 #include "zn_hook.hpp"
 #include "zn_loader.hpp"
+#include "fwd_config.hpp"
 #include "zygisk.hpp"
 
 using namespace std;
@@ -370,6 +371,15 @@ ZygiskContext::~ZygiskContext() {
     if (g_hook == nullptr) return;
 
     g_hook->should_unmap = true;
+    // debug_bisect J: a leaf app process never calls the Zygote natives again, so it can keep
+    // our entries (dangling once libzygisk is unmapped, never reached). A child zygote forks
+    // through them and always gets the originals back; so does any process we cannot classify.
+    const bool leaf_app = (flags & APP_SPECIALIZE) && args.app != nullptr &&
+                          args.app->is_child_zygote != nullptr && !*args.app->is_child_zygote;
+    if (leaf_app && debug_bisect(fwd_config::kBisectNoJniRestore)) {
+        LOGV("debug_bisect J: Zygote natives not restored in this app");
+        return;
+    }
     g_hook->restore_zygote_hook(env);
 }
 

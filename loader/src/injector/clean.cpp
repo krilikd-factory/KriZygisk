@@ -74,7 +74,9 @@ bool clean_linker_trace(const char *path, size_t loaded_modules, size_t unloaded
     LOGV("cleaning linker trace for path %s", path);
     const bool dropped = Linker::dropSoPath(path, unload_soinfo, out_base, out_size);
 
-    if (unload_soinfo && dropped) {
+    if (debug_bisect(fwd_config::kBisectNoCounters)) {
+        LOGV("debug_bisect C: linker counters left as they are");
+    } else if (unload_soinfo && dropped) {
         Linker::resetCounters(loaded_modules, loaded_modules);
     } else {
         Linker::resetCounters(loaded_modules, unloaded_modules);
@@ -93,6 +95,7 @@ struct ForwardedConfig {
     bool anonymous_memory = false;
     bool custom_linker = false;
     bool memfd_cover = true;  // on unless config.prop opts out
+    unsigned bisect = 0;      // fwd_config::kBisect* bits, debug only
 };
 ForwardedConfig g_forwarded;
 }  // namespace
@@ -101,8 +104,11 @@ void install_forwarded_config(unsigned bits) {
     g_forwarded.anonymous_memory = (bits & fwd_config::kAnonMem) != 0;
     g_forwarded.custom_linker = (bits & fwd_config::kCustomLinker) != 0;
     g_forwarded.memfd_cover = (bits & fwd_config::kMemfdCover) != 0;
+    g_forwarded.bisect = bits & fwd_config::kBisectMask;
     g_forwarded.valid = true;
 }
+
+bool debug_bisect(unsigned bit) { return g_forwarded.valid && (g_forwarded.bisect & bit) != 0; }
 
 bool is_anonymous_memory_enabled() {
     if (g_forwarded.valid) return g_forwarded.anonymous_memory;

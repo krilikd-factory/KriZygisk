@@ -53,6 +53,8 @@ void set_config_snapshot(bool anonymous_memory, bool custom_linker, bool memfd_c
 // fwd_config.hpp). Once installed, every is_*_enabled() and take_config_snapshot() in this
 // process answers from the forwarded copy instead of opening config.prop.
 void install_forwarded_config(unsigned bits);
+// True when config.prop's debug_bisect names this fwd_config::kBisect* step (forwarded only).
+bool debug_bisect(unsigned bit);
 
 struct SavedCfiShadow {
     uintptr_t dst_addr = 0;
