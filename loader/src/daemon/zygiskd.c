@@ -1449,7 +1449,7 @@ static bool handle_get_process_flags(int fd) {
             if (zd_rc_changed(lk.result)) invalidate_process_flag_cache();
             if (zd_rc_changed(lk.result) || lk.result.kind == RC_ERROR) write_watcher_status(false);
             if (lk.unmount >= 0) {
-                // v4.8: an app on KriZygisk's own exclusion list never loads a module, whatever
+                // v4.7: an app on KriZygisk's own exclusion list never loads a module, whatever
                 // denylist_mode says (v4.5 to v4.7 let mode 2 load them). Where the kernel or
                 // the root manager already reverts the app's mounts (KernelSU kernel_umount,
                 // SUSFS), unmounting was all the list could add, so excluding an app changed

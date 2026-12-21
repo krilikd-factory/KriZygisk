@@ -51,7 +51,7 @@ case "$c" in
   *"config.prop.bak"*) rm -f "$ST/excl" ;;
   "am start -W -n "*)
     [ -f "$ST/broken" ] && exit 0
-    # From v4.8 an excluded app loads no module, whatever exclude_unmount and denylist_mode say.
+    # From v4.7 an excluded app loads no module, whatever exclude_unmount and denylist_mode say.
     if [ -f "$ST/excl" ]; then exit 0
     elif [ -f "$ST/deny" ]; then log "flags ok 0x2 denylist"
     else log "flags ok 0x0"; fi

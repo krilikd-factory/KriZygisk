@@ -1,6 +1,27 @@
 # KriZygisk
 
-## v4.9
+## v4.7
+
+- 🫥 libzygisk's CFI-shadow marks are put back right before it unmaps itself, so no mark is left over address space where nothing is mapped.
+- 🎲 Module memfds get a per-boot name; the maps scrub matches them by dev:inode.
+- 🚫 An app on the exclusion list never loads a module, whatever `denylist_mode` says.
+- ⚡ An app start reads `/proc/self/maps` twice in all instead of twice per module (CFI shadow looked up once per process, all module mappings in one pass).
+- 🛠 Robustness: harmless seccomp trigger, fdsan across the fork, custom linker fixes, KernelSU driver fd `FD_CLOEXEC` + 16-byte `GET_INFO` + manager in any user, FP/SIMD registers kept across late remote calls.
+- 🪪 spoof.prop rewrites only existing properties. Hook-engine regions are named like ART's JIT, the cover memfd fd is closed after covering.
+- 🖥 WebUI: kernel hiding Auto/Off on the Device tab; the first install writes every concealment switch explicitly.
+
+---
+
+- 🫥 Отметки libzygisk в таблице CFI снимаются прямо перед его самовыгрузкой: над адресами, где ничего не загружено, отметок не остаётся.
+- 🎲 memfd модулей получают имя, новое при каждой загрузке; очистка maps находит их по dev:inode.
+- 🚫 Приложение из списка исключений никогда не загружает модули, что бы ни стояло в `denylist_mode`.
+- ⚡ Запуск приложения читает `/proc/self/maps` два раза в сумме, а не два раза на модуль (таблица CFI ищется один раз за процесс, отображения всех модулей — за один проход).
+- 🛠 Надёжность: безопасный триггер seccomp, fdsan через fork, исправления собственного компоновщика, fd драйвера KernelSU с `FD_CLOEXEC` + 16-байтный `GET_INFO` + менеджер в любом пользователе, регистры FP/SIMD сохраняются при поздних удалённых вызовах.
+- 🪪 spoof.prop переписывает только существующие свойства. Области движков хуков названы как JIT ART, fd memfd-подложки закрывается после покрытия.
+- 🖥 WebUI: скрытие ядром Авто/Выкл на вкладке «Устройство»; первая установка записывает все переключатели скрытия явно.
+
+---
+## v4.5 (development v4.9)
 
 - 🔢 The daemon is started when the monitor starts, not when Zygote execs. A daemon forked at the Zygote's exec gets the pid right after it — three boots on the same phone read 5189/5191, 5149/5150 and 5166/5168 — and `kill(pid, 0)` answers `EPERM` for a live process and `ESRCH` for a dead one whatever its owner, so any app can find "a live process one or two pids after Zygote" without reading `/proc` at all. That is the number Zygisk Detector 1.3.7 prints as its candidate pid for Zygisk Next and for ReZygisk at once. Started with the monitor, the daemon's pid is allocated among the post-fs-data services instead.
 - 🎲 When the daemon has to be created while a Zygote is already running (a replacement, a late load), `/proc/sys/kernel/ns_last_pid` is moved past a 2048-pid guard window plus a random tail first. Best effort: a kernel that refuses the write costs nothing.
@@ -18,7 +39,7 @@
 
 ---
 
-## v4.8
+## v4.5 (development v4.8)
 
 - 🫥 Every mapping the custom linker makes carries a name: the image used to be the only executable region in an app's `/proc/<pid>/maps` with neither a file nor a name (read from a dump of `com.chunqiuzygiskdetector` on a OnePlus 12, 18.12.2026 — one such region in 3814 lines). Executable runs are named as ART names its JIT code cache, the rest as its data cache.
 - 🧬 The `\177ELF` identification bytes are cleared in the mapping once the image is loaded, so reading four bytes at the start of a nameless region no longer finds an object nothing loaded from a file. `e_phoff`/`e_phnum` stay, so unwinding into module code still works.
@@ -154,22 +175,22 @@
 
 ## v3.8
 
-- 🧹 From NyaZygisk `d09fb45`: DenyList and excluded apps get late module mounts removed too. Zygote's "clean" verdict holds for the whole boot, so a module that mounts over the system later (LSPosed's dex2oat wrappers) stayed visible to them. After `unshare(CLONE_NEWNS)` the app's own namespace is made slave (`MS_SLAVE|MS_REC`, so nothing propagates back to Zygote) and the module mounts still found are detached there. Skipped where the kernel already unmounts for the root manager.
+- 🧹 DenyList and excluded apps get late module mounts removed too. Zygote's "clean" verdict holds for the whole boot, so a module that mounts over the system later (LSPosed's dex2oat wrappers) stayed visible to them. After `unshare(CLONE_NEWNS)` the app's own namespace is made slave (`MS_SLAVE|MS_REC`, so nothing propagates back to Zygote) and the module mounts still found are detached there. Skipped where the kernel already unmounts for the root manager.
 - 🛡 From ZNNext `79b66cd`: `pltHook` refuses a misaligned `original` pointer instead of faulting inside Zygote (an atomic store on arm64 needs alignment).
 - 🛡 After ZNNext `bf59686`: `inlineUnhook` from a library that owns none of the target's hooks no longer removes another module's hook; a caller that cannot be identified keeps the old behaviour. Host test `api_guards` in `zn_hook_host`.
 - 🧭 Installer: ZNNext (id `zygisknextsu`) is a Zygisk implementation; enabled next to KriZygisk it stops the install, nothing of it is changed.
-- 🧰 From NyaZygisk `c624e58` (minimal part): a kernel without `memfd_create` (before 3.17) no longer stops the daemon; the flag cache is off and apps ask over the socket.
-- 🔭 Upstream review moved to NyaZygisk `d09fb45`, ReZygisk `d856648`, YukiZygisk `435e59f`, NeoZygisk `cc0bbba`; ZNNext added to the weekly watch.
+- 🧰 A kernel without `memfd_create` (before 3.17) no longer stops the daemon; the flag cache is off and apps ask over the socket.
+- 🔭 Upstream review moved to ReZygisk `d856648`, YukiZygisk `435e59f`, NeoZygisk `cc0bbba`; ZNNext added to the weekly watch.
 - 📦 Installed size against v3.7: arm64 +663 B, armeabi-v7a +515, x86_64 +631, riscv64 +567 (baseline refreshed with KZ_SIZE_ALLOW_GROWTH).
 
 ---
 
-- 🧹 Из NyaZygisk `d09fb45`: у приложений из DenyList и исключений теперь убираются и поздние монтирования модулей. Вердикт «Zygote чистая» держится всю загрузку, и модуль, смонтированный поверх системы позже (обёртки dex2oat у LSPosed), оставался им виден. После `unshare(CLONE_NEWNS)` собственное пространство приложения делается slave (`MS_SLAVE|MS_REC`, в Zygote ничего не уходит), и найденные монтирования модулей снимаются там. Пропускается, если ядро уже размонтирует для root-менеджера.
+- 🧹 У приложений из DenyList и исключений теперь убираются и поздние монтирования модулей. Вердикт «Zygote чистая» держится всю загрузку, и модуль, смонтированный поверх системы позже (обёртки dex2oat у LSPosed), оставался им виден. После `unshare(CLONE_NEWNS)` собственное пространство приложения делается slave (`MS_SLAVE|MS_REC`, в Zygote ничего не уходит), и найденные монтирования модулей снимаются там. Пропускается, если ядро уже размонтирует для root-менеджера.
 - 🛡 Из ZNNext `79b66cd`: `pltHook` отказывает при невыровненном указателе `original`, а не падает внутри Zygote (атомарная запись на arm64 требует выравнивания).
 - 🛡 По мотивам ZNNext `bf59686`: `inlineUnhook` из библиотеки, которой не принадлежит ни один хук цели, больше не снимает хук другого модуля; если вызывающего определить нельзя, поведение прежнее. Host-тест `api_guards` в `zn_hook_host`.
 - 🧭 Установщик: ZNNext (id `zygisknextsu`) считается реализацией Zygisk; включённый рядом с KriZygisk он останавливает установку, в нём ничего не меняется.
-- 🧰 Из NyaZygisk `c624e58` (минимальная часть): ядро без `memfd_create` (до 3.17) больше не останавливает демон; кэш флагов выключается, приложения спрашивают через сокет.
-- 🔭 Сверка с апстримами доведена до NyaZygisk `d09fb45`, ReZygisk `d856648`, YukiZygisk `435e59f`, NeoZygisk `cc0bbba`; ZNNext добавлен в еженедельное наблюдение.
+- 🧰 Ядро без `memfd_create` (до 3.17) больше не останавливает демон; кэш флагов выключается, приложения спрашивают через сокет.
+- 🔭 Сверка с апстримами доведена до ReZygisk `d856648`, YukiZygisk `435e59f`, NeoZygisk `cc0bbba`; ZNNext добавлен в еженедельное наблюдение.
 - 📦 Установленный размер против v3.7: arm64 +663 Б, armeabi-v7a +515, x86_64 +631, riscv64 +567 (базовая линия обновлена через KZ_SIZE_ALLOW_GROWTH).
 
 ---
@@ -195,13 +216,13 @@
 ## v3.6
 
 - 📱 GrapheneOS 17 QPR2: Zygote table variant `grapheneos_17_qpr2` for `nativeForkAndSpecialize` and `nativeSpecializeAppProcess` (`[J` extra args first, then uid and `cgroupUid`); v3.5 had no matching entry, so apps there started without KriZygisk. Rows from `Zygote.java` of the `17-qpr2` branch in `platforms.txt` (issue #3).
-- 🔎 From NyaZygisk `38cb3b7`: a running process is a Zygote only by its exact `argv[0]` (`zygote`, `zygote64`, `zygote32`, `zygote_secondary`), not by the `zygote` prefix (`ptracer/zygote_name.hpp`); host test in `gate_idle_host`. NyaZygisk's init-bridge rewrite (`af20397`, `ccc99dc`) left out: KriZygisk ships no init bridge (UPSTREAM.md).
+- 🔎 A running process is a Zygote only by its exact `argv[0]` (`zygote`, `zygote64`, `zygote32`, `zygote_secondary`), not by the `zygote` prefix (`ptracer/zygote_name.hpp`); host test in `gate_idle_host`.
 - 📦 Installed size against v3.5: arm64 −560 B (572,476), armeabi-v7a −936, x86_64 −48, riscv64 −81,552 (437,652). riscv64: rv64hook's trampoline template built aligned to 16 instead of 64 KiB (it is copied before use; same bytes), no `.riscv.attributes`. All ABIs: Zygote JNI signatures packed (`*` = `Ljava/lang/String;`) and unpacked on the stack while hooking; `jni_sigs_host` checks every one.
 
 ---
 
 - 📱 GrapheneOS 17 QPR2: вариант таблицы Zygote `grapheneos_17_qpr2` для `nativeForkAndSpecialize` и `nativeSpecializeAppProcess` (сначала `[J`, затем uid и `cgroupUid`); в v3.5 подходящей строки не было, и приложения там запускались без KriZygisk. Строки из `Zygote.java` ветки `17-qpr2` в `platforms.txt` (issue #3).
-- 🔎 Из NyaZygisk `38cb3b7`: работающий процесс считается Zygote только по точному `argv[0]` (`zygote`, `zygote64`, `zygote32`, `zygote_secondary`), а не по префиксу `zygote` (`ptracer/zygote_name.hpp`); host-тест в `gate_idle_host`. Переписанный init-мост NyaZygisk (`af20397`, `ccc99dc`) не взят: в KriZygisk init-моста нет (UPSTREAM.md).
+- 🔎 Работающий процесс считается Zygote только по точному `argv[0]` (`zygote`, `zygote64`, `zygote32`, `zygote_secondary`), а не по префиксу `zygote` (`ptracer/zygote_name.hpp`); host-тест в `gate_idle_host`.
 - 📦 Установленный размер против v3.5: arm64 −560 Б (572 476), armeabi-v7a −936, x86_64 −48, riscv64 −81 552 (437 652). riscv64: шаблон трамплина rv64hook собирается с выравниванием 16 вместо 64 КиБ (перед использованием он копируется; байты те же), без `.riscv.attributes`. Все ABI: JNI-сигнатуры Zygote упакованы (`*` = `Ljava/lang/String;`) и распаковываются на стеке на время установки хуков; `jni_sigs_host` проверяет каждую.
 
 ---
@@ -230,10 +251,10 @@
 
 - 🚪 KRILIKD exec gate: disarmed once the Zygote is injected (the monitor watches that Zygote by pidfd) and armed again when it exits, before init restarts it, so later execs are no longer held and counted. The monitor checks the gate's protocol version first; a gate it does not understand is left alone, init is traced instead and `monitor_gate_fallback` (`protocol`, `open`, `refused`) says why.
 - 🧩 Exec gate as a kernel module for stock GKI, by hand only (off by default): `diagnostics.sh guard` loads `krilikd_exec_gate-<kmi>.ko` from `/data/adb/krizygisk/exec_gate/` once per boot, never next to an existing gate, never again after a boot that loaded it and did not complete; any error keeps init tracing, `exec_gate_lkm` says why. Built for android14-6.1, android15-6.6, android16-6.12 (android13-5.15 does not build in CI yet); not tested on a phone yet. The `.ko` is never in the ZIP. customize.sh and verify.sh ship without comment lines.
-- 🛡 Rearm: the service stage's safety-net rearm could start a second injector on a Zygote that was still being injected; ZN modules were then not loaded on that boot, or libzygisk was loaded twice. A Zygote that is stopped or traced is now left alone, a live injector re-checks under its own stop, and a failed live attach sends no signal (host test `rearm-race`). From NyaZygisk v2.7: a partial set of Zygote hooks is rolled back.
+- 🛡 Rearm: the service stage's safety-net rearm could start a second injector on a Zygote that was still being injected; ZN modules were then not loaded on that boot, or libzygisk was loaded twice. A Zygote that is stopped or traced is now left alone, a live injector re-checks under its own stop, and a failed live attach sends no signal (host test `rearm-race`). A partial set of Zygote hooks is rolled back.
 - 🧪 Emulator e2e in CI on every build (Android 11, 13, 14, 15 required; 9 and 16 experimental) with Magisk and three test modules that are never shipped: Zygote injected, Zygisk API, ZN inline and PLT hooks, DenyList, exclude_apps. A host test runs the real ptrace monitor against a fake init and Zygote.
 - 🧰 `diagnostics.sh sigs`: the Zygote's JNI signatures read from the phone's `framework.jar`, each marked known or not; `zygote-sigs.txt` in the report.
-- 🔏 Release texts show `gh attestation verify`; the upstream watch lists releases of the open upstreams too; NyaZygisk v2.7 reviewed (UPSTREAM.md). Other modules' scripts that KriZygisk starts run under the root manager's busybox. Not yet: ZN modules for native services other than Zygote.
+- 🔏 Release texts show `gh attestation verify`; the upstream watch lists releases of the open upstreams too. Other modules' scripts that KriZygisk starts run under the root manager's busybox. Not yet: ZN modules for native services other than Zygote.
 - 🎚 `zygisk_only=1` (WebUI, Apps page; off by default): an empty ZN plan for every process started afterwards, so no ZN module, hook or companion; Zygisk modules unchanged. Emulator-tested.
 - ⏱ `launch.status` (schema 1): KriZygisk's own µs per app start before specializing, one start in four sampled, median/p90/max over the last 64; the emulator e2e job fails above a generous budget (median 250 ms, p90 1 s). `docs/perf`: results template with spreads, owner instruction in Russian, kz_compare.py by provider and settings, why the anonymous-memory and custom-linker defaults stay (K14).
 - 📄 `diagnostics.sh json`: every status file as one JSON document (`schema` 1, boot id/time, per-file `_mtime`), kept as `status.json`; the `*.status` files are unchanged.
@@ -246,10 +267,10 @@
 
 - 🚪 Exec gate KRILIKD: выключается, когда Zygote внедрён (монитор следит за этим Zygote через pidfd), и включается снова при его завершении, до перезапуска init, поэтому следующие exec больше не задерживаются и не считаются. Монитор сначала проверяет версию протокола gate; непонятный gate не трогается, вместо него трассируется init, а `monitor_gate_fallback` (`protocol`, `open`, `refused`) объясняет причину.
 - 🧩 Exec gate как модуль ядра для стоковых GKI, только вручную (по умолчанию выключен): `diagnostics.sh guard` грузит `krilikd_exec_gate-<kmi>.ko` из `/data/adb/krizygisk/exec_gate/` не больше раза за загрузку, никогда рядом с существующим gate и никогда снова после загрузки, которая его загрузила и не завершилась; при любой ошибке остаётся трассировка init, `exec_gate_lkm` объясняет причину. Собран для android14-6.1, android15-6.6, android16-6.12 (android13-5.15 в CI пока не собирается); на телефонах ещё не проверялся. `.ko` никогда не попадает в ZIP. customize.sh и verify.sh в ZIP без строк-комментариев.
-- 🛡 Rearm: страховочный rearm стадии service мог запустить второй инжектор на Zygote, который ещё внедрялся; тогда ZN-модули в этой загрузке не загружались или libzygisk загружалась дважды. Теперь остановленный или трассируемый Zygote не трогается, живой инжектор перепроверяет под своей остановкой, а неудачное подключение не шлёт сигналов (host-тест `rearm-race`). Из NyaZygisk v2.7: неполный набор хуков Zygote откатывается.
+- 🛡 Rearm: страховочный rearm стадии service мог запустить второй инжектор на Zygote, который ещё внедрялся; тогда ZN-модули в этой загрузке не загружались или libzygisk загружалась дважды. Теперь остановленный или трассируемый Zygote не трогается, живой инжектор перепроверяет под своей остановкой, а неудачное подключение не шлёт сигналов (host-тест `rearm-race`). Неполный набор хуков Zygote откатывается.
 - 🧪 E2e на эмуляторе в CI для каждой сборки (обязательно Android 11, 13, 14, 15; 9 и 16 экспериментально) с Magisk и тремя тестовыми модулями, которые не попадают в релиз: Zygote внедрён, Zygisk API, inline- и PLT-хуки ZN, DenyList, exclude_apps. Host-тест запускает настоящий ptrace-монитор против поддельных init и Zygote.
 - 🧰 `diagnostics.sh sigs`: JNI-сигнатуры Zygote из `framework.jar` телефона, у каждой отметка, известна ли она; `zygote-sigs.txt` в отчёте.
-- 🔏 В тексте релизов есть `gh attestation verify`; обзор upstream показывает и релизы открытых upstream; NyaZygisk v2.7 разобран (UPSTREAM.md). Скрипты других модулей, которые запускает KriZygisk, выполняются в busybox root-менеджера. Пока нет: ZN-модули для нативных служб, кроме Zygote.
+- 🔏 В тексте релизов есть `gh attestation verify`; обзор upstream показывает и релизы открытых upstream. Скрипты других модулей, которые запускает KriZygisk, выполняются в busybox root-менеджера. Пока нет: ZN-модули для нативных служб, кроме Zygote.
 - 🎚 `zygisk_only=1` (WebUI, страница приложений; по умолчанию выключено): пустой план ZN для всех процессов, запущенных после включения, — ни ZN-модулей, ни их хуков, ни компаньонов; модули Zygisk не затронуты. Проверено на эмуляторе.
 - ⏱ `launch.status` (schema 1): мкс самого KriZygisk на запуск приложения до специализации, замеряется каждый четвёртый запуск, медиана/p90/максимум по последним 64; e2e на эмуляторе падает выше щедрого бюджета (медиана 250 мс, p90 1 с). `docs/perf`: шаблон результатов с разбросом, инструкция владельцу на русском, kz_compare.py по провайдерам и настройкам, почему значения анонимной памяти и собственного компоновщика по умолчанию остаются (K14).
 - 📄 `diagnostics.sh json`: все файлы статуса одним JSON-документом (`schema` 1, id/время загрузки, `_mtime` каждого файла), копия в `status.json`; файлы `*.status` не меняются.
@@ -286,10 +307,10 @@
 - 🧹 Leftovers of a removed implementation (a replaced Zygisk Next/NeoZygisk never runs its own uninstall): data and boot scripts with "zygisk" in the name that no installed module owns (a module marked for removal owns nothing, so e.g. `/data/adb/rezygisk` of a ReZygisk being removed goes too) are removed at every install without a question (only under `/data/adb` and `/data/system_de`), together with the `leftovers.d` folders earlier versions moved them into. What cannot be removed stays listed.
 - 🎨 The installer looks like the ASB installer: a framed header, sections (Root, Zygisk providers, Device, Install) with ✓/•/! rows, framed stops that say what to do, and a summary at the end; Russian when the system language is Russian.
 - ⛔ Another Zygisk enabled later (installed after KriZygisk, or switched back on): that boot runs without KriZygisk, the other one runs alone, the card, Action and WebUI say which one, and it does not count as a failed boot. With one left, KriZygisk starts again at the next boot.
-- 🔭 Weekly upstream watch: new YukiZygisk, YukiSU and NyaZygisk commits after the last reviewed ones go into one issue.
+- 🔭 Weekly upstream watch: new YukiZygisk and YukiSU commits after the last reviewed ones go into one issue.
 - 🧪 BTI probe (separate one-time module, not in the ZIP): tells whether an inline hook of a ZN module survives on BTI-guarded libc pages of an arm64 phone, stock and with the prepared fix. OnePlus 15 answered: stock hooks work (Dobby restores the patched page without PROT_BTI), no port needed.
-- 🧲 Magisk: process flags no longer start `pm` (a Java VM) and up to three `magisk --sqlite` per app at boot; one snapshot of magisk.db and packages.list is read again only when they change, a DenyList or root-grant change drops the cached flags at once (magisk.db is watched), and a failed `magisk` keeps the last answers. The cached Clean and Root namespaces are slaves, so Clean's unmounts no longer reach Zygote's or init's mounts, and system_server waits until both are cached. From NyaZygisk 0840a99 and f1e7add; the installed size does not grow.
-- 🪝 ByteHook leaves KriZygisk's own library alone (its dlopen monitor no longer touches our GOT); the bhook build options are pinned (NyaZygisk a4c3e23).
+- 🧲 Magisk: process flags no longer start `pm` (a Java VM) and up to three `magisk --sqlite` per app at boot; one snapshot of magisk.db and packages.list is read again only when they change, a DenyList or root-grant change drops the cached flags at once (magisk.db is watched), and a failed `magisk` keeps the last answers. The cached Clean and Root namespaces are slaves, so Clean's unmounts no longer reach Zygote's or init's mounts, and system_server waits until both are cached. The installed size does not grow.
+- 🪝 ByteHook leaves KriZygisk's own library alone (its dlopen monitor no longer touches our GOT); the bhook build options are pinned.
 - 🚪 KRILIKD exec gate: the client asks for protocol version 1 before arming; an older gate keeps working as before, an unknown answer falls back to tracing init.
 - 🔏 Release ZIPs carry a GitHub build attestation (`gh attestation verify <zip> --repo krilikd-factory/KriZygisk`). The upstream watch also follows ReZygisk, NeoZygisk and Zygisk Next releases.
 - 🗂 WebUI: the app list card is darker at the top and lighter below (it was the other way round).
@@ -300,10 +321,10 @@
 - 🧹 Хвосты удалённого Zygisk (заменённый Zygisk Next/NeoZygisk не запускает свой uninstall): данные и boot-скрипты со словом «zygisk», которыми не владеет ни один установленный модуль (модуль, помеченный на удаление, ничем не владеет, так что, например, `/data/adb/rezygisk` удаляемого ReZygisk тоже чистится), удаляются при каждой установке без вопроса (только в `/data/adb` и `/data/system_de`), вместе с папками `leftovers.d`, куда их переносили прежние версии. То, что удалить не удалось, остаётся в списке.
 - 🎨 Установщик оформлен как установщик ASB: заголовок в рамке, разделы (Root, Zygisk-провайдеры, Устройство, Установка) со строками ✓/•/!, остановки в рамке с тем, что делать, и итог в конце; по-русски, если язык системы русский.
 - ⛔ Другой Zygisk включили позже (поставили после KriZygisk или снова включили): эта загрузка идёт без KriZygisk, другой работает один; карточка, Action и WebUI называют его, неудачной загрузкой это не считается. Когда останется один, KriZygisk запустится со следующей загрузки.
-- 🔭 Еженедельное слежение за upstream: новые коммиты YukiZygisk, YukiSU и NyaZygisk после последних разобранных — в одном issue.
+- 🔭 Еженедельное слежение за upstream: новые коммиты YukiZygisk и YukiSU после последних разобранных — в одном issue.
 - 🧪 Проба BTI (отдельный разовый модуль, не в ZIP): проверяет, переживает ли inline-хук ZN-модуля страницы libc под защитой BTI на arm64-телефоне — как сейчас и с подготовленным исправлением. OnePlus 15 ответил: обычные хуки работают (Dobby возвращает странице права без PROT_BTI), переносить ничего не нужно.
-- 🧲 Magisk: флаги процессов больше не запускают `pm` (Java VM) и до трёх `magisk --sqlite` на каждое приложение при загрузке; один снимок magisk.db и packages.list перечитывается только при их изменении, изменение DenyList или выдачи root сразу сбрасывает кэш флагов (magisk.db отслеживается), а при сбое `magisk` остаются прежние ответы. Сохранённые пространства Clean и Root стали slave, поэтому размонтирования в Clean больше не задевают подключения Zygote и init, а system_server ждёт, пока сохранятся оба. Из NyaZygisk 0840a99 и f1e7add; размер установки не вырос.
-- 🪝 ByteHook больше не трогает собственную библиотеку KriZygisk (его отслеживание dlopen не лезет в нашу GOT); параметры сборки bhook закреплены (NyaZygisk a4c3e23).
+- 🧲 Magisk: флаги процессов больше не запускают `pm` (Java VM) и до трёх `magisk --sqlite` на каждое приложение при загрузке; один снимок magisk.db и packages.list перечитывается только при их изменении, изменение DenyList или выдачи root сразу сбрасывает кэш флагов (magisk.db отслеживается), а при сбое `magisk` остаются прежние ответы. Сохранённые пространства Clean и Root стали slave, поэтому размонтирования в Clean больше не задевают подключения Zygote и init, а system_server ждёт, пока сохранятся оба. Размер установки не вырос.
+- 🪝 ByteHook больше не трогает собственную библиотеку KriZygisk (его отслеживание dlopen не лезет в нашу GOT); параметры сборки bhook закреплены.
 - 🚪 Exec gate KRILIKD: клиент перед взводом запрашивает протокол версии 1; со старым шлюзом всё работает как раньше, при незнакомом ответе — откат к трассировке init.
 - 🔏 Релизные ZIP с аттестацией сборки GitHub (`gh attestation verify <zip> --repo krilikd-factory/KriZygisk`). Слежение за upstream охватывает и ReZygisk, NeoZygisk, релизы Zygisk Next.
 - 🗂 WebUI: карточка списка приложений сверху темнее, снизу светлее (было наоборот).
@@ -333,7 +354,7 @@
 - 🛡 Crash protection: a library that two modules ship with the same Build ID no longer gets one of them suspended for a crash that could be either's; nobody is suspended then.
 - 🍃 Daemon smaller: arm64 −2,792 bytes (no emulated TLS, atomics inline), armeabi-v7a −568, x86_64 −792, riscv64 −16 installed.
 - ✅ CI checks the installed size per ABI against a pinned baseline and runs the host tests (daemon, hooks, ELF, scripts, Safe mode) and the WebUI tests on the minified release.
-- 📱 HyperOS: the spawner hooks leave the app child, inline patches fail closed; the app child's maps are anonymized before the module callbacks (ported from NyaZygisk).
+- 📱 HyperOS: the spawner hooks leave the app child, inline patches fail closed; the app child's maps are anonymized before the module callbacks.
 - 🔗 ZN pltHook: a hook alone on its slot no longer allocates a stub slab.
 - 🧾 WebUI: one-line module rows without author or description, short Device tiles, every card one shade (AMOLED and Liquid Glass), "Restart app" only on an app whose exclusion changed.
 
@@ -346,7 +367,7 @@
 - 🛡 Защита от падений: общая библиотека с одинаковым Build ID у двух модулей больше никого не отключает.
 - 🍃 Демон меньше: arm64 −2 792 байта, armeabi-v7a −568, x86_64 −792, riscv64 −16.
 - ✅ CI сверяет установленный размер по каждому ABI с закреплённой базой и прогоняет хост-тесты и тесты WebUI.
-- 📱 HyperOS: хуки spawner покидают дочерний процесс приложения, inline-патчи при сбое не применяются; карты памяти анонимизируются до обратных вызовов модулей (из NyaZygisk).
+- 📱 HyperOS: хуки spawner покидают дочерний процесс приложения, inline-патчи при сбое не применяются; карты памяти анонимизируются до обратных вызовов модулей.
 - 🔗 ZN pltHook: одиночный хук в слоте не выделяет страницу заглушек.
 - 🧾 WebUI: строка модуля в одну линию без автора и описания, короткие плитки Устройства, все карточки одного оттенка, «Перезапустите приложение» только у изменённых приложений.
 

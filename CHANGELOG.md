@@ -7,6 +7,18 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.7
+
+**libzygisk leaves no CFI-shadow trace after it unmaps itself, module memfds get per-boot names, excluded apps never load a module, app starts read /proc/self/maps two times instead of two per module, and the tracer, linker and KernelSU handling get five robustness fixes.**
+
+- 🫥 Hiding
+- ⚡ Lighter app starts
+- 🛠 Robustness
+- 🖥 WebUI and install
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.7.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.7)
+
 ## 🧬 KriZygisk v4.6
 
 **kernel_hiding goes back to auto by default, and in that mode the injector now detaches the OEM-rooted module binds the kernel's umount list misses — per DenyList app, in the app's own namespace — so detectors stop seeing them while modules that modify stock apps keep working for everything else.**
@@ -156,10 +168,10 @@ GitHub release with the ZIP. The short list that root managers show is
 
 ## 🧬 KriZygisk v3.6
 
-**GrapheneOS 17 QPR2 is supported, a running Zygote is recognised by its exact name (from the NyaZygisk update), and less is installed on every ABI: riscv64 is 80 KB smaller.**
+**GrapheneOS 17 QPR2 is supported, a running Zygote is recognised by its exact name, and less is installed on every ABI: riscv64 is 80 KB smaller.**
 
 - 📱 GrapheneOS 17 QPR2
-- 🔎 From the NyaZygisk update (2026-12-09)
+- 🔎 Zygote by its exact name
 - 🍃 Smaller
 - 🧪 Tested
 

@@ -205,7 +205,7 @@ excl_cfg() {
   sh_ "grep -vE '^(exclude_apps|exclude_unmount|denylist_mode)=' $C > $T/c 2>/dev/null; printf 'exclude_apps=%s\nexclude_unmount=%s\ndenylist_mode=%s\n' $APP $2 $1 >> $T/c; cat $T/c > $C"
   sleep 3
 }
-# What a first install writes. From v4.8 an excluded app loads no module whatever denylist_mode
+# What a first install writes. From v4.7 an excluded app loads no module whatever denylist_mode
 # says (a module such as zygisk-detach is kept through the root manager's DenyList instead).
 excl_cfg 2 1
 start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'

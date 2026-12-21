@@ -31,7 +31,7 @@ const BAD_STATUSES = new Set(["stopped", "exited", "crashed", "not_injected"]);
 // init_agent (upstream, off by default): the resident init bridge instead of tracing init, from
 // the next monitor start (boot).
 // spoof_props (upstream spoof.prop, off by default): spoof-props.sh applies spoof.prop once per boot.
-// exclude_unmount (on): an excluded app's mounts are reverted as well. From v4.8 an excluded app
+// exclude_unmount (on): an excluded app's mounts are reverted as well. From v4.7 an excluded app
 // never loads a module, whatever denylist_mode says.
 const TOGGLES = [
   ["anonymous_memory", 0, 0, 1],
