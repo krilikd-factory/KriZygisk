@@ -109,11 +109,10 @@ uint32_t encode_forwarded_config() {
         }
     }
     bits |= (eng << fwd_config::kEngineShift) & fwd_config::kEngineMask;
+    // Read here, by the root monitor, so the key never sits in the injected library; what was
+    // forwarded is in fwd_config.status (logcat drops INFO lines on some ROMs).
     if (read_local_config_value("debug_bisect", v)) {
         bits |= fwd_config::bisect_from_letters(v.c_str()) & fwd_config::kBisectMask;
-        // Logged here, by the root monitor, so the string never sits in the injected library.
-        LOGI("debug_bisect=%s forwarded as 0x%x", v.c_str(),
-             static_cast<unsigned>(bits & fwd_config::kBisectMask));
     }
     write_forwarded_status(bits);
     return bits;
@@ -1298,7 +1297,6 @@ static bool perform_injection(int pid, TraceMode mode) {
     // not loaded. encode_forwarded_config() still runs, so fwd_config.status shows the switch.
     if ((mode == TraceMode::SPAWN || mode == TraceMode::STANDALONE) &&
         (encode_forwarded_config() & fwd_config::kBisectPtraceOnly) != 0) {
-        LOGI("debug_bisect P: zygote %d released with nothing injected", pid);
         return true;
     }
 
