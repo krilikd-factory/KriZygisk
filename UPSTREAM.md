@@ -1249,3 +1249,19 @@ differ only by its own libraries, properties and threads: no libzygisk, memfd or
 executable mapping. The Zygisk Detector app zygote has two anonymous r-x mappings (1.6 MiB and
 4 KiB) next to its own `base.apk` code; with no `P` snapshot of it there is no telling yet
 whether they are its own.
+
+Repeated runs (v4.8-889; each run = both detectors force-stopped, then one check each).
+Normal mode, two boots: Zygisk Detector N N 0 0 0 N 0 0, Native Check 0 0 0 N N N 0, so the
+verdict came in 7 of 15 checks. `P`, two boots: 0 in all 5 Zygisk Detector and 5 Native Check
+runs. One of the `P` Zygisk Detector runs had its PID observation available and still no
+verdict. One normal-mode Zygisk Detector run gave the verdict with "PID 观测不可用" shown, so the
+verdict does not depend on that observation. With roughly even odds per check in normal mode,
+10 clean checks in a row come up by chance about once in a thousand: what the detectors see
+comes from libzygisk's own work in Zygote and its children, not from the daemon, the monitor,
+the module files, properties or the ptrace stop. Neither detector produced a false positive
+under `P`, so every earlier run that still showed the verdict rules out what it switched off,
+even as a single run: modules, ZN, KernelSU's unmount, `spoof_props`, anonymous memory, `F`,
+`J`, `C`, `memfd_cover`. A run without the verdict proves nothing until it is repeated.
+`plt_engine` is not a useful switch for this: the Zygisk hooks in `hook.cpp` (fork, unshare,
+strdup, property_get, pthread_attr_setstacksize) go through LSPlt directly, and the engine
+setting only reaches ZN and module PLT hooks.
