@@ -3,6 +3,7 @@
 // are in magisk.c.
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,9 +23,15 @@ const char *zd_root_name(int r) {
 
 int zd_root_get(void) { return g_root; }
 
+// Managers are known by their user-0 uid (kernel answer, user_de/0 owner); the same app in
+// another user (uid + N*100000) is the manager too (NyaZygisk 17486b4).
+static bool same_app_id(int32_t uid, uint32_t manager) {
+    return uid >= 0 && manager != UINT32_MAX && (uint32_t) uid % 100000u == manager % 100000u;
+}
+
 static bool uid_owns(const char *path, int32_t uid) {
     struct stat st;
-    return stat(path, &st) == 0 && st.st_uid == (uid_t) uid;
+    return stat(path, &st) == 0 && same_app_id(uid, st.st_uid);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -95,6 +102,7 @@ static bool apatch_query(int32_t uid, bool want_allow) {
 #define KSU_INSTALL_MAGIC1 0xDEADBEEFu
 #define KSU_INSTALL_MAGIC2 0xCAFEBABEu
 #define KSU_IOCTL_GET_INFO 0x80004B02u
+#define KSU_IOCTL_GET_INFO_16 0x80104B02u
 #define KSU_IOCTL_UID_GRANTED_ROOT 0xC0004B08u
 #define KSU_IOCTL_UID_SHOULD_UMOUNT 0xC0004B09u
 #define KSU_IOCTL_GET_MANAGER_UID 0x80004B0Au
@@ -133,12 +141,16 @@ static int scan_driver_fd(void) {
     return found;
 }
 
-static int init_driver_fd(void) {
+// *owned says whether the fd came from the reboot knock, so a failed probe closes only its own.
+// Both paths get FD_CLOEXEC: companions and anything else zygiskd execs must not inherit a
+// [ksu_driver] fd, which shows in their /proc/<pid>/fd (NyaZygisk 17486b4).
+static int init_driver_fd(bool *owned) {
     int fd = scan_driver_fd();
-    if (fd >= 0) return fd;
-    fd = -1;
-    syscall(SYS_reboot, KSU_INSTALL_MAGIC1, KSU_INSTALL_MAGIC2, 0, &fd);
-    return fd >= 0 ? fd : -1;
+    *owned = fd < 0;
+    if (fd < 0) syscall(SYS_reboot, KSU_INSTALL_MAGIC1, KSU_INSTALL_MAGIC2, 0, &fd);
+    if (fd < 0) return -1;
+    fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) | FD_CLOEXEC);
+    return fd;
 }
 
 static bool ksu_ioctl(unsigned req, void *arg) { return ioctl(ksu_fd, (int) req, arg) >= 0; }
@@ -153,17 +165,22 @@ static int ksu_classify(int32_t v) {
 }
 
 static int ksu_detect(void) {
-    int fd = init_driver_fd();
+    bool owned;
+    int fd = init_driver_fd(&owned);
     if (fd >= 0) {
+        // Variant kernels (SukiSU) encode the 16-byte struct's size in GET_INFO; upstream
+        // supercalls.h uses size 0. Try the sized one first (NyaZygisk 17486b4).
         struct {
-            uint32_t version, flags, features;
-        } cmd = {0, 0, 0};
+            uint32_t version, flags, features, uapi;
+        } cmd = {0, 0, 0, 0};
         ksu_fd = fd;
-        if (ksu_ioctl(KSU_IOCTL_GET_INFO, &cmd) && (int32_t) cmd.version > 0) {
+        if ((ksu_ioctl(KSU_IOCTL_GET_INFO_16, &cmd) && (int32_t) cmd.version > 0) ||
+            (ksu_ioctl(KSU_IOCTL_GET_INFO, &cmd) && (int32_t) cmd.version > 0)) {
             int r = ksu_classify((int32_t) cmd.version);
             if (r != V_NONE) return r;
         }
         ksu_fd = -1;
+        if (owned) close(fd);
     }
     int32_t version = 0;
     prctl(KERNEL_SU_OPTION, CMD_GET_VERSION, &version, 0, 0);
@@ -216,12 +233,12 @@ static bool ksu_is_manager(int32_t uid) {
         struct {
             uint32_t uid;
         } c = {0};
-        return ksu_ioctl(KSU_IOCTL_GET_MANAGER_UID, &c) && (uint32_t) uid == c.uid;
+        return ksu_ioctl(KSU_IOCTL_GET_MANAGER_UID, &c) && same_app_id(uid, c.uid);
     }
     if (ksu_manager_uid) {
         uint32_t manager = 0, ok = 0;
         prctl(KERNEL_SU_OPTION, CMD_GET_MANAGER_UID, &manager, 0, &ok);
-        if (ok == (uint32_t) KERNEL_SU_OPTION) return (uint32_t) uid == manager;
+        if (ok == (uint32_t) KERNEL_SU_OPTION) return same_app_id(uid, manager);
     }
     return uid_owns(ksu_next ? "/data/user_de/0/com.rifsxd.ksunext" : "/data/user_de/0/me.weishu.kernelsu", uid);
 }

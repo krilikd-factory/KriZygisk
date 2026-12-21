@@ -42,7 +42,7 @@ static void *ns_dlopen(const char *path, int flags) {
             LOGW("Failed to create linker namespace for %s", path);
         }
     } else {
-        LOGW("Could not find __loader_android_create_namespace function.");
+        LOGW("__loader_android_create_namespace not found");
     }
     free(dir);
     // A companion process loads this one module: as ART does for an app, let a module built

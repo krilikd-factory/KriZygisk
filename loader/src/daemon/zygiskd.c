@@ -349,7 +349,7 @@ static void shm_insert(void *ctx) {
         }
         index = (index + 1) & mask;
     } while (index != start);
-    if (!inserted) LOGW("Shared memory cache is full; could not cache uid %u", x->uid);
+    if (!inserted) LOGW("SHM cache full; uid %u not cached", x->uid);
     atomic_store_explicit(&l->version, base + 2, memory_order_release);
 }
 
@@ -435,7 +435,7 @@ static bool initialize_shared_memory(void) {
     if (ro < 0) {
         munmap(p, size);
         close(fd);
-        return fail("Failed to open read-only handle for shared memory: %s", strerror(errno));
+        return fail("SHM read-only reopen failed: %s", strerror(errno));
     }
     struct zkd_shm_flags *l = p;
     atomic_store_explicit(&l->version, 0, memory_order_relaxed);
@@ -575,7 +575,7 @@ static void on_failure(void *ctx) {
     zd_store_set_degraded(zd_excl(), true);
     invalidate_process_flag_cache();
     write_watcher_status(true);
-    LOGW("config watcher unavailable: exclusion lookups now read config.prop per request");
+    LOGW("config watcher unavailable; reading config.prop per request");
 }
 
 // The event-driven config.prop watcher (also packages.list, best effort). Without inotify the
@@ -1670,7 +1670,7 @@ static bool handle_register_zn_companion_broker(int fd) {
     int type = 0;
     socklen_t tl = sizeof(type);
     if (getsockopt(broker, SOL_SOCKET, SO_TYPE, &type, &tl) != 0 || type != SOCK_DGRAM) {
-        LOGW("RegisterZnCompanionBroker: expected SOCK_DGRAM broker FD for `%s`, got type=%d", lib, type);
+        LOGW("ZN broker FD for `%s` is not SOCK_DGRAM (type=%d)", lib, type);
         close(broker);
         reply_ok = zd_write_u8(fd, 0);
         goto out;
@@ -1976,7 +1976,7 @@ static bool handle(int fd) {
         }
         case PING_HEARTBEAT: return notify_controller(ZYGOTE_INJECTED);
         case ZYGOTE_RESTART: {
-            LOGI("Zygote restarted, dropping companions, resetting mount namespaces, and rescanning modules.");
+            LOGI("Zygote restarted: resetting companions, namespaces and modules");
             zd_root_reassert_umount();
             zd_ns_reset();
             // Companions served a framework that no longer exists: drop them first and

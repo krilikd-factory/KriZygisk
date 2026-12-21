@@ -56,12 +56,12 @@ static void main_daemon_entry(const char *tmp_path, const char *argv0) {
     // Do not hold the module directory as the working directory: a reinstall deletes or retires
     // it, and nothing here needs it (every module path is absolute).
     if (chdir("/") != 0) {
-        LOGE("Zygiskd daemon failed: Failed to change to the root directory: %s", strerror(errno));
+        LOGE("Zygiskd daemon failed: chdir(/): %s", strerror(errno));
         return;
     }
     // The daemon works in the root mount namespace.
     if (!zd_switch_mount_namespace(1)) {
-        LOGE("Zygiskd daemon failed: entering the mount namespace of pid 1: %s", strerror(errno));
+        LOGE("Zygiskd daemon failed: setns(pid 1): %s", strerror(errno));
 #ifndef ZD_HOST_TEST // a host test may run without CAP_SYS_ADMIN
         return;
 #endif

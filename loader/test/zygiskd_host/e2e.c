@@ -1208,7 +1208,7 @@ static void refresh_and_zygote_restart(void) {
     char *t = get(state);
     CHECK(strcmp(t, "\n") == 0, "%s", t);
     free(t), free(state);
-    CHECK(has_log(&w, "I kzd64: Zygote restarted, dropping companions, resetting mount namespaces, and rescanning modules."));
+    CHECK(has_log(&w, "I kzd64: Zygote restarted: resetting companions, namespaces and modules"));
     stop(&w);
 }
 
