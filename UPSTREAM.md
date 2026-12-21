@@ -1222,3 +1222,16 @@ for that boot. This was not checked separately.
 `P` is handled in the root ptracer only (`perform_injection`, Zygote modes `SPAWN` and
 `STANDALONE`); the status file is written there, since `entry()` is never called. Built here and
 checked to compile.
+
+Device results (v4.8-889). `debug_bisect=P` (status `word=0x4b5a0207 bisect=0x200`): the verdict
+went away in both detectors, along with Native Check-Eros' "suspicious library injection" and
+"LSPHook" entries. The `N` result above does not count, though. Snapshots of zygote64's
+`/proc/<pid>/maps` taken under `P` and under `N` differ in one place: under `N`, Zygote still
+had `/data/system_de/kzd/lib64/libzygisk.so` mapped from the file, under its path (r-x 312 KiB,
+r-- 8 KiB, rw- 4 KiB, its `[anon:.bss]`, and two 12 KiB gaps), long after its threads had
+started. The unloader kept the library mapped instead of unmapping it. `hook_entry_null` never
+set `anonymous_memory_enabled`, so nothing anonymized the mapping either, and every app
+inherited it. That matches the extra "suspicious library injection" entry seen under `N`, so
+the `N` verdict may come from this leftover alone. Which check kept the library mapped (solist
+drop vs resident hook state) was not traced. The two snapshots match elsewhere: `Seccomp_filters`
+0 in both, the same count of CFI shadow pages, the same thread count and signal masks.
