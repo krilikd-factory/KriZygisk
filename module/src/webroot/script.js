@@ -99,6 +99,9 @@ const I18N = {
     exp_title: "Экспериментальное",
     exp_hint: "ZN в сервисах, мост в init, spoof.prop",
     canary_hint: "Новый модуль сначала работает без system_server",
+    set_engine: "Движок",
+    set_protect: "Защита",
+    set_protect_fmt: "{n} из 4 вкл.",
     ms_loaded: "Загружен",
     ms_dlopen_failed: "Не загрузился",
     ms_no_entry: "Нет точки входа",
@@ -313,6 +316,9 @@ const I18N = {
     exp_title: "Experimental",
     exp_hint: "ZN in services, init bridge, spoof.prop",
     canary_hint: "A new module first runs without system_server",
+    set_engine: "Engine",
+    set_protect: "Protection",
+    set_protect_fmt: "{n} of 4 on",
     ms_loaded: "Loaded",
     ms_dlopen_failed: "Failed to load",
     ms_no_entry: "No entry point",
@@ -822,8 +828,12 @@ function updatePltEngineButtons() {
   renderSetHero();
 }
 
-// Settings: the whole hint of a slim row as its tooltip, for a line cut short by the width.
+// Settings hero: the engine, the DenyList mode and how many of the four Settings switches are on.
 function renderSetHero() {
+  $("v-set-engine").textContent = ({ yukiplt: "YukiPLT", bytehook: "ByteHook", lsplt: "LSPlt" })[currentPltEngine];
+  $("v-set-deny").textContent = t(`denylist_mode_${currentDenylistMode}`);
+  $("v-set-protect").textContent = t("set_protect_fmt", { n: TOGGLES.filter((x) => x[3] === 1 && $(toggleId(x[0])).checked).length });
+  // The whole hint as a tooltip, for a line cut short by the width.
   $$(".slim .hint").forEach((h) => { h.parentNode.parentNode.title = h.textContent; });
 }
 

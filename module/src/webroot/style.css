@@ -1245,8 +1245,10 @@ html[data-theme="glass"] .theme-toggle::before {
 .page-hero ~ .card + .card { justify-content: space-evenly; }
 .hero-rows,
 .hero-safe { align-self: stretch; }
-/* v4.8: Settings and Device open with a plain page title, as Apps does; their cards still grow
- * to the tab bar, so the controls stay near the thumb. */
+/* Settings and Device open with the same kind of hero; their controls sit under it, near the
+ * tab bar and the thumb. */
+.page-hero { --tone: var(--accent); }
+.page-hero svg { display: block; }
 .hero-rows {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1466,6 +1468,3 @@ html[data-theme="glass"] #app-filter button[aria-pressed="true"] { background: r
 .module:focus-visible { outline: 2px solid var(--accent); }
 /* Apps page: the trial-run row and the culprit search fit above the list on one screen. */
 #view-apps .slim { min-height: 44px; }
-html .hero.page-hero { min-height: 0; padding: 0 2px 4px; align-items: flex-start; text-align: left; background: none; box-shadow: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.page-hero .hero-head { align-items: flex-start; }
-.page-hero .hero-title { color: var(--text); letter-spacing: -0.2px; }
