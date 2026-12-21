@@ -1286,23 +1286,27 @@ shown to be what the detectors read. Zygote itself keeps libzygisk mapped under 
 | Upstream | KriZygisk |
 |---|---|
 | `cfaa6a0`, CFI shadow cleared before the self-unmap | Taken. Bionic marks libzygisk's 256 KiB granules unchecked when it loads it, and `clean_linker_trace` restores them after `soinfo_unload` because the hooks still run there; after the final `munmap` they stayed unchecked over address space where nothing is mapped, readable in every app's `[anon:cfi shadow]`. `clear_cfi_shadow_for_unmap` (clean.cpp) now puts each such slot back to invalid right before the `munmap`, skipping a granule another executable mapping shares (fresh `/proc/self/maps` scan) and any slot a real library owns. The slot logic is `linker::CfiClearUnchecked`, unit-tested in `linker/test/runner.cpp`. Paid for in the size budget by dropping `debug_bisect` `N`. |
+| `79e96f0`, harmless seccomp trigger | Taken. The signature syscall is `prctl()` with an option no kernel defines (`0x4E5Axxxx`) instead of `exit_group()`, so a syscall the tracer fails to skip returns -EINVAL instead of ending Zygote, and `tracee_skip_syscall` now reports a refused `NT_ARM_SYSTEM_CALL`/`PTRACE_SET_SYSCALL`. Only kernels that keep the ptrace message (before 5.3) run this path. |
+| `dc95dae`, fdsan across the fork | Taken: fdsan is quiet in the app child from the fork until `sanitize_fds` is done (`android_fdsan_set_error_level`, weak), so closing a stray descriptor a FILE or `unique_fd` owned can no longer abort the child; the fd directory is opened `O_CLOEXEC`. Not taken: unmapping the gfxstats SHM view right after the exclusion decision. App code never sees it (unmapped in `_post`); only modules' pre hooks do. |
+| `2c329fd`, custom linker | Taken: no implicit addend for `GLOB_DAT` on REL ABIs (ARM32), the 40-byte `__ifunc_arg_t` on AArch64, `__riscv_hwprobe` for RISC-V resolvers. |
 
-Open, by priority (not taken yet):
+Looked at and left for now:
 
 - `71b2320`: Android 17 `zygote_next` starts native isolated services that never go through
-  app_process. Upstream keeps KernelSU's `kernel_umount` on when `/system/bin/zygote_next` exists;
-  KriZygisk turns it off whenever it owns unmounting (`root_impl.c`, `main.c`). The OnePlus 15 runs
-  `zygote_next`. Only matters when kernel-level hiding does not own unmounting.
+  app_process; upstream keeps KernelSU's `kernel_umount` on when `/system/bin/zygote_next` exists.
+  KriZygisk turns it off only when it owns unmounting itself. When kernel-level hiding owns it
+  (the OnePlus 15 with SUSFS) `kernel_umount` is on already, so nothing changes there; when
+  KriZygisk owns it, KernelSU's own unmount at `setresuid` would run after the Clean-namespace
+  re-clone and bring the mount-ID gaps back to every app. Needs its own design.
 - `a74c768`/`cfaa6a0`: a `setresgid` hook so isolated and `MOUNT_EXTERNAL_NONE` children (which
-  never call `unshare`) also get the Clean namespace; isolated processes with an unresolved owner
-  treated as excluded.
-- `dc95dae`: fdsan guard around the descriptor closing in `fork_pre`/`sanitize_fds`; unmap the
-  gfxstats SHM view right after the exclusion decision.
-- `79e96f0`: the seccomp trigger is `exit_group`, so a failed syscall skip kills Zygote; the skip's
-  ptrace result is not checked.
-- `be2bc67`, `2c329fd` (custom linker: IFUNC order, I-cache flush, GLOB_DAT addend on REL ABIs),
-  `a5b3a5e` (FP/SIMD registers across the injection call), `2763211` (bounded waits),
-  `1e1c684`, `2afadcf`, `1ae0869`, `17486b4`, `c674720`.
+  never call `unshare`) get a clean namespace too. Upstream `setns`es into its persistent
+  nsdaemon; KriZygisk cleans in place after `unshare`, and doing that from `setresgid` would give
+  webview_zygote and app zygotes namespaces of their own, a topology change for all their
+  children. Moot while kernel-level hiding owns unmounting.
+- `be2bc67` (IFUNC order, I-cache flush), `a5b3a5e` (FP/SIMD registers across the injection
+  call), `2763211` (bounded waits), `1e1c684`, `2afadcf`, `1ae0869`, `17486b4`, `c674720`:
+  correctness, next in line; each needs room in the size budget (about 20 bytes left on x86_64
+  after the ports above).
 - `71b2320`/`64f2b44` hardened LSPlt fork, `700111a` per-boot abstract sockets: larger, recorded
   for a decision (they conflict with the hook-engine update workflow and the socket security
   model respectively).

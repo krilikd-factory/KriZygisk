@@ -318,6 +318,22 @@ static bool is_allowed_fd_target(const char *target) {
     return false;
 }
 
+// Bionic fdsan (API 29+, weak so older releases load us): a close() of a descriptor a FILE or
+// unique_fd still owns warns or aborts, by the process's level. Every descriptor fork_pre and
+// sanitize_fds close is a stray the child must not keep, so fdsan stays quiet from the fork
+// until sanitize_fds is done, then gets its level back (NyaZygisk dc95dae).
+extern "C" [[gnu::weak]] int android_fdsan_set_error_level(int new_level);
+static int g_fdsan_level = -1;
+static void fdsan_quiet(bool quiet) {
+    if (android_fdsan_set_error_level == nullptr) return;
+    if (quiet && g_fdsan_level < 0) {
+        g_fdsan_level = android_fdsan_set_error_level(0);
+    } else if (!quiet && g_fdsan_level >= 0) {
+        android_fdsan_set_error_level(g_fdsan_level);
+        g_fdsan_level = -1;
+    }
+}
+
 // The descriptor table to walk in an app child. /proc/self/fd is the process-level entry: the
 // first open creates its procfs inode, whose times then date from this fork, before the app ran
 // any code. debug_bisect F walks the main thread's own /proc/self/task/<tid>/fd instead (the same
@@ -329,7 +345,7 @@ static int open_fd_dir() {
         int fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (fd >= 0) return fd;
     }
-    return open("/proc/self/fd", O_RDONLY | O_DIRECTORY);
+    return open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 }
 
 void ZygiskContext::sanitize_fds() {
@@ -405,6 +421,7 @@ void ZygiskContext::sanitize_fds() {
         close(fd_dir);
         LOGD("sanitized fds of [%s]: %d closed, %d kept", process ? process : "system_server", closed, kept);
     }
+    fdsan_quiet(false);
 }
 
 bool ZygiskContext::exempt_fd(int fd) {
@@ -449,6 +466,7 @@ void ZygiskContext::fork_pre() {
     child_process = (pid == 0);
 
     if (!is_child()) return;
+    fdsan_quiet(true);
 
     // Record all open fds using direct syscall to avoid heap allocations
     int fd_dir = open_fd_dir();

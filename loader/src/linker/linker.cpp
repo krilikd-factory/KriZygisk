@@ -45,15 +45,20 @@ int ToProt(ElfW(Word) p_flags) {
 // Call a GNU ifunc resolver matching Bionic's per-architecture ABI.
 ElfW(Addr) CallIfuncResolver(uintptr_t resolver_addr) {
 #if defined(__aarch64__)
+    // Bionic's __ifunc_arg_t grew _hwcap3/_hwcap4 (40 bytes, Android 15+); a resolver reads
+    // them only when `size` says they are there (NyaZygisk 2c329fd).
     struct Aarch64IfuncArg {
         unsigned long size;
         unsigned long hwcap;
         unsigned long hwcap2;
+        unsigned long hwcap3;
+        unsigned long hwcap4;
     };
+    static_assert(sizeof(Aarch64IfuncArg) == 40);
     constexpr unsigned long kIfuncArgHwcap = (1ULL << 62);
     unsigned long hwcap = getauxval(AT_HWCAP);
     unsigned long hwcap2 = getauxval(AT_HWCAP2);
-    Aarch64IfuncArg arg{sizeof(Aarch64IfuncArg), hwcap, hwcap2};
+    Aarch64IfuncArg arg{sizeof(Aarch64IfuncArg), hwcap, hwcap2, 0, 0};
     using ResolverFn = ElfW(Addr) (*)(uint64_t, const Aarch64IfuncArg *);
     return reinterpret_cast<ResolverFn>(resolver_addr)(hwcap | kIfuncArgHwcap, &arg);
 #elif defined(__arm__)
@@ -62,8 +67,10 @@ ElfW(Addr) CallIfuncResolver(uintptr_t resolver_addr) {
     return reinterpret_cast<ResolverFn>(resolver_addr)(hwcap);
 #elif defined(__riscv)
     unsigned long hwcap = getauxval(AT_HWCAP);
+    // Bionic hands RISC-V resolvers __riscv_hwprobe as the second argument (NyaZygisk 2c329fd).
     using ResolverFn = ElfW(Addr) (*)(uint64_t, void *, void *);
-    return reinterpret_cast<ResolverFn>(resolver_addr)(hwcap, nullptr, nullptr);
+    return reinterpret_cast<ResolverFn>(resolver_addr)(hwcap, dlsym(RTLD_DEFAULT, "__riscv_hwprobe"),
+                                                       nullptr);
 #else
     return reinterpret_cast<ElfW(Addr) (*)()>(resolver_addr)();
 #endif
@@ -625,7 +632,9 @@ bool Image::Relocate(LoadError *err) {
             return;
         }
 
-        if (!has_explicit_addend && type != RELOC_JUMP_SLOT) {
+        // On REL ABIs (ARM32, i386) JUMP_SLOT and GLOB_DAT resolve to S alone: the word at `where`
+        // is no addend for them (NyaZygisk 2c329fd).
+        if (!has_explicit_addend && type != RELOC_JUMP_SLOT && type != RELOC_GLOB_DAT) {
             addend = static_cast<int64_t>(static_cast<intptr_t>(*where));
         }
 

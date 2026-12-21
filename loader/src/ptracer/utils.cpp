@@ -1093,18 +1093,18 @@ static bool tracee_skip_syscall(int pid) {
         return false;
     }
 
-    // For ARM architectures, there are specific ptrace requests to modify the
-    // syscall number. We attempt these as well, but don't check for errors
-    // as they may not be supported on all kernels. The register modification
-    // above is the primary method.
+    // On ARM and AArch64 the register write alone does not cancel a syscall already in flight:
+    // only the architecture's own request does. Report a refusal instead of letting the trapped
+    // syscall run (NyaZygisk 79e96f0).
 #if defined(__aarch64__)
     int sysnr = -1;
     struct iovec iov = {.iov_base = &sysnr, .iov_len = sizeof(sysnr)};
-    ptrace(PTRACE_SETREGSET, pid, NT_ARM_SYSTEM_CALL, &iov);
+    return ptrace(PTRACE_SETREGSET, pid, NT_ARM_SYSTEM_CALL, &iov) != -1;
 #elif defined(__arm__)
-    ptrace(PTRACE_SET_SYSCALL, pid, 0, (void *) -1);
-#endif
+    return ptrace(PTRACE_SET_SYSCALL, pid, 0, (void *) -1) != -1;
+#else
     return true;
+#endif
 }
 
 /**
