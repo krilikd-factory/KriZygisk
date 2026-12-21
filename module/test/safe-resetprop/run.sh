@@ -260,8 +260,8 @@ setup tid "$ONEPLUS" "$DEBUG_PROPS" ""; run boot
 grep -E 'serial|imei|model|brand|manufacturer|OnePlus' "$C/work/safe-resetprop.status" && bad "status leaks device identity" || ok "status: no device identity strings"
 
 # 12. spoof-props.sh (the spoof.prop list, inherited): nothing without spoof_props=1, nothing in
-#     Safe mode or before boot completion; with the switch the list is applied once per boot and
-#     the existing-only keys are never created.
+#     Safe mode or before boot completion; with the switch the list is applied once per boot, only
+#     to keys the ROM already has: an absent key is never created, no vbmeta digest is generated.
 SPOOF="$SRC/spoof-props.sh"
 srun() { MOCK_DB="$C/db" MOCK_LOG="$C/log" SRP_WORK_DIR="$C/work" SRP_PROC="$C/proc" SRP_SAFE_MARK="$C/safe_mode" \
   PATH="$T/bin:$PATH" "$SHELL_UNDER_TEST" "$SPOOF" "$@" > "$C/out" 2>&1; }
@@ -278,11 +278,27 @@ printf '%s\n' "$LIST" > "$C/work/spoof.prop"; touch "$C/safe_mode"; srun boot
 rm -f "$C/safe_mode"; sed -i 's/^sys.boot_completed=1$/sys.boot_completed=0/' "$C/db"; srun boot
 [ "$(writes)" = 0 ] && [ ! -e "$C/work/spoof-props.boot" ] && ok "12 spoof-props: before boot completion, zero writes, boot not marked" || bad "12 early writes=$(writes)"
 sed -i 's/^sys.boot_completed=0$/sys.boot_completed=1/' "$C/db"; srun boot
-grep -q '^WRITE ro.boot.verifiedbootstate=green$' "$C/log" && grep -q '^WRITE ro.boot.vbmeta.digest=abab' "$C/log" \
-  && ! grep -q '^WRITE ro.boot.warranty_bit' "$C/log" && [ "$(writes)" = 2 ] \
-  && ok "12 spoof-props: switch on, list applied, absent existing-only key not created" || bad "12 apply writes=$(writes) $(cat "$C/log")"
+grep -q '^WRITE ro.boot.verifiedbootstate=green$' "$C/log" && [ "$(writes)" = 1 ] \
+  && ok "12 spoof-props: switch on, existing key rewritten, absent keys (warranty_bit, digest) not created" || bad "12 apply writes=$(writes) $(cat "$C/log")"
 : > "$C/log"; srun boot
 [ "$(writes)" = 0 ] && ok "12 spoof-props: one pass per boot" || bad "12 repeat writes=$(writes)"
+# The OnePlus 15 / ColorOS 17 case: every existing key already holds the listed value, the rest
+# of the inherited list is absent. Zero writes: nothing created, nothing rewritten, no digest.
+setup t12c "$ONEPLUS" "ro.boot.verifiedbootstate=green
+ro.boot.vbmeta.device_state=locked
+vendor.boot.vbmeta.device_state=locked
+ro.boot.vbmeta.size=65536
+ro.boot.vbmeta.avb_version=1.3" "spoof_props=1
+"
+cp "$SRC/spoof.prop" "$C/work/spoof.prop"; srun boot
+[ "$(writes)" = 0 ] && ok "12 spoof-props: shipped list on a ROM that already matches, zero writes (no created keys, no digest)" || bad "12 t12c writes=$(writes) $(grep '^WRITE' "$C/log" | tr '\n' ' ')"
+# vbmeta fallbacks: a present ROM value is kept, an existing zero is filled, an absent one stays absent.
+setup t12d "$ONEPLUS" "ro.boot.vbmeta.size=0
+ro.boot.vbmeta.avb_version=1.3" "spoof_props=1
+"
+printf 'ro.boot.vbmeta.size=4096\nro.boot.vbmeta.avb_version=1.2\nro.boot.vbmeta.hash_alg=sha256\n' > "$C/work/spoof.prop"; srun boot
+[ "$(grep '^WRITE' "$C/log" | tr '\n' ' ')" = "WRITE ro.boot.vbmeta.size=4096 " ] \
+  && ok "12 spoof-props: vbmeta fallback fills an existing zero, keeps the ROM's avb_version, creates no hash_alg" || bad "12 t12d $(grep '^WRITE' "$C/log" | tr '\n' ' ')"
 grep -q 'sh "$MODDIR/spoof-props.sh" boot' "$SRC/boot-completed.sh" && grep -q 'safe-resetprop.sh" boot && sh "$MODDIR/spoof-props.sh" boot' "$SRC/service.sh" \
   && ok "12 spoof-props: wired into the boot-completed and Magisk stages" || bad "12 stage wiring"
 

@@ -6,7 +6,15 @@
 # Unlike safe-resetprop.sh (a fixed OnePlus allowlist that runs by itself) this applies the
 # editable list in <work dir>/spoof.prop, ro.boot.*, verified boot and vbmeta keys included.
 # Such keys can break fingerprint/TEE or OTA checks on some ROMs, which is why KriZygisk keeps
-# it behind a switch: nothing is written unless spoof_props=1. Gates, all fail-closed: the
+# it behind a switch: nothing is written unless spoof_props=1.
+#
+# Only properties the ROM already has are rewritten, and only when the value differs; an absent
+# key is never created and no vbmeta digest is generated. The inherited list names ~45 keys from
+# every vendor; created on a ROM that never sets them (vendor.boot.verifiedbootstate,
+# ro.vendor.boot.*, ro.boot.selinux, sys.oem_unlock_allowed, ro.boot.bootmode, ...) they form
+# the NyaZygisk spoof.prop set itself, which detectors report as "Nyazygisk Detected" (seen on
+# a OnePlus 15, ColorOS 17: the verdict went away with spoof_props=0, all existing keys there
+# already held the listed values, so the created keys were the only writes). Gates, all fail-closed: the
 # switch, no KriZygisk Safe mode boot, sys.boot_completed=1 (the boot-completed stage calls
 # this; nothing waits or polls), resetprop present, one pass per boot (boot_id).
 
@@ -46,27 +54,10 @@ else
   exit 0
 fi
 
-# OEM-specific bootloader/warranty properties and optional debug overrides:
-# rewrite only when the property already exists on the ROM so foreign vendor keys
-# (Samsung warranty_bit, Realme, OPlus, MIUI) are never fabricated and absent
-# optional keys (ro.force.debuggable on user builds) do not touch prop mtime.
-is_existing_only_prop() {
-  case "$1" in
-    ro.boot.warranty_bit|ro.warranty_bit|ro.vendor.boot.warranty_bit|ro.vendor.warranty_bit|vendor.boot.warranty_bit|vendor.warranty_bit|\
-    ro.secureboot.lockstate|\
-    ro.boot.realmebootstate|ro.boot.realme.lockstate|ro.boot.realme.flash.locked|\
-    ro.is_ever_orange|ro.boot.is_ever_orange|ro.boot.hw.is_ever_orange|ro.boot.orange.state|\
-    ro.force.debuggable)
-      return 0
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-}
-
 # VBMeta metadata that varies legitimately across Android/AVB releases (e.g. AVB 1.3
-# or larger partition sizes): fill in only when missing, empty, or zero.
+# or larger partition sizes): a present non-empty value is the ROM's own and is kept; only an
+# existing key that reads empty or zero is filled in (avb_version from ro.boot.avb_version
+# when that one is set).
 is_fallback_vbmeta_prop() {
   case "$1" in
     ro.boot.vbmeta.size|ro.boot.vbmeta.avb_version)
@@ -78,35 +69,18 @@ is_fallback_vbmeta_prop() {
   esac
 }
 
-is_valid_vbmeta_digest() {
-  [ "${#1}" -eq 64 ] || return 1
-  case "$1" in
-    *[!0-9a-fA-F]*) return 1 ;;
-    *[!0]*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 apply_prop() {
   p_key="$1"
   p_val="$2"
 
-  if is_existing_only_prop "$p_key"; then
-    cur=$(run_resetprop_get "$p_key") || return 0
-    [ "$cur" = "$p_val" ] && return 0
-    run_resetprop_n "$p_key" "$p_val"
-    return 0
-  fi
+  # Absent on this ROM: never created.
+  cur=$(run_resetprop_get "$p_key") || return 0
 
   if is_fallback_vbmeta_prop "$p_key"; then
-    cur_exists=false
-    if cur=$(run_resetprop_get "$p_key"); then
-      cur_exists=true
-      case "$cur" in
-        ""|0|0.0) ;;
-        *) return 0 ;;
-      esac
-    fi
+    case "$cur" in
+      ""|0|0.0) ;;
+      *) return 0 ;;
+    esac
     if [ "$p_key" = "ro.boot.vbmeta.avb_version" ]; then
       if boot_avb=$(run_resetprop_get "ro.boot.avb_version"); then
         case "$boot_avb" in
@@ -115,22 +89,13 @@ apply_prop() {
         esac
       fi
     fi
-    if [ "$cur_exists" = true ] && [ "$cur" = "$p_val" ]; then
-      return 0
-    fi
-    run_resetprop_n "$p_key" "$p_val"
-    return 0
   fi
 
-  if cur=$(run_resetprop_get "$p_key") && [ "$cur" = "$p_val" ]; then
-    return 0
-  fi
+  [ "$cur" = "$p_val" ] && return 0
   run_resetprop_n "$p_key" "$p_val"
 }
 
 CR=$(printf '\r')
-has_vbmeta_digest=false
-has_entries=false
 
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%"$CR"}
@@ -150,17 +115,5 @@ while IFS= read -r line || [ -n "$line" ]; do
     ""|-*) continue ;;
   esac
 
-  has_entries=true
-  [ "$key" = "ro.boot.vbmeta.digest" ] && has_vbmeta_digest=true
   apply_prop "$key" "$val"
 done < "$SPOOF_FILE"
-
-if [ "$has_entries" = true ] && [ "$has_vbmeta_digest" = false ]; then
-  cur_digest=$(run_resetprop_get "ro.boot.vbmeta.digest" || true)
-  if ! is_valid_vbmeta_digest "$cur_digest" && [ -r /dev/urandom ]; then
-    digest=$(dd if=/dev/urandom bs=32 count=1 2>/dev/null | od -An -tx1 | tr -d ' \t\n')
-    if is_valid_vbmeta_digest "$digest"; then
-      run_resetprop_n "ro.boot.vbmeta.digest" "$digest"
-    fi
-  fi
-fi
