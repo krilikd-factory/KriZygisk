@@ -22,7 +22,6 @@ struct mount_info {
 
 bool hook_entry(void *start_addr, size_t block_size);
 // debug_bisect N: inject, clean up and unmap at Zygote's first VM thread, with no hook.
-bool hook_entry_null(void *start_addr, size_t block_size);
 
 void hookJniNativeMethods(JNIEnv *env, const char *clz, JNINativeMethod *methods, int numMethods);
 
@@ -73,6 +72,11 @@ uint64_t register_cfi_unchecked(uintptr_t base, size_t size);
 // Returns the slots it changed; unregister_cfi_unchecked takes them back for the same range
 // when the module is unmapped again.
 void unregister_cfi_unchecked(uintptr_t base, size_t size, uint64_t slots);
+// Right before libzygisk.so unmaps itself: its granules go back from unchecked to invalid, as
+// bionic leaves those of a library it unloads, except where another executable mapping shares
+// the granule. Otherwise the app's "[anon:cfi shadow]" keeps unchecked slots over address space
+// where nothing is mapped any more (NyaZygisk cfaa6a0 clears them the same way).
+void clear_cfi_shadow_for_unmap(uintptr_t base, size_t size);
 
 // `scrub_phdrs` additionally erases the program headers from the anonymized copy. Only
 // for an image the linker no longer knows about, such as libzygisk.so after

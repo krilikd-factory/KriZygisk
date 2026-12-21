@@ -1193,6 +1193,7 @@ applies it. There is no WebUI switch: this is for diagnosis only.
 | `J` | A leaf app child does not call `RegisterNatives` to put the Zygote natives back (a child zygote always does). | The only write into ART method state in an excluded app. The entries left behind point into the unmapped library and are never reached: a leaf app never calls them. |
 | `C` | The linker's `g_module_load_counter`/`g_module_unload_counter` are left as they are. | `dl_iterate_phdr` reports them as `dlpi_adds`/`dlpi_subs`, readable by any app. |
 | `N` | Null injection: Zygote gets libzygisk, which drops itself from the linker, hooks only `pthread_attr_setstacksize` in libart and unmaps itself at the first VM thread Zygote's main thread starts. No Zygote, fork or JNI hook, no module: Zygisk is off for the whole boot. | Splits "the injection and its cleanup" from "everything the hooks do". If the verdict stays with `N`, no hook and no app-child step is the cause. |
+| ~~`N`~~ | Removed (2026-12-21): on the device it left libzygisk file-mapped in Zygote, so its result did not count, and `P` answers the same question. Bit 8 stays unused; the letter is ignored. | |
 
 `memfd_cover=0` (already in config.prop) is the fourth step in the same test plan. Built here and
 checked to compile, with `static_assert`s on the letter parsing.
@@ -1265,3 +1266,48 @@ even as a single run: modules, ZN, KernelSU's unmount, `spoof_props`, anonymous 
 `plt_engine` is not a useful switch for this: the Zygisk hooks in `hook.cpp` (fork, unshare,
 strdup, property_get, pthread_attr_setstacksize) go through LSPlt directly, and the engine
 setting only reaches ZN and module PLT hooks.
+
+Same-procedure dumps (2026-12-21, v4.8-889). Both detectors started by `monkey` from a fresh boot,
+25 s each, then one dump of zygote64 and every detector process: once under `P`, twice in normal
+mode. The anonymous r-x mappings in the detector processes (Native Check 2.4 MiB + 144 KiB, Zygisk
+Detector 1.6 MiB + 4 KiB, each after a `---p` guard) are there under `P` too, with the same sizes:
+they are the detectors' own code, not ours. What does differ, in Zygote and in every detector
+process alike: one page fewer of `[anon:bionic_alloc_small_objects]` and no
+`property_service_version_prop` property area with libzygisk (libc maps that area only on the
+first `__system_property_set`, which reads `ro.property_service.version`, and children inherit the
+answer). Nothing in `loader/src` touches either one directly; the cause is not found yet and is not
+shown to be what the detectors read. Zygote itself keeps libzygisk mapped under its path and the
+`/memfd:gfxstats-shm` view; no app process has either.
+
+## NyaZygisk v2.7.0 and v2.7.1 (`79a5ab4`..`81ffbab`, 2026-12-19/21)
+
+37 commits after `6db1ec7`. Ported now:
+
+| Upstream | KriZygisk |
+|---|---|
+| `cfaa6a0`, CFI shadow cleared before the self-unmap | Taken. Bionic marks libzygisk's 256 KiB granules unchecked when it loads it, and `clean_linker_trace` restores them after `soinfo_unload` because the hooks still run there; after the final `munmap` they stayed unchecked over address space where nothing is mapped, readable in every app's `[anon:cfi shadow]`. `clear_cfi_shadow_for_unmap` (clean.cpp) now puts each such slot back to invalid right before the `munmap`, skipping a granule another executable mapping shares (fresh `/proc/self/maps` scan) and any slot a real library owns. The slot logic is `linker::CfiClearUnchecked`, unit-tested in `linker/test/runner.cpp`. Paid for in the size budget by dropping `debug_bisect` `N`. |
+
+Open, by priority (not taken yet):
+
+- `71b2320`: Android 17 `zygote_next` starts native isolated services that never go through
+  app_process. Upstream keeps KernelSU's `kernel_umount` on when `/system/bin/zygote_next` exists;
+  KriZygisk turns it off whenever it owns unmounting (`root_impl.c`, `main.c`). The OnePlus 15 runs
+  `zygote_next`. Only matters when kernel-level hiding does not own unmounting.
+- `a74c768`/`cfaa6a0`: a `setresgid` hook so isolated and `MOUNT_EXTERNAL_NONE` children (which
+  never call `unshare`) also get the Clean namespace; isolated processes with an unresolved owner
+  treated as excluded.
+- `dc95dae`: fdsan guard around the descriptor closing in `fork_pre`/`sanitize_fds`; unmap the
+  gfxstats SHM view right after the exclusion decision.
+- `79e96f0`: the seccomp trigger is `exit_group`, so a failed syscall skip kills Zygote; the skip's
+  ptrace result is not checked.
+- `be2bc67`, `2c329fd` (custom linker: IFUNC order, I-cache flush, GLOB_DAT addend on REL ABIs),
+  `a5b3a5e` (FP/SIMD registers across the injection call), `2763211` (bounded waits),
+  `1e1c684`, `2afadcf`, `1ae0869`, `17486b4`, `c674720`.
+- `71b2320`/`64f2b44` hardened LSPlt fork, `700111a` per-boot abstract sockets: larger, recorded
+  for a decision (they conflict with the hook-engine update workflow and the socket security
+  model respectively).
+
+Not applicable: Rust monitor, zn-config and companion internals (`3ee3b6e`, `ea1bfdb`, `2d3c961`,
+`9c4c698`, `dbce6fa`, `9046618`, `f2bedbc`), `hide_cmdline` (`a65a04a`), CI and release
+(`32ca121`, `2261fd0`, `f7e1f4d`), upstream scripts and WebUI (`43d3c01`, `81ffbab`), `4edd9bd`
+(KriZygisk uses an inotify watcher).

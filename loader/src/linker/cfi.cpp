@@ -38,4 +38,19 @@ int CfiUnmarkRange(uintptr_t shadow_start, uintptr_t shadow_end, uintptr_t base,
     return restored;
 }
 
+int CfiClearUnchecked(uintptr_t shadow_start, uintptr_t from, uintptr_t to,
+                      bool (*shared)(uintptr_t lo, uintptr_t hi, void *ctx), void *ctx) {
+    int cleared = 0;
+    for (uintptr_t p = from; p + sizeof(uint16_t) <= to; p += sizeof(uint16_t)) {
+        auto *slot = reinterpret_cast<uint16_t *>(p);
+        if (*slot != kCfiUncheckedShadow) continue;
+        const uintptr_t lo = ((p - shadow_start) >> 1) << kCfiShadowGranularity;
+        if (!shared(lo, lo + (uintptr_t{1} << kCfiShadowGranularity), ctx)) {
+            *slot = kCfiInvalidShadow;
+            ++cleared;
+        }
+    }
+    return cleared;
+}
+
 }  // namespace linker

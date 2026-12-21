@@ -426,6 +426,23 @@ void TestCfiShadow() {
     Check("unmark restores our unchecked slots", restored == 2 &&
           sh2[1] == linker::kCfiInvalidShadow && sh2[2] == linker::kCfiInvalidShadow);
     Check("unmark keeps foreign slots", sh2[3] == 9 && sh2[4] == 5);
+
+    // Self-unmap clear: unchecked slots over our range go back to invalid, except a granule
+    // another executable mapping shares; real libraries' slots are never touched.
+    uint16_t sh3[8] = {0, 1, 1, 6, 1, 1, 0, 1};
+    auto s3 = reinterpret_cast<uintptr_t>(sh3);
+    const uintptr_t g = uintptr_t{1} << linker::kCfiShadowGranularity;
+    // A neighbour library's code ends inside granule 4.
+    static const uintptr_t other_lo = 3 * g + 4096, other_hi = 4 * g + 4096;
+    auto shared = [](uintptr_t lo, uintptr_t hi, void *) { return other_lo < hi && other_hi > lo; };
+    // Clear the slots of granules 1..5 (bytes [2, 12) of the shadow).
+    int cleared = linker::CfiClearUnchecked(s3, s3 + 2, s3 + 12, shared, nullptr);
+    Check("clear: own unchecked granules -> invalid", cleared == 3 &&
+          sh3[1] == linker::kCfiInvalidShadow && sh3[2] == linker::kCfiInvalidShadow &&
+          sh3[5] == linker::kCfiInvalidShadow);
+    Check("clear: real library slot kept", sh3[3] == 6);
+    Check("clear: granule shared with another exec mapping kept", sh3[4] == 1);
+    Check("clear: slots outside the range untouched", sh3[0] == 0 && sh3[7] == 1);
 }
 
 // Real fault injection: enable MDWE (PR_MDWE_REFUSE_EXEC_GAIN) in a child

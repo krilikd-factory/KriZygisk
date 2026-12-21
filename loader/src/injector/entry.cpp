@@ -93,12 +93,6 @@ void entry(void* addr, size_t size, const char* path, TraceMode mode, uintptr_t 
         return;
     }
 
-    if (mode != TraceMode::SYSTEM_SERVER && debug_bisect(fwd_config::kBisectNullInject)) {
-        hook_entry_null(addr, size);
-        send_seccomp_event_if_needed();
-        return;
-    }
-
     switch (mode) {
     case TraceMode::SYSTEM_SERVER:
         // No zygote hooks here: system_server never forks an app, and it is already

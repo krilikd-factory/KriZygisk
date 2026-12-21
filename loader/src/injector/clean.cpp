@@ -410,6 +410,38 @@ void unregister_cfi_unchecked(uintptr_t base, size_t size, uint64_t slots) {
     if (slots) cfi_rewrite(base, size, slots);
 }
 
+void clear_cfi_shadow_for_unmap(uintptr_t base, size_t size) {
+    if (base == 0 || size == 0 || size - 1 > UINTPTR_MAX - base) return;
+    CfiShadowRange shadow;
+    if (!find_cfi_shadow(&shadow)) return;  // device/process without cross-DSO CFI
+    struct Self {
+        std::vector<lsplt::MapInfo> maps;
+        uintptr_t base, end;
+    } self{lsplt::MapInfo::Scan(), base, base + size};
+    // Cannot tell which granules are shared: leave them as bionic set them.
+    if (self.maps.empty()) return;
+    const uintptr_t dst = shadow.start + cfi_shadow_offset(base);
+    const uintptr_t dst_end = shadow.start + cfi_shadow_offset(self.end - 1) + kCfiShadowEntrySize;
+    if (dst < shadow.start || dst_end > shadow.end || dst_end <= dst) return;
+    auto shared = [](uintptr_t lo, uintptr_t hi, void *ctx) {
+        const auto *s = static_cast<const Self *>(ctx);
+        for (const auto &m : s->maps) {
+            if ((m.perms & PROT_EXEC) && (m.end <= s->base || m.start >= s->end) &&
+                m.start < hi && m.end > lo)
+                return true;
+        }
+        return false;
+    };
+    // Only pages bionic already made readable can hold a non-zero slot.
+    for (const auto &[lo, hi] : shadow.readable_spans) {
+        const uintptr_t from = std::max(lo, dst), to = std::min(hi, dst_end);
+        CfiPages pages;
+        if (from >= to || !cfi_unseal(from, to, &pages)) continue;
+        linker::CfiClearUnchecked(shadow.start, from, to, shared, &self);
+        cfi_seal(pages);
+    }
+}
+
 struct MapRange {
     uintptr_t start = 0;
     uintptr_t end = 0;

@@ -296,6 +296,7 @@ DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) 
 
             delete g_hook;
             g_hook = nullptr;
+            clear_cfi_shadow_for_unmap(reinterpret_cast<uintptr_t>(start_addr), block_size);
             // Because both `pthread_attr_setstacksize` and `munmap` have the same function
             // signature, we can use `musttail` to let the compiler reuse our stack frame and thus
             // `munmap` will directly return to the caller of `pthread_attr_setstacksize`.
@@ -732,26 +733,6 @@ bool hook_entry(void *start_addr, size_t block_size) {
         LOGW("linker base %p is not the injected %p; keeping size %zu", (void *) reserved_base,
              start_addr, block_size);
     }
-    return true;
-}
-
-// debug_bisect N: what injection alone leaves in Zygote. libzygisk is dropped from the linker as
-// usual and the only hook is the unloader in libart, armed at once: the first VM thread Zygote's
-// main thread starts restores libart and unmaps us. No Zygote, JNI or fork hook, no module, so
-// every app forks from a Zygote that only went through the injection and its cleanup.
-bool hook_entry_null(void *start_addr, size_t block_size) {
-    g_hook = new HookContext(start_addr, block_size);
-    uintptr_t reserved_base = 0;
-    size_t reserved_size = 0;
-    zygiskd::TmpPathBuf tp;
-    g_hook->linker_trace_cleaned =
-        clean_linker_trace(tp.c_str(), 1, 0, true, &reserved_base, &reserved_size);
-    if (reserved_base == reinterpret_cast<uintptr_t>(start_addr) && reserved_size > block_size) {
-        g_hook->block_size = reserved_size;
-    }
-    g_hook->skip_hooking_unloader = true;
-    g_hook->hook_unloader();
-    g_hook->should_unmap = true;
     return true;
 }
 

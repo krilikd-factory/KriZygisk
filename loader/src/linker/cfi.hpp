@@ -47,4 +47,13 @@ int CfiMarkUncheckedRange(uintptr_t shadow_start, uintptr_t shadow_end, uintptr_
 // The shadow must be writable. Returns the number of slots restored.
 int CfiUnmarkRange(uintptr_t shadow_start, uintptr_t shadow_end, uintptr_t base, uint64_t changed);
 
+// The same undo for libzygisk.so itself, right before it unmaps itself from an app: bionic
+// marked its granules unchecked when it was loaded, and they stay so after the linker forgot
+// it (clean_linker_trace keeps them, the hooks still run there). Each slot in the shadow bytes
+// [from, to) that reads kUncheckedShadow goes back to kInvalidShadow, unless `shared` says its
+// granule [lo, hi) also holds another executable mapping (a library next to us that bionic
+// marked the same way). The shadow must be writable there. Returns the number of slots cleared.
+int CfiClearUnchecked(uintptr_t shadow_start, uintptr_t from, uintptr_t to,
+                      bool (*shared)(uintptr_t lo, uintptr_t hi, void *ctx), void *ctx);
+
 }  // namespace linker
