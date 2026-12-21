@@ -402,7 +402,7 @@ RearmResult ZygoteAbiManager::rearm() {
     if (system_server_pid == -1) {
         LOGI("rearm: no running system_server");
     } else if (!any_zygote_was_bare) {
-        LOGI("rearm: zygote was already injected, leaving system_server (pid %d) alone",
+        LOGI("rearm: zygote already injected, system_server %d left alone",
              system_server_pid);
     } else {
         attach_running(system_server_pid, "--system_server", "system_server");

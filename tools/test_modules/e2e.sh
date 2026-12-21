@@ -205,18 +205,16 @@ excl_cfg() {
   sh_ "grep -vE '^(exclude_apps|exclude_unmount|denylist_mode)=' $C > $T/c 2>/dev/null; printf 'exclude_apps=%s\nexclude_unmount=%s\ndenylist_mode=%s\n' $APP $2 $1 >> $T/c; cat $T/c > $C"
   sleep 3
 }
-# What a first install writes. The app's mounts are reverted and its modules still load: the
-# case a module such as zygisk-detach needs, and the one that broke for anyone who moved over
-# from Zygisk Next and excluded Play Store there.
+# What a first install writes. From v4.8 an excluded app loads no module whatever denylist_mode
+# says (a module such as zygisk-detach is kept through the root manager's DenyList instead).
 excl_cfg 2 1
 start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
-expect "excluded app is on the denylist (denylist_mode=2)" '^flags ok 0x[0-9a-f]+ denylist'
-expect "excluded app's module still hooks (denylist_mode=2)" '^plt ok'
-# Mode 1 answers for this list too: reverted mounts and no module at all.
+if [ -z "$LINES" ]; then good "excluded app gets no module (denylist_mode=2)"; else bad "excluded app ran module code under denylist_mode=2"; fi
+# Mode 1: reverted mounts and no module at all, as before.
 excl_cfg 1 1
 start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
 if [ -z "$LINES" ]; then good "excluded app gets no module (denylist_mode=1)"; else bad "excluded app ran module code under denylist_mode=1"; fi
-# exclude_unmount=0 lists an app for no reason but to load no module in it, whatever the mode.
+# exclude_unmount=0: no module, and KriZygisk leaves the app's mounts alone.
 excl_cfg 2 0
 start_app; LINES=$(kzlines); echo "$LINES" | sed 's/^/     /'
 if [ -z "$LINES" ]; then good "excluded app gets no module (exclude_unmount=0)"; else bad "excluded app ran module code with exclude_unmount=0"; fi

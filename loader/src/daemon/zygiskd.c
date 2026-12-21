@@ -1449,15 +1449,14 @@ static bool handle_get_process_flags(int fd) {
             if (zd_rc_changed(lk.result)) invalidate_process_flag_cache();
             if (zd_rc_changed(lk.result) || lk.result.kind == RC_ERROR) write_watcher_status(false);
             if (lk.unmount >= 0) {
+                // v4.8: an app on KriZygisk's own exclusion list never loads a module, whatever
+                // denylist_mode says (v4.5 to v4.7 let mode 2 load them). Where the kernel or
+                // the root manager already reverts the app's mounts (KernelSU kernel_umount,
+                // SUSFS), unmounting was all the list could add, so excluding an app changed
+                // nothing; now it keeps every module out of it. exclude_unmount=1 still adds
+                // KriZygisk's own unmount for apps nothing else unmounts.
                 if (lk.unmount) flags |= PROCESS_ON_DENYLIST;
-                // v4.5: KriZygisk's own exclusion list follows denylist_mode for the module half
-                // of the decision, so one control answers it for both lists. With unmounting on,
-                // modules are skipped only in "unmount and load no module" (mode 1) - a module
-                // such as zygisk-detach has to stay loaded in an app whose root mounts are
-                // reverted, which is what it was before Zygisk Next users switched over.
-                // exclude_unmount=0 lists an app for no reason other than loading no module
-                // there, so that case keeps skipping them whatever the mode says.
-                if (!lk.unmount || mode == DENYLIST_UNMOUNT_SKIP) flags |= PROCESS_EXCLUDED;
+                flags |= PROCESS_EXCLUDED;
             }
         }
     }

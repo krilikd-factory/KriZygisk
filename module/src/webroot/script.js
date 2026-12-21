@@ -31,9 +31,8 @@ const BAD_STATUSES = new Set(["stopped", "exited", "crashed", "not_injected"]);
 // init_agent (upstream, off by default): the resident init bridge instead of tracing init, from
 // the next monitor start (boot).
 // spoof_props (upstream spoof.prop, off by default): spoof-props.sh applies spoof.prop once per boot.
-// exclude_unmount (on): an excluded app's mounts are reverted. Whether it still loads modules
-// follows denylist_mode from v4.5 on, so one control answers it for the DenyList and for this
-// list; exclude_unmount=0 lists an app to load no module there and leaves its mounts alone.
+// exclude_unmount (on): an excluded app's mounts are reverted as well. From v4.8 an excluded app
+// never loads a module, whatever denylist_mode says.
 const TOGGLES = [
   ["anonymous_memory", 0, 0, 1],
   ["custom_linker", 0, 0, 1],
@@ -183,9 +182,9 @@ const I18N = {
     detach_init: "Снимать трассировку после загрузки",
     plt_engine: "Движок PLT-хуков",
     app_exclude: "Исключение приложений",
-    app_exclude_hint: "С отмеченными — как с приложениями из DenyList.",
+    app_exclude_hint: "В отмеченные приложения модули не загружаются.",
     exclude_unmount: "Размонтировать у исключённых",
-    exclude_unmount_hint: "Скрыть монтирования; модули — по режиму",
+    exclude_unmount_hint: "Также скрыть монтирования, если не скрывает ядро",
     search_apps: "Поиск по названию или пакету",
     user_apps: "Пользовательские приложения",
     filter_all: "Все",
@@ -400,9 +399,9 @@ const I18N = {
     detach_init: "Release init after boot",
     plt_engine: "PLT hook engine",
     app_exclude: "App exclusion",
-    app_exclude_hint: "Checked apps are treated like DenyList apps.",
+    app_exclude_hint: "Checked apps load no modules.",
     exclude_unmount: "Unmount for excluded apps",
-    exclude_unmount_hint: "Hide mounts; modules follow the mode",
+    exclude_unmount_hint: "Also hide mounts where the kernel does not",
     search_apps: "Search name or package",
     user_apps: "User apps",
     filter_all: "All",

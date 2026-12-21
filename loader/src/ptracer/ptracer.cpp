@@ -683,7 +683,7 @@ static bool execute_remote_injection(int pid, struct user_regs_struct &regs, con
     std::string resident_bridge;
     if (init_agent) {
         if (find_module_base(map, "libc.so") == nullptr) {
-            LOGW("init has no dynamic libc (static init?): no PLT bridge possible");
+            LOGW("static init: no PLT bridge possible");
             return false;
         }
         const std::string suffix = std::string("/") + init_bridge::kBridgeLibName;
@@ -867,7 +867,7 @@ static bool execute_remote_injection(int pid, struct user_regs_struct &regs, con
         remote_call(pid, regs, injector_entry, (uintptr_t) libc_return_addr, args, &entry_returned);
     }
     if (!entry_returned) {
-        LOGE("the injector's entry function did not return cleanly in process %d", pid);
+        LOGE("entry did not return cleanly in pid %d", pid);
         return false;
     }
 

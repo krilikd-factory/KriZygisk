@@ -379,11 +379,10 @@ static void process_flags_and_shared_cache(void) {
     CHECK(f == (base | F_GRANTED_ROOT), "granted: %#x", f);
     f = zkd_get_process_flags(10088);
     CHECK(f == (base | F_ON_DENYLIST), "denylist: %#x", f);
-    // denylist_mode defaults to 2 ("unmount and load modules"), which the exclusion list follows:
-    // an app listed with exclude_unmount=1 has its mounts reverted and still loads its modules,
-    // so F_EXCLUDED (load none) is not set.
+    // denylist_mode defaults to 2 ("unmount and load modules") for the root manager's list; an
+    // app on KriZygisk's own exclusion list (exclude_unmount=1) is unmounted and loads none.
     f = zkd_get_process_flags(10001);
-    CHECK(f == (base | F_ON_DENYLIST), "excluded: %#x", f);
+    CHECK(f == (base | F_ON_DENYLIST | F_EXCLUDED), "excluded: %#x", f);
     f = zkd_get_process_flags(1000);
     CHECK(f == base, "system: %#x", f);
     int shm = zkd_get_shared_memory_fd();
@@ -396,7 +395,7 @@ static void process_flags_and_shared_cache(void) {
     CHECK((fcntl(shm, F_GETFL) & O_ACCMODE) == O_RDONLY, "the cache handle must be read-only");
     CHECK(mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, shm, 0) == MAP_FAILED);
     bool found;
-    CHECK(shm_flags(shm, 10001, &found) == (base | F_ON_DENYLIST) && found, "cached");
+    CHECK(shm_flags(shm, 10001, &found) == (base | F_ON_DENYLIST | F_EXCLUDED) && found, "cached");
     // A config change: published, the cache cleared, the next answer recomputed.
     char *tmp = join(w.cfgdir, "config.prop.tmp");
     put(tmp, "exclude_apps=com.example.alpha\nexclude_unmount=0\ndenylist_mode=1\n");
@@ -979,7 +978,7 @@ static void daemon_restart_remaps(void) {
     wait_file_has(ws, "last_result=initial", 3000);
     zkd_shm_revalidate();
     uint32_t base = F_WANT_REPORT | F_ROOT_IS_MAGISK;
-    CHECK(zkd_get_process_flags(10001) == (base | F_ON_DENYLIST));
+    CHECK(zkd_get_process_flags(10001) == (base | F_ON_DENYLIST | F_EXCLUDED));
     scope_both(&w, "modA=+10999\nmodB=+10999\n");
     publish();
     CHECK(zkd_no_module_for(10123));

@@ -131,7 +131,7 @@ static void *recv_fds(int sockfd, char *cmsgbuf, size_t bufsz, int cnt, bool *de
     size_t expected_cmsg_len = CMSG_LEN(sizeof(int) * (size_t) cnt);
     if (cmsg->cmsg_level != SOL_SOCKET || cmsg->cmsg_type != SCM_RIGHTS ||
         cmsg->cmsg_len != expected_cmsg_len) {
-        LOGE("recv_fds: bad CMSG header (%d, %d, %zu, want %zu)",
+        LOGE("recv_fds: Invalid CMSG header (level=%d, type=%d, len=%zu, exp_len=%zu)",
              cmsg->cmsg_level, cmsg->cmsg_type, (size_t) cmsg->cmsg_len, expected_cmsg_len);
         close_attached_fds(&msg);
         return NULL;
