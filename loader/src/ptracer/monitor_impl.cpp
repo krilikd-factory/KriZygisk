@@ -206,8 +206,7 @@ void AppMonitor::try_auto_detach_init() {
     }
     if (!zygote_watch_.Watch(zygotes[0]) || !event_loop_.RegisterHandler(zygote_watch_, EPOLLIN)) {
         zygote_watch_.Clear();
-        LOGW("detach_init_after_boot: cannot watch zygote %d (no pidfd), keeping init traced",
-             zygotes[0]);
+        LOGW("detach_init_after_boot: no pidfd for zygote %d, init stays traced", zygotes[0]);
         return;
     }
     LOGI("detach_init_after_boot: releasing init, watching zygote %d for a restart", zygotes[0]);
@@ -1025,7 +1024,7 @@ bool AppMonitor::start_init_agent() {
     pid_t r = 0;
     for (int i = 0; i < 80 && (r = waitpid(child, &status, WNOHANG)) == 0; ++i) usleep(50 * 1000);
     if (r == 0) {
-        LOGW("init_agent: injector still running after 4 s, requesting a cooperative abort");
+        LOGW("init_agent: injector busy for 4 s, asking it to abort");
         kill(child, SIGTERM);
         while ((r = waitpid(child, &status, 0)) == -1 && errno == EINTR) {}
     }

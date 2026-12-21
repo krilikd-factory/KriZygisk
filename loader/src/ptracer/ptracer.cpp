@@ -800,7 +800,7 @@ static bool execute_remote_injection(int pid, struct user_regs_struct &regs, con
         remote_call(pid, regs, (uintptr_t) dlsym_addr, (uintptr_t) libc_return_addr, args);
 
     if (injector_entry == 0) {
-        LOGE("dlsym failed to find the 'entry' symbol in the injected library");
+        LOGE("no 'entry' symbol in the injected library");
         return false;
     }
     LOGI("found injector entry point at address 0x%" PRIxPTR, injector_entry);
@@ -1141,6 +1141,26 @@ bool inject_after_start(int pid, const char *lib_path, TraceMode mode) {
         RemoteMutationGuard() { set_remote_mutation_active(true); }
         ~RemoteMutationGuard() { set_remote_mutation_active(false); }
     } mutation_guard;
+
+    // The process was stopped wherever it happened to be, so its caller-saved FP/SIMD
+    // registers may be live; dlopen and the entry clobber them. Put them back on every way
+    // out (NyaZygisk a5b3a5e). The spawn path stops at the entry point and needs none of this.
+#if defined(__arm__)
+    constexpr uintptr_t kFpSet = 0x400;  // NT_ARM_VFP
+#else
+    constexpr uintptr_t kFpSet = NT_PRFPREG;
+#endif
+    struct FpRegsGuard {
+        int pid;
+        alignas(16) uint8_t buf[1024];
+        struct iovec iov {buf, sizeof(buf)};
+        bool active;
+        explicit FpRegsGuard(int p)
+            : pid(p), active(ptrace(PTRACE_GETREGSET, p, kFpSet, &iov) == 0 && iov.iov_len > 0) {}
+        ~FpRegsGuard() {
+            if (active) ptrace(PTRACE_SETREGSET, pid, kFpSet, &iov);
+        }
+    } fp_guard(pid);
 
     // Defer async signals while executing remote calls so SIGCHLD or ART RT signals
     // do not interrupt dlopen() while holding bionic's g_dl_mutex.

@@ -1289,7 +1289,8 @@ shown to be what the detectors read. Zygote itself keeps libzygisk mapped under 
 | `79e96f0`, harmless seccomp trigger | Taken. The signature syscall is `prctl()` with an option no kernel defines (`0x4E5Axxxx`) instead of `exit_group()`, so a syscall the tracer fails to skip returns -EINVAL instead of ending Zygote, and `tracee_skip_syscall` now reports a refused `NT_ARM_SYSTEM_CALL`/`PTRACE_SET_SYSCALL`. Only kernels that keep the ptrace message (before 5.3) run this path. |
 | `dc95dae`, fdsan across the fork | Taken: fdsan is quiet in the app child from the fork until `sanitize_fds` is done (`android_fdsan_set_error_level`, weak), so closing a stray descriptor a FILE or `unique_fd` owned can no longer abort the child; the fd directory is opened `O_CLOEXEC`. Not taken: unmapping the gfxstats SHM view right after the exclusion decision. App code never sees it (unmapped in `_post`); only modules' pre hooks do. |
 | `2c329fd`, custom linker | Taken: no implicit addend for `GLOB_DAT` on REL ABIs (ARM32), the 40-byte `__ifunc_arg_t` on AArch64, `__riscv_hwprobe` for RISC-V resolvers. |
-| `17486b4`, KernelSU driver | Taken in `daemon/root_impl.c`: the `[ksu_driver]` fd, found in `/proc/self/fd` or got through the `reboot` knock, is made `FD_CLOEXEC`, so companions and whatever else kzd execs no longer inherit it (it showed in their `/proc/<pid>/fd`); a failed probe closes the fd only when the knock opened it. `GET_INFO` tries the 16-byte variant code (`0x80104B02`, SukiSU) before the upstream one. The KernelSU and APatch manager checks (kernel answer, prctl, `user_de/0` owner) match the app id, so the manager in another user counts too. Not taken: the same for Magisk's `packages.list` lookup (about 110 bytes in every ABI's kzd; Magisk users with the manager in a second user are rare). Paid for by shortening seven daemon log lines. |
+| `a5b3a5e`, late remote calls | Taken: `inject_after_start` (init bridge, system_server, a rearmed Zygote: processes stopped wherever they were) saves the FP/SIMD register set (`NT_PRFPREG`, `NT_ARM_VFP` on ARM32) and puts it back on every way out, since dlopen and the entry clobber caller-saved vector registers that may be live there; the ARM32 call clears `CPSR.IT` so a thread stopped inside a Thumb IT block does not start the call conditional. The spawn path stops at the entry point and is unchanged. Not taken yet: forwarding unrelated signals while waiting for SIGSTOP/SIGCONT in the seize/attach paths, failing on a refused `PTRACE_DETACH`, dropping the `inode=0` disk fallback. Paid for by shortening five ptracer/socket log lines. |
+| `17486b4`, KernelSU driver | Taken in `daemon/root_impl.c`: the `[ksu_driver]` fd, found in `/proc/self/fd` or got through the `reboot` knock, is made `FD_CLOEXEC`, so companions and whatever else kzd execs no longer inherit it (it showed in their `/proc/<pid>/fd`); a failed probe closes the fd only when the knock opened it. `GET_INFO` tries the 16-byte variant code (`0x80104B02`, SukiSU) before the upstream one. The KernelSU and APatch manager checks (kernel answer, prctl, `user_de/0` owner) match the app id, so the manager in another user counts too. Not taken: the same for Magisk's `packages.list` lookup (about 110 bytes in every ABI's kzd; Magisk users with the manager in a second user are rare). Paid for by shortening eight daemon log lines. |
 
 Looked at and left for now:
 
@@ -1304,10 +1305,17 @@ Looked at and left for now:
   nsdaemon; KriZygisk cleans in place after `unshare`, and doing that from `setresgid` would give
   webview_zygote and app zygotes namespaces of their own, a topology change for all their
   children. Moot while kernel-level hiding owns unmounting.
-- `be2bc67` (IFUNC order, I-cache flush), `a5b3a5e` (FP/SIMD registers across the injection
-  call), `2763211` (bounded waits), `1e1c684`, `2afadcf`, `1ae0869`, `c674720`:
+- `be2bc67` (IFUNC order, I-cache flush), `2763211` (bounded waits), `1ae0869`, `c674720`, the
+  rest of `a5b3a5e` (above), and `2afadcf` (system_server late injection only: `getgroups`
+  count, libnativehelper fallback, pending exceptions around module callbacks):
   correctness, next in line; each needs room in the size budget (about 30 bytes left on x86_64
   after the ports above).
+- `1e1c684`: keeps the inline or PLT chain when its restore is refused, so `hasActiveHooks()`
+  stays true and the same unhook can be retried. KriZygisk forgets the chain on purpose
+  (`inline_unhook_refused` in `zn_hook_host`): the detour that remains goes through a stub in its
+  own mmap'd slab to the relocated original, nothing in libzygisk, so libzygisk can still unmap;
+  keeping the chain would keep it mapped in every app for the rest of the process. The retarget
+  half (`retargetPltBackendLocked`) has no counterpart here.
 - `71b2320`/`64f2b44` hardened LSPlt fork, `700111a` per-boot abstract sockets: larger, recorded
   for a decision (they conflict with the hook-engine update workflow and the socket security
   model respectively).

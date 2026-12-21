@@ -979,6 +979,9 @@ uintptr_t remote_call(int pid, struct user_regs_struct &regs, uintptr_t func_add
     // Handle Thumb vs ARM mode. The lowest bit of an address indicates Thumb mode.
     // The PC register itself must not have this bit set. It's stored in the CPSR.
     constexpr auto CPSR_T_MASK = 1lu << 5;
+    // A thread stopped inside a Thumb IT block keeps CPSR.IT; the call must not start
+    // conditional (NyaZygisk a5b3a5e).
+    regs.uregs[16] &= ~0x0600FC00lu;
     if ((regs.REG_IP & 1) != 0) {
         // Thumb mode: remove LSB from PC and set T-bit in CPSR
         regs.REG_IP &= ~1;
@@ -1023,8 +1026,7 @@ uintptr_t remote_call(int pid, struct user_regs_struct &regs, uintptr_t func_add
         if (ok) *ok = true;
         return regs.REG_RET;
     } else {
-        LOGE("process stopped unexpectedly after remote call: %s at ip=0x%" PRIXPTR
-             ", expected stop at 0x%" PRIXPTR,
+        LOGE("remote call stopped: %s at ip=0x%" PRIXPTR ", want 0x%" PRIXPTR,
              parse_status(status).c_str(), (uintptr_t) regs.REG_IP, return_addr);
         return 0;
     }
