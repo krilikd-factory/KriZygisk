@@ -11,12 +11,8 @@
 # Only properties the ROM already has are rewritten, and only when the value differs; an absent
 # key is never created and no vbmeta digest is generated. The inherited list names ~45 keys from
 # every vendor; created on a ROM that never sets them (vendor.boot.verifiedbootstate,
-# ro.vendor.boot.*, ro.boot.selinux, sys.oem_unlock_allowed, ro.boot.bootmode, ...) they form
-# the NyaZygisk spoof.prop set itself, which detectors report as "Nyazygisk Detected" (seen on
-# a OnePlus 15, ColorOS 17: the verdict went away with spoof_props=0, all existing keys there
-# already held the listed values, so the created keys were the only writes). Gates, all fail-closed: the
-# switch, no KriZygisk Safe mode boot, sys.boot_completed=1 (the boot-completed stage calls
-# this; nothing waits or polls), resetprop present, one pass per boot (boot_id).
+# ro.vendor.boot.*, ro.boot.selinux, sys.oem_unlock_allowed, ro.boot.bootmode, ...) they are a
+# fabricated set no stock build carries, readable by any app through getprop.
 
 TMP_PATH="${SRP_WORK_DIR:-@WORK_DIRECTORY@}"
 SPOOF_FILE="$TMP_PATH/spoof.prop"
