@@ -1235,3 +1235,17 @@ inherited it. That matches the extra "suspicious library injection" entry seen u
 the `N` verdict may come from this leftover alone. Which check kept the library mapped (solist
 drop vs resident hook state) was not traced. The two snapshots match elsewhere: `Seccomp_filters`
 0 in both, the same count of CFI shadow pages, the same thread count and signal masks.
+
+Normal mode again (v4.8-889, no `debug_bisect`, fresh boot). Zygisk Detector gave the verdict in
+2 of 3 runs. The run without it read "PID 观测不可用" (PID observation unavailable), the same
+line the `P` run showed. Native Check-Eros gave no Nyazygisk entry in either of 2 runs. So the
+verdict is intermittent, and in Zygisk Detector it shows up only when its PID observation is
+available. The single `P` run is therefore not evidence for Zygisk Detector, and its Native
+Check result has to be repeated before it counts. Process snapshots taken while the detectors
+ran show that both use an app zygote (`com.chunqiunativecheck_zygote`,
+`com.chunqiuzygiskdetector_zygote`; Zygisk Detector also runs `:seal`, `:restart` and
+`:activityregular`). The Native Check app zygote's maps, compared with a clean zygote64 (`P`),
+differ only by its own libraries, properties and threads: no libzygisk, memfd or anonymous
+executable mapping. The Zygisk Detector app zygote has two anonymous r-x mappings (1.6 MiB and
+4 KiB) next to its own `base.apk` code; with no `P` snapshot of it there is no telling yet
+whether they are its own.
