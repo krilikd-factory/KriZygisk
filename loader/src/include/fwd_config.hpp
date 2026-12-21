@@ -37,10 +37,14 @@ inline constexpr uint32_t kEngineLsplt = 2;
 //   F  list open descriptors through /proc/self/task/<tid>/fd instead of /proc/self/fd
 //   J  leave the Zygote natives as they are in a leaf app child (no RegisterNatives there)
 //   C  leave the linker's load/unload counters as they are
+//   N  null injection: Zygote gets libzygisk, drops it from the linker and unmaps it at the
+//      first VM thread, with no Zygote hook, no JNI hook and no module (Zygisk is off)
 inline constexpr uint32_t kBisectFdTask = 1u << 5;
 inline constexpr uint32_t kBisectNoJniRestore = 1u << 6;
 inline constexpr uint32_t kBisectNoCounters = 1u << 7;
-inline constexpr uint32_t kBisectMask = kBisectFdTask | kBisectNoJniRestore | kBisectNoCounters;
+inline constexpr uint32_t kBisectNullInject = 1u << 8;
+inline constexpr uint32_t kBisectMask =
+    kBisectFdTask | kBisectNoJniRestore | kBisectNoCounters | kBisectNullInject;
 
 inline constexpr uint32_t bisect_from_letters(const char *s) {
     uint32_t bits = 0;
@@ -49,13 +53,14 @@ inline constexpr uint32_t bisect_from_letters(const char *s) {
             case 'F': case 'f': bits |= kBisectFdTask; break;
             case 'J': case 'j': bits |= kBisectNoJniRestore; break;
             case 'C': case 'c': bits |= kBisectNoCounters; break;
+            case 'N': case 'n': bits |= kBisectNullInject; break;
             default: break;
         }
     }
     return bits;
 }
 
-static_assert(bisect_from_letters("FJC") == kBisectMask);
+static_assert(bisect_from_letters("FJCN") == kBisectMask);
 static_assert(bisect_from_letters("j") == kBisectNoJniRestore);
 static_assert(bisect_from_letters("") == 0 && bisect_from_letters("x0") == 0);
 static_assert((kBisectMask & (kSentinelMask | kEngineMask | kAnonMem | kCustomLinker | kMemfdCover)) == 0);

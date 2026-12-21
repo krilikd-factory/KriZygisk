@@ -1192,6 +1192,15 @@ applies it. There is no WebUI switch: this is for diagnosis only.
 | `F` | `fork_pre` and `sanitize_fds` walk the main thread's `/proc/self/task/<tid>/fd` instead of `/proc/self/fd` (the same table). | The first open of `/proc/self/fd` creates that procfs inode in the child before the app runs any code, so its times date from the fork. NyaZygisk already moved its mountinfo read to the thread entry for this reason. |
 | `J` | A leaf app child does not call `RegisterNatives` to put the Zygote natives back (a child zygote always does). | The only write into ART method state in an excluded app. The entries left behind point into the unmapped library and are never reached: a leaf app never calls them. |
 | `C` | The linker's `g_module_load_counter`/`g_module_unload_counter` are left as they are. | `dl_iterate_phdr` reports them as `dlpi_adds`/`dlpi_subs`, readable by any app. |
+| `N` | Null injection: Zygote gets libzygisk, which drops itself from the linker, hooks only `pthread_attr_setstacksize` in libart and unmaps itself at the first VM thread Zygote's main thread starts. No Zygote, fork or JNI hook, no module: Zygisk is off for the whole boot. | Splits "the injection and its cleanup" from "everything the hooks do". If the verdict stays with `N`, no hook and no app-child step is the cause. |
 
 `memfd_cover=0` (already in config.prop) is the fourth step in the same test plan. Built here and
-checked to compile, with `static_assert`s on the letter parsing. Not tested on a device yet.
+checked to compile, with `static_assert`s on the letter parsing.
+
+The monitor also writes what it forwarded to `<work>/fwd_config.status` (`word=0x... bisect=0x...
+time=...`, root-only, rewritten at every injection). On the OnePlus 15 neither a logcat dump nor a
+`logcat -f` started from `service.d` at boot held a single `kzcore64` line, so the forwarded word
+could not be read back from logcat there; the file is the check that does not depend on the ROM's
+log policy. The first device run (`debug_bisect=FJC`, `memfd_cover=0`) still showed the verdict in
+both detectors, but a procfs-ctime check on a fresh Settings process did not show `F` taking
+effect, so that run is not counted until the status file confirms the switches reached Zygote.

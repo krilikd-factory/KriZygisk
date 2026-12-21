@@ -21,6 +21,8 @@ struct mount_info {
 };
 
 bool hook_entry(void *start_addr, size_t block_size);
+// debug_bisect N: inject, clean up and unmap at Zygote's first VM thread, with no hook.
+bool hook_entry_null(void *start_addr, size_t block_size);
 
 void hookJniNativeMethods(JNIEnv *env, const char *clz, JNINativeMethod *methods, int numMethods);
 

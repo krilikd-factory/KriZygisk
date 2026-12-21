@@ -735,6 +735,26 @@ bool hook_entry(void *start_addr, size_t block_size) {
     return true;
 }
 
+// debug_bisect N: what injection alone leaves in Zygote. libzygisk is dropped from the linker as
+// usual and the only hook is the unloader in libart, armed at once: the first VM thread Zygote's
+// main thread starts restores libart and unmaps us. No Zygote, JNI or fork hook, no module, so
+// every app forks from a Zygote that only went through the injection and its cleanup.
+bool hook_entry_null(void *start_addr, size_t block_size) {
+    g_hook = new HookContext(start_addr, block_size);
+    uintptr_t reserved_base = 0;
+    size_t reserved_size = 0;
+    zygiskd::TmpPathBuf tp;
+    g_hook->linker_trace_cleaned =
+        clean_linker_trace(tp.c_str(), 1, 0, true, &reserved_base, &reserved_size);
+    if (reserved_base == reinterpret_cast<uintptr_t>(start_addr) && reserved_size > block_size) {
+        g_hook->block_size = reserved_size;
+    }
+    g_hook->skip_hooking_unloader = true;
+    g_hook->hook_unloader();
+    g_hook->should_unmap = true;
+    return true;
+}
+
 void hookJniNativeMethods(JNIEnv *env, const char *clz, JNINativeMethod *methods, int numMethods) {
     if (env == nullptr || clz == nullptr || methods == nullptr || numMethods <= 0) return;
     hook_jni_methods_impl(env, clz, {methods, static_cast<size_t>(numMethods)});

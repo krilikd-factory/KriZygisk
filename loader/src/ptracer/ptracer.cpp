@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -75,6 +76,21 @@ bool read_local_config_value(const char *key, std::string &out) {
 // zygote / system_server (and their forks) never open config.prop themselves -- the root ptracer
 // is the only reader (NyaZygisk v2.7-460). Returns 0 when config.prop cannot be read, which
 // leaves the injector to read the file itself, i.e. the previous behaviour.
+// What the last injection was handed, in the root-only work directory: logcat on some ROMs
+// drops INFO lines, so this is how a device check reads the forwarded switches back.
+static void write_forwarded_status(uint32_t bits) {
+    const std::string path = zygiskd::GetTmpPath() + "/fwd_config.status";
+    int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    char line[96];
+    const int n = snprintf(line, sizeof(line), "word=0x%08x bisect=0x%x time=%ld\n",
+                           static_cast<unsigned>(bits),
+                           static_cast<unsigned>(bits & fwd_config::kBisectMask),
+                           static_cast<long>(time(nullptr)));
+    if (n > 0) (void) !write(fd, line, static_cast<size_t>(n));
+    close(fd);
+}
+
 uint32_t encode_forwarded_config() {
     const std::string path = zygiskd::GetTmpPath() + "/config.prop";
     if (access(path.c_str(), R_OK) != 0) return 0;
@@ -99,6 +115,7 @@ uint32_t encode_forwarded_config() {
         LOGI("debug_bisect=%s forwarded as 0x%x", v.c_str(),
              static_cast<unsigned>(bits & fwd_config::kBisectMask));
     }
+    write_forwarded_status(bits);
     return bits;
 }
 
