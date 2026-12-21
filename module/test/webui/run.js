@@ -611,14 +611,14 @@ async function open(browser, opt) {
         const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; };
         const row = (id) => { const e = document.getElementById(id), r = e.parentElement; const cs = getComputedStyle(r); const b = r.getBoundingClientRect();
           return box(e).join() === [Math.round(b.left + parseFloat(cs.paddingLeft)), Math.round(b.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight))].join(); };
-        return { seg: row('plt-engine-select') && row('denylist-mode-select'), hero: ['v-set-engine', 'v-set-deny', 'v-set-protect'].map((id) => document.getElementById(id).textContent).join('|'),
+        return { seg: row('plt-engine-select') && row('denylist-mode-select'), hero: [document.querySelector('#plt-engine-select [aria-pressed="true"]').textContent, document.querySelector('#denylist-mode-select [aria-pressed="true"]').textContent, document.querySelectorAll('#view-settings input[type=checkbox]:checked').length].join('|'),
           hints: [...document.querySelectorAll('#view-settings .slim .hint')].map((h) => h.textContent && h.closest('label').title === h.textContent).join() };
       });
-      const want = lang === 'ru' ? 'LSPlt|Без модулей|2 из 4 вкл.' : 'LSPlt|No modules|2 of 4 on';
-      ok(s1.seg && s1.hero === want && s1.hints === 'true,true,true,true', `Settings (${lang}): full-width segments, hero rows, a hint under each switch ` + JSON.stringify(s1));
+      const want = lang === 'ru' ? 'LSPlt|Без модулей|2' : 'LSPlt|No modules|2';
+      ok(s1.seg && s1.hero === want && s1.hints === 'true,true,true,true', `Settings (${lang}): full-width segments, the selected choices, a hint under each switch ` + JSON.stringify(s1));
       await p.click('label[for="anonymous-memory"] .switch'); await p.waitForTimeout(150);
-      const after = await p.evaluate(() => document.getElementById('v-set-protect').textContent);
-      ok(after === (lang === 'ru' ? '1 из 4 вкл.' : '1 of 4 on'), `Settings (${lang}): the count follows a switch ` + after);
+      const after = await p.evaluate(() => document.querySelectorAll('#view-settings input[type=checkbox]:checked').length);
+      ok(after === 1, `Settings (${lang}): a switch follows a tap ` + after);
       await p.click('.tabbar button[data-tab="device"]');
       const d = await p.evaluate(() => {
         const cells = (id) => [...document.querySelectorAll(`#${id} > div`)].map((c) => c.querySelector('b').textContent + (c.querySelector('b').dataset.tone || '') + '/' + c.querySelector('span').textContent).join(' ');
@@ -1034,8 +1034,8 @@ async function open(browser, opt) {
     }
   }
 
-  // ---- owner 03.12: the top cards of Overview, Settings and Device are one size (the Settings
-  // card's height on the owner's screen), in both languages and on taller phones too.
+  // ---- owner 21.12 (v4.8, more minimal): Overview keeps its status card; Settings and Device
+  // open with a plain page title (one line, or two on Device with the SDK line), as Apps does.
   for (const [w, h] of [[412, 830], [393, 850], [412, 915]]) for (const lang of ['ru', 'en']) {
     const { p, ctx, errs } = await open(browser, { width: w, height: h, storage: { 'krizygisk.lang': lang }, wait: 400 });
     const hs = [];
@@ -1043,7 +1043,7 @@ async function open(browser, opt) {
       await p.click(`.tabbar button[data-tab="${tab}"]`); await p.waitForTimeout(120);
       hs.push(await p.evaluate((t) => document.querySelector(`#view-${t} .hero`).getBoundingClientRect().height, tab));
     }
-    ok(Math.max(...hs) - Math.min(...hs) <= 1.5 && !errs.length, `top cards one size ${w}x${h} ${lang}: ${hs.map(Math.round)} ${errs}`);
+    ok(hs[0] >= 150 && hs[1] <= 60 && hs[2] <= 80 && !errs.length, `status card and plain page titles ${w}x${h} ${lang}: ${hs.map(Math.round)} ${errs}`);
     await ctx.close();
   }
 

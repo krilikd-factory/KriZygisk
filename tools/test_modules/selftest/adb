@@ -46,17 +46,13 @@ case "$c" in
   *"DELETE FROM denylist"*) rm -f "$ST/deny" ;;
   *"printf 'exclude_apps="*)
     # e2e.sh prints exclude_apps, exclude_unmount and denylist_mode in that order, so the last
-    # two arguments of its printf are the pair the v4.5 exclusion rule reads.
+    # two arguments of its printf are that pair (the fake device only needs to know it is set).
     printf '%s\n' "$c" | sed -n "s/.*printf 'exclude_apps=[^']*' *[^ ]* *\([^ ]*\) *\([^ ]*\).*/\1 \2/p" > "$ST/excl" ;;
   *"config.prop.bak"*) rm -f "$ST/excl" ;;
   "am start -W -n "*)
     [ -f "$ST/broken" ] && exit 0
-    if [ -f "$ST/excl" ]; then
-      read -r fake_unmount fake_mode < "$ST/excl"
-      # An excluded app keeps its modules only where its mounts are reverted (exclude_unmount=1)
-      # and the mode loads modules on the DenyList (denylist_mode=2); otherwise nothing loads.
-      [ "$fake_unmount" = 1 ] && [ "$fake_mode" = 2 ] || exit 0
-      log "flags ok 0x2 denylist"
+    # From v4.8 an excluded app loads no module, whatever exclude_unmount and denylist_mode say.
+    if [ -f "$ST/excl" ]; then exit 0
     elif [ -f "$ST/deny" ]; then log "flags ok 0x2 denylist"
     else log "flags ok 0x0"; fi
     log "companion ok uid=0"; log "fd ok exempt=1"; log "jni ok getUidForName=4243"
