@@ -265,7 +265,9 @@ DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) 
             g_hook->should_unmap = false;
         }
         if (g_hook->should_spoof_maps && g_hook->anonymous_memory_enabled) {
-            spoof_module_maps(true);
+            spoof_module_maps(g_hook->module_map_identity.data(),
+                              g_hook->module_map_identity.size(),
+                              /*clear_write_permission=*/true);
         }
         if (!g_hook->should_unmap && g_hook->anonymous_memory_enabled) {
             // Anonymize our own mappings regardless of should_spoof_maps: we stay

@@ -377,6 +377,10 @@ struct HookContext {
     uint8_t map_scans_left = 2; // full rescans still to come before the cache is trimmed
     std::vector<std::tuple<dev_t, ino_t, const char *, void **>> plt_backup;
     std::vector<mount_info> zygote_traces;
+    // dev:inode of each module memfd (or unlinked fallback file) this process loaded, captured
+    // while the descriptor was open in run_modules_pre. spoof_module_maps anonymizes exactly
+    // these mappings by identity, so the daemon's memfd name need not be a fixed, public string.
+    std::vector<MapIdentity> module_map_identity;
 
     HookContext(void *start_addr, size_t block_size);
 

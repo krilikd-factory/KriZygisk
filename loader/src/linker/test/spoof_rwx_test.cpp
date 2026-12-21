@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -114,6 +115,10 @@ int main() {
     // file-backed path) maps a module's segments — spoof_virtual_maps only matches
     // private mappings (private_only=true), same as a MAP_SHARED memfd never would be.
     void* module_map = mmap(nullptr, pg, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE, memfd, 0);
+    // Capture the memfd's dev:inode while the descriptor is open: this is what the loader does
+    // in run_modules_pre, and what spoof_module_maps now matches on (not the "/memfd:<name>").
+    struct stat module_st{};
+    (void) fstat(memfd, &module_st);
     close(memfd);
     if (module_map == MAP_FAILED) {
         printf("module mmap failed\n");
@@ -136,6 +141,8 @@ int main() {
         return 2;
     }
     void* fallback_map = mmap(nullptr, pg, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE, fb_fd, 0);
+    struct stat fallback_st{};
+    (void) fstat(fb_fd, &fallback_st);
     close(fb_fd);
     if (fallback_map == MAP_FAILED) {
         printf("fallback mmap failed\n");
@@ -189,7 +196,13 @@ int main() {
            CurrentProt(reinterpret_cast<uintptr_t>(other_map)),
            CurrentProt(reinterpret_cast<uintptr_t>(jit_map)));
 
-    spoof_module_maps(/*clear_write_permission=*/true);
+    // Match exactly our two module mappings by the identities captured above. other_map (anonymous,
+    // no inode) and jit_map (a different inode) are deliberately not in the list, so the write-bit
+    // clear cannot reach them — the scoping the former whole-maps RWX rescan got wrong.
+    const MapIdentity ids[] = {
+        {static_cast<dev_t>(module_st.st_dev), static_cast<ino_t>(module_st.st_ino)},
+        {static_cast<dev_t>(fallback_st.st_dev), static_cast<ino_t>(fallback_st.st_ino)}};
+    spoof_module_maps(ids, sizeof(ids) / sizeof(ids[0]), /*clear_write_permission=*/true);
 
     int module_prot = CurrentProt(reinterpret_cast<uintptr_t>(module_map));
     int fallback_prot = CurrentProt(reinterpret_cast<uintptr_t>(fallback_map));

@@ -32,10 +32,21 @@
 #define IPC_IO_TIMEOUT_MS 3000
 #define COMPANION_HANDSHAKE_TIMEOUT_MS 5000
 #define DAEMON_THREAD_STACK (256 * 1024)
-// memfd names of the libraries handed to the loader; the loader scrubs /proc/<pid>/maps by
-// the same strings (loader/src/include/zkd_misc.h, ZKD_*_MEMFD_NAME).
-#define ZYGISK_MODULE_MEMFD_NAME "app-code-cache"
-#define ZN_MODULE_MEMFD_NAME "native-code-cache"
+// memfd names of the libraries handed to the loader. These are no longer fixed strings: the
+// loader anonymizes the module mappings by dev:inode (loader/src/injector/clean.cpp,
+// spoof_module_maps), not by a compiled-in "/memfd:<name>" needle, so the daemon gives each
+// memfd a per-boot name built once at start (set_module_memfd_names). The repository is public,
+// so a fixed name here is itself a fork-specific string a detector can read off the source and
+// scan for in /proc/<pid>/maps (the 春秋 Native Check-Eros method; see UPSTREAM.md "Fingerprint
+// divergence"); a per-boot name removes that equality. The ART "<x>-code-cache" family shape is
+// kept, and the cover memfd stays the literal "jit-cache" (zkd_misc.h) because it must match
+// ART's own JIT cache. The names only ever label the mapping; nothing matches them.
+#define MODULE_MEMFD_NAME_SUFFIX "-code-cache"
+#define MODULE_MEMFD_NAME_MAX 32
+static char g_zygisk_module_memfd_name[MODULE_MEMFD_NAME_MAX];
+static char g_zn_module_memfd_name[MODULE_MEMFD_NAME_MAX];
+#define ZYGISK_MODULE_MEMFD_NAME g_zygisk_module_memfd_name
+#define ZN_MODULE_MEMFD_NAME g_zn_module_memfd_name
 #define SHM_MEMFD_NAME "gfxstats-shm"
 
 // Controller (monitor) message codes.
@@ -351,6 +362,52 @@ static void cache_process_flags(uint32_t uid, uint32_t flags, uint64_t generatio
 
 static int memfd(const char *name) {
     return (int) syscall(__NR_memfd_create, name, MFD_CLOEXEC | MFD_ALLOW_SEALING);
+}
+
+// Fill `out` with a per-boot module memfd name "<token><suffix>" (see the MODULE_MEMFD_NAME
+// block near the top). The token is eight lowercase base32 characters from the kernel RNG; if
+// /dev/urandom cannot be read, a clock+pid mix is used, which is still not a fixed string
+// across boots. The name only labels the mapping - the loader matches by dev:inode - so this
+// needs no coordination with the loader and may differ between a daemon restart and an older
+// resident injector without breaking the scrub.
+static void make_module_memfd_name(char *out, size_t out_sz) {
+    static const char b32[] = "abcdefghijklmnopqrstuvwxyz234567";
+    unsigned char rnd[8];
+    bool got = false;
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        size_t off = 0;
+        while (off < sizeof(rnd)) {
+            ssize_t r = read(fd, rnd + off, sizeof(rnd) - off);
+            if (r > 0) {
+                off += (size_t) r;
+            } else if (r < 0 && errno == EINTR) {
+                continue;
+            } else {
+                break;
+            }
+        }
+        got = off == sizeof(rnd);
+        close(fd);
+    }
+    if (!got) {
+        // 64-bit so the i*7 shift (up to 49) is defined on 32-bit ABIs, where long is 32-bit.
+        unsigned long long mix = (unsigned long long) time(NULL) ^
+                                 ((unsigned long long) getpid() << 16) ^
+                                 (unsigned long long) (uintptr_t) out;
+        for (size_t i = 0; i < sizeof(rnd); i++) rnd[i] = (unsigned char) (mix >> (i * 7));
+    }
+    char token[sizeof(rnd) + 1];
+    for (size_t i = 0; i < sizeof(rnd); i++) token[i] = b32[rnd[i] & 31];
+    token[sizeof(rnd)] = '\0';
+    snprintf(out, out_sz, "%s%s", token, MODULE_MEMFD_NAME_SUFFIX);
+}
+
+// Chosen once per daemon start. The two names differ so the Zygisk and ZN module mappings do
+// not share a token, matching the pre-randomization behaviour of two distinct names.
+static void set_module_memfd_names(void) {
+    make_module_memfd_name(g_zygisk_module_memfd_name, sizeof(g_zygisk_module_memfd_name));
+    make_module_memfd_name(g_zn_module_memfd_name, sizeof(g_zn_module_memfd_name));
 }
 
 static bool initialize_shared_memory(void) {
@@ -2102,6 +2159,9 @@ static bool initialize_globals(const char *tmp_path, const char *self_exe) {
     }
     g_tmp = xstrdup(tmp_path);
     g_self_exe = self_exe ? xstrdup(self_exe) : NULL;
+    // Per-boot names for the module memfds; the loader matches those mappings by dev:inode, so
+    // the names carry no fixed, public fork-specific string into an injected app's /proc/maps.
+    set_module_memfd_names();
     // Single instance per ABI is enforced by the control socket itself: zd_unix_listener probes
     // whether the socket is already served and refuses to bind over a live one. A lock file held
     // for the daemon's lifetime (the former flock) is avoided on purpose - it would list the

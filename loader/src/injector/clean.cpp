@@ -915,10 +915,13 @@ int spoof_loaded_object_maps(uintptr_t address, bool private_only) {
     return done;
 }
 
-int spoof_fd_maps(int fd, bool private_only) {
-    struct stat st{};
-    if (fd < 0 || fstat(fd, &st) != 0) return 0;
-
+// Anonymize this process's mappings of one dev:inode. Shared by spoof_fd_maps (identity read
+// from a live descriptor) and spoof_module_maps (identities captured at load). A module memfd's
+// mapping keeps its dev:inode in /proc/<pid>/maps after the descriptor is closed and the name
+// turns "(deleted)", so matching on identity needs no compiled-in name and survives a per-boot
+// or cross-version memfd name.
+static int anonymize_by_identity(dev_t dev, ino_t ino, bool private_only,
+                                 bool clear_write_permission) {
     MapRange ranges[64];
     int nr = 0;
     FILE *fp = fopen("/proc/self/maps", "re");
@@ -932,8 +935,7 @@ int spoof_fd_maps(int fd, bool private_only) {
         if (sscanf(line, "%lx-%lx %4s %*s %x:%x %lu", &start, &end, perms,
                    &dev_major, &dev_minor, &inode) != 6)
             continue;
-        if (makedev(dev_major, dev_minor) != st.st_dev ||
-            static_cast<ino_t>(inode) != st.st_ino)
+        if (makedev(dev_major, dev_minor) != dev || static_cast<ino_t>(inode) != ino)
             continue;
         if (private_only && perms[3] != 'p')
             continue;
@@ -944,8 +946,18 @@ int spoof_fd_maps(int fd, bool private_only) {
     }
     fclose(fp);
 
-    int done = anonymize_ranges(ranges, nr);
-    LOGV("maps-spoof: anonymized %d/%d segment(s) for fd=%d", done, nr, fd);
+    // Scrub::kHeader, never kHeaderAndPhdrs: a module's soinfo can still be live and
+    // dl_iterate_phdr would hand a walker its zeroed program headers (same choice the former
+    // name-based path made through spoof_virtual_maps with scrub_phdrs=false).
+    return anonymize_ranges(ranges, nr, clear_write_permission, Scrub::kHeader);
+}
+
+int spoof_fd_maps(int fd, bool private_only) {
+    struct stat st{};
+    if (fd < 0 || fstat(fd, &st) != 0) return 0;
+    int done = anonymize_by_identity(st.st_dev, st.st_ino, private_only,
+                                     /*clear_write_permission=*/false);
+    LOGV("maps-spoof: anonymized %d segment(s) for fd=%d", done, fd);
     return done;
 }
 
@@ -978,22 +990,26 @@ int spoof_virtual_maps(const char *path_substr, bool private_only, bool clear_wr
 }
 
 
-void spoof_module_maps(bool clear_write_permission) {
-    // clear_write_permission is forwarded straight into the same anonymize pass that already
-    // matched these paths, so the write bit is only ever dropped from a range we just verified
-    // is actually one of our module's own (memfd-derived) mappings — never from a fresh,
-    // unscoped /proc/self/maps rescan for "any RWX entry", which would also catch other
-    // subsystems' legitimate RWX mappings that happen to exist in this process (ART's JIT
-    // cache, a GPU shader compiler cache, ...) and have nothing to do with our module.
-    // The needles are the full "/memfd:<name>" prefixes of the names zygiskd gives module
-    // memfds (zkd_misc.h); the old "zygisk-module"/"zn-module"/"jit-cache-zygisk" names are
-    // gone because daemon and loader always ship and start together. On kernels without
-    // memfd_create the daemon hands out unlinked work-directory files instead; their
-    // "/.<name>." paths are scrubbed the same way (NyaZygisk c624e58).
-    constexpr std::array paths{kZygiskModuleMapsPrefix, kZnModuleMapsPrefix,
-                               kZygiskModuleFallbackMapsPrefix, kZnModuleFallbackMapsPrefix};
-    for (const char *path : paths) {
-        spoof_virtual_maps(path, /*private_only=*/true, clear_write_permission);
+void spoof_module_maps(const MapIdentity *ids, size_t count, bool clear_write_permission) {
+    // Match our module mappings by the dev:inode captured when each module was loaded
+    // (HookContext::module_map_identity), not by a compiled-in "/memfd:<name>" needle. The
+    // daemon gives these memfds a per-boot name (zygiskd.c), so there is no fixed, public,
+    // fork-specific string in /proc/<pid>/maps for a detector to key on; the identity is the
+    // same whatever the daemon called the memfd, which also keeps the scrub correct when a hot
+    // install leaves an older Zygote's injector resident over a newer daemon. On kernels
+    // without memfd_create the daemon hands out an unlinked work-directory file instead; its
+    // mapping carries the same dev:inode, so this one path covers it too (NyaZygisk c624e58),
+    // and the former "/.<name>." fallback needle is no longer needed.
+    //
+    // clear_write_permission is forwarded straight into the same anonymize pass that matched
+    // these identities, so the write bit is only ever dropped from a range we just verified is
+    // one of our module's own (memfd-derived) mappings — never from a fresh, unscoped
+    // /proc/self/maps rescan for "any RWX entry", which would also catch other subsystems'
+    // legitimate RWX mappings (ART's JIT cache, a GPU shader compiler cache, ...).
+    if (ids == nullptr) return;
+    for (size_t i = 0; i < count; ++i) {
+        anonymize_by_identity(ids[i].dev, ids[i].ino, /*private_only=*/true,
+                              clear_write_permission);
     }
 }
 

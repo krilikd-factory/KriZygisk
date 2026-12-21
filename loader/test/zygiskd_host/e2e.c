@@ -293,7 +293,12 @@ static void read_modules_memfd_sealed(void) {
     ssize_t r = readlink(p, l, sizeof(l) - 1);
     CHECK(r > 0);
     l[r] = '\0';
-    CHECK(strcmp(l, "/memfd:app-code-cache (deleted)") == 0, "%s", l);
+    // The memfd name is per-boot (zygiskd.c set_module_memfd_names): the loader matches these
+    // mappings by dev:inode, so there is no fixed public string. Check the shape only.
+    const char *memfd_tail = "-code-cache (deleted)";
+    CHECK(strncmp(l, "/memfd:", 7) == 0 && r >= (ssize_t) strlen(memfd_tail) &&
+              strcmp(l + r - strlen(memfd_tail), memfd_tail) == 0,
+          "%s", l);
     int seals = fcntl(m[0].memfd, F_GET_SEALS);
     CHECK(seals == (F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE), "seals %#x", seals);
     size_t ln;
@@ -325,9 +330,11 @@ static void read_modules_no_memfd_fallback(void) {
     ssize_t r = readlink(p, l, sizeof(l) - 1);
     CHECK(r > 0);
     l[r] = '\0';
-    char *want = xasprintf("%s/.app-code-cache.", w.work);
+    // Per-boot name: "<work>/.<token>-code-cache.XXXXXX (deleted)" (zygiskd.c library_tmpfile).
+    char *want = xasprintf("%s/.", w.work);
     const char *tail = " (deleted)";
-    CHECK(strncmp(l, want, strlen(want)) == 0 && (size_t) r > strlen(tail) && strcmp(l + r - strlen(tail), tail) == 0,
+    CHECK(strncmp(l, want, strlen(want)) == 0 && strstr(l, "-code-cache.") != NULL &&
+              (size_t) r > strlen(tail) && strcmp(l + r - strlen(tail), tail) == 0,
           "%s", l);
     size_t ln;
     char *lib = read_file(w.lib, &ln, 0, NULL);
@@ -711,7 +718,11 @@ static void zn_plan_and_report(void) {
     snprintf(p, sizeof(p), "/proc/self/fd/%d", plan[0].lib_fd);
     ssize_t r = readlink(p, l, sizeof(l) - 1);
     l[r > 0 ? r : 0] = '\0';
-    CHECK(strcmp(l, "/memfd:native-code-cache (deleted)") == 0, "%s", l);
+    // Per-boot ZN memfd name; matched by dev:inode, shape-checked here (see read_modules above).
+    const char *zn_tail = "-code-cache (deleted)";
+    CHECK(strncmp(l, "/memfd:", 7) == 0 && r >= (ssize_t) strlen(zn_tail) &&
+              strcmp(l + r - strlen(zn_tail), zn_tail) == 0,
+          "%s", l);
     zkd_free_zn_plan(plan, n, true);
     CHECK(zkd_get_zn_plan("surfaceflinger", 14, "/system/bin/surfaceflinger", 26, 1, &plan) == 0);
     zkd_report_zn_module(canon, strlen(canon), true);
