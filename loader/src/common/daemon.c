@@ -54,7 +54,9 @@ static struct zkd_scope_key g_sock_key;
 // process mid-specialize) hung forever on read()/recvmsg(), since plain blocking
 // sockets have no deadline of their own.
 #define DAEMON_IO_TIMEOUT_MS 3000
-#define BROKER_ACK_TIMEOUT_MS 5000
+// Longer than the daemon waits for a new companion (5 s): one that starts slowly still arrives.
+#define COMPANION_ACK_TIMEOUT_MS 7000
+#define RESTART_ACK_TIMEOUT_MS 8000
 
 static void close_keep_errno(int fd) {
     if (fd < 0) return;
@@ -355,6 +357,7 @@ size_t zkd_read_modules(uint32_t uid, struct zkd_module **out) {
 // After a successful handshake the socket belongs to the module's own companion protocol,
 // which may legitimately block far longer than the daemon handshake timeout.
 static int handed_over_or_closed(int fd) {
+    set_socket_timeout(fd, COMPANION_ACK_TIMEOUT_MS);
     if (zkd_read_u8(fd) == 1) {
         set_socket_timeout(fd, 0);
         return fd;
@@ -423,7 +426,6 @@ int zkd_connect_zn_companion_via_broker(int broker_fd) {
 
     // Wait for the companion process to write its 1-byte readiness ack before
     // handing the stream to the module unconstrained by our handshake timeout.
-    set_socket_timeout(sv[0], BROKER_ACK_TIMEOUT_MS);
     return handed_over_or_closed(sv[0]);
 }
 
@@ -554,7 +556,10 @@ void zkd_zygote_restart(void) {
         }
         return;
     }
-    if (!zkd_write_u8(fd, ZKD_ZYGOTE_RESTART)) {
+    // Zygote runs on only when the daemon has swapped the module set: an app that read the old
+    // list would ask for a companion by an index of the new one.
+    set_socket_timeout(fd, RESTART_ACK_TIMEOUT_MS);
+    if (!zkd_write_u8(fd, ZKD_ZYGOTE_RESTART) || zkd_read_u8(fd) != 1) {
         PLOGE("request ZygoteRestart");
     }
     close_keep_errno(fd);

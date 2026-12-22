@@ -259,9 +259,10 @@ bool loadModulesFromBootstrapFd(int boot_fd) {
             break;
     }
     if (system_loaded > 0) {
-        // A staged file records ".../zn_libs/..." as its path, a memfd the memfd name.
+        // A staged file records ".../zn_libs/..." as its path, a memfd the memfd name; a set can
+        // hold both.
         bool dropped = Linker::dropSoPath(kZnModuleMemfdName, true, nullptr, nullptr);
-        if (!dropped) dropped = Linker::dropSoPath("/zn_libs/", true, nullptr, nullptr);
+        dropped |= Linker::dropSoPath("/zn_libs/", true, nullptr, nullptr);
         Linker::resetCounters(system_loaded, dropped ? system_loaded : system_unloaded);
     }
     return true;

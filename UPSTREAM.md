@@ -1332,6 +1332,13 @@ Second pass (2026-12-22, through `c30d9e3`; bionic and KernelSU-Next read in sou
 - `f2bedbc`: `FD_CLOEXEC` on the companion's control socket. `2d3c961`: longer rearm answer wait.
   `ea1bfdb`: a dead daemon that is not reaped yet. `2afadcf`: pending exceptions around the module
   callbacks of a late system_server start. `3ee3b6e`: the LKM pending mark is flushed first.
+- `3e01af9` (through `d647123`, v2.7.2): the daemon answers ZygoteRestart when it is done and
+  rescans run one at a time. The `zn_modules_state` write was already under its lock.
+- `2951eb8`: RequestCompanionSocket from root and system only; 7 s for a companion's answer. Not
+  the ZN `conn_id` tokens: no app domain can connect to the socket (`sepolicy.rule`), and a native
+  service that dropped its uid would need them handed over.
+- `d84c4e6`: both names of ZN libraries leave the solist. Its `sockcreate` around the HyperOS
+  broker is left: no such device here to check it on. `5e05daf`: this tree never had the bug.
 - `43d3c01` (`ksu` memfd_file rules): not needed, KernelSU-Next grants them itself (`selinux/rules.c`).
 - Left: `a5b3a5e`'s on-disk ELF with another inode (overlayfs reports other inodes than maps; the
   dynamic-symbol fallback would lose `.symtab`-only linker symbols), `2763211`/`d382eca` (before

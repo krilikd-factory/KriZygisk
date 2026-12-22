@@ -715,6 +715,7 @@ static void untrusted_peer_is_refused(void) {
         close(fd);
         CHECK(zkd_get_shared_memory_fd() < 0);
         CHECK(!zkd_refresh_modules());
+        CHECK(zkd_connect_companion(0) < 0, "a root companion for an app peer");
         const char *names[] = {"modA"};
         const uint8_t codes[] = {1};
         CHECK(!zkd_report_module_loads("app", names, codes, NULL, 1));
@@ -1198,10 +1199,24 @@ static void hung_companion_is_killed(void) {
     setenv("ZD_TEST_HANG", "1", 1);
     start(&w);
     unsetenv("ZD_TEST_HANG");
-    int fd = zkd_connect_companion(0);
-    if (fd >= 0) close(fd);
+    int fd = raw_connect(&w);
+    CHECK(zkd_write_u8(fd, ZKD_REQUEST_COMPANION_SOCKET) && zkd_write_usize(fd, 0));
     CHECK(wait_for(3000, one_companion, &w.daemon), "the companion did not start");
     CHECK(wait_for(9000, no_companion, &w.daemon), "the hung companion was left running");
+    CHECK(zkd_read_u8(fd) == 0);
+    close(fd);
+    stop(&w);
+}
+
+// Slower than an ordinary answer (3 s), within the daemon's own limit (5 s): the module gets it.
+static void slow_companion_still_arrives(void) {
+    struct world w = world();
+    setenv("ZD_TEST_SLOW", "1", 1);
+    start(&w);
+    unsetenv("ZD_TEST_SLOW");
+    int fd = zkd_connect_companion(0);
+    CHECK(fd >= 0, "gave up on a companion that was starting");
+    close(fd);
     stop(&w);
 }
 
@@ -1258,9 +1273,13 @@ static void refresh_and_zygote_restart(void) {
     while ((r = recv_dgram(w.monitor, buf, sizeof(buf), 500)) > 0)
         if (strstr(buf + 8, "modules_count=3")) second = true;
     CHECK(second, "the refreshed list was not reported");
+    // The call returns only with the new set in place: nothing below waits.
+    add_module(&w, "modD", w.lib);
     zkd_zygote_restart();
+    n = zkd_read_modules(10123, &m);
+    CHECK(n == 4, "Zygote would run on the old module set: %zu", n);
+    zkd_free_modules(m, n, true);
     char *state = join(w.work, "zn_modules_state");
-    wait_file_has(state, "\n", 3000);
     char *t = get(state);
     CHECK(strcmp(t, "\n") == 0, "%s", t);
     free(t), free(state);
@@ -1604,6 +1623,7 @@ const struct test_case tests_e2e[] = {
         {"e2e::companion_roundtrip", companion_roundtrip},
         {"e2e::companion_keeps_its_socket_from_helpers", companion_keeps_its_socket_from_helpers},
         {"e2e::hung_companion_is_killed", hung_companion_is_killed},
+        {"e2e::slow_companion_still_arrives", slow_companion_still_arrives},
         {"e2e::zn_companion_and_broker", zn_companion_and_broker},
         {"e2e::refresh_and_zygote_restart", refresh_and_zygote_restart},
         {"e2e::crash_guard_suspends_module", crash_guard_suspends_module},

@@ -635,7 +635,7 @@ async function open(browser, opt) {
       await p.click('.tabbar button[data-tab="apps"]'); await p.waitForTimeout(200);
       const a = await p.evaluate(() => ({ av: [...document.querySelectorAll('#app-list .avatar')].map((x) => x.textContent).join(''),
         bis: document.querySelector('#btn-bisect .hint').textContent, w: Math.round(document.getElementById('btn-bisect').getBoundingClientRect().width), cw: Math.round(document.getElementById('btn-bisect').parentElement.clientWidth) }));
-      ok(/^[A-Z]+$/.test(a.av) && a.av.includes('A') && a.av.includes('O') && a.bis === (lang === 'ru' ? 'Выключает модули по очереди, чтобы найти тот, что роняет приложение' : 'Switches modules off in turns to find the one that crashes an app') && a.cw - a.w < 40,
+      ok(/^[A-Z]+$/.test(a.av) && a.av.includes('A') && a.av.includes('O') && a.bis === (lang === 'ru' ? 'Выключает модули по очереди и находит виновника' : 'Switches modules off in turns to find the one that crashes an app') && a.cw - a.w < 40,
         `Apps (${lang}): avatar from the last package segment, full-width bisect row with a hint ` + JSON.stringify(a));
       ok(!errs.length, 'no page errors: ' + errs);
       await ctx.close();
@@ -813,7 +813,10 @@ async function open(browser, opt) {
       [...document.querySelector(sel).querySelectorAll(':scope > label.toggle-row')].map((l) => (l.querySelector('input').checked ? '1' : '0') + l.htmlFor).join(' ')));
     ok(r[0] === '1crash-protection 0anonymous-memory 1custom-linker 0detach-init', 'Settings rows: on first from config.prop, a tap moves nothing: ' + r[0]);
     ok(r.slice(1).every((g) => !/^.*\b0\S+ 1/.test(g)), 'Apps rows: switched-on first in each group: ' + JSON.stringify(r.slice(1)));
+    // By name, so only on the source page: the release page is minified and renames the function
+    // (the order it gives from config.prop is checked on both, above).
     r = await p.evaluate(() => {
+      if (typeof sortToggleRows === 'undefined') return null;
       const ids = ['spoof-props', 'canary', 'custom-linker'], prev = ids.map((i) => document.getElementById(i).checked);
       ids.forEach((i) => { document.getElementById(i).checked = i !== 'custom-linker'; });
       sortToggleRows();
@@ -823,7 +826,7 @@ async function open(browser, opt) {
       sortToggleRows();
       return out;
     });
-    ok(r[0] === 'crash-protection anonymous-memory custom-linker detach-init' && r[1] === 'exclude-unmount canary zygisk-only' &&
+    ok(r === null ? !!process.argv[2] : r[0] === 'crash-protection anonymous-memory custom-linker detach-init' && r[1] === 'exclude-unmount canary zygisk-only' &&
        r[2] === 'spoof-props zn-services init-agent', 'sorting keeps page order among the on rows and among the off rows: ' + JSON.stringify(r));
     await p.click('#btn-lang');
     r = await p.evaluate(() => { const b = document.getElementById('btn-lang').getBoundingClientRect(), t = document.getElementById('theme-toggle').getBoundingClientRect(), m = document.getElementById('lang-select');

@@ -547,10 +547,7 @@ static void daemon_scenarios() {
              [] { return describe_fd(zygiskd::GetModuleDir(7)); });
     (void) A_MODULE_DIR;
 
-    scenario("zygote_restart", {accept_(), end_()}, [] {
-        zygiskd::ZygoteRestart();
-        return std::string("void");
-    });
+    // ZygoteRestart now waits for an answer byte: checked in extra_scenarios().
     scenario("system_server_started", {accept_(), end_()}, [] {
         zygiskd::SystemServerStarted();
         return std::string("void");
@@ -769,6 +766,12 @@ static void file_scenarios() {
 // Requests the C++ reference never had: checked here against fixed expectations.
 static void extra_scenarios() {
     const std::string name_a = "modA", name_b = "mod_b";
+    for (int ack : {1, 0}) {
+        scenario(ack ? "zygote_restart" : "zygote_restart_refused", {accept_(), expect(1), send_(u8(ack)), end_()}, [] {
+            zygiskd::ZygoteRestart();
+            return std::string("void");
+        });
+    }
     scenario("report_module_loads",
              {accept_(), expect(1 + 8 + 3 + 8 + (8 + 4 + 1) + (8 + 5 + 1)), send_(u8(1)), end_()}, [] {
                  const char *names[] = {"modA", "mod_b"};

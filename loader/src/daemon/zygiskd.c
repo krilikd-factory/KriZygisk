@@ -941,10 +941,14 @@ static void debug_names(struct sb *b, const struct snapshot *s) {
 }
 
 // Rescans and publishes; the new snapshot is complete before anything is published, so a scan
-// that fails leaves the previous set live.
+// that fails leaves the previous set live. One at a time: of two that overlap, the older scan
+// could otherwise be published last.
+static pthread_mutex_t g_refresh_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool refresh_modules(void) {
+    pthread_mutex_lock(&g_refresh_lock);
     struct snapshot *s = load_modules();
     if (s == NULL) {
+        pthread_mutex_unlock(&g_refresh_lock);
         char cause[512];
         snprintf(cause, sizeof(cause), "%s", t_err);
         return fail("Failed to rescan the module directory: %s", cause);
@@ -959,6 +963,7 @@ static bool refresh_modules(void) {
     struct snapshot *old = g_snap;
     g_snap = s;
     pthread_mutex_unlock(&g_snap_lock);
+    pthread_mutex_unlock(&g_refresh_lock);
     snap_put(old);
     skip_invalidate();
     request_module_report();
@@ -1921,7 +1926,8 @@ static const uint8_t gate[ACTION_COUNT] = {
         [CACHE_MOUNT_NAMESPACE] = G_TRUSTED | G_U8,
         [READ_MODULES] = G_TRUSTED | G_USIZE,
         [GET_MODULE_DIR] = G_TRUSTED,
-        [ZYGOTE_RESTART] = G_ROOT,
+        [REQUEST_COMPANION_SOCKET] = G_TRUSTED | G_U8,
+        [ZYGOTE_RESTART] = G_ROOT | G_U8,
         [SYSTEM_SERVER_STARTED_ACTION] = G_TRUSTED,
         [GET_SHARED_MEMORY_FD] = G_ROOT | G_U8,
         [GET_ZN_PLAN] = G_TRUSTED | G_USIZE,
@@ -1996,6 +2002,7 @@ static bool handle(int fd) {
             // The only refresh a zygote restart gets, and the only safe point to swap the set:
             // a module index is only valid in the process that read the list.
             if (!refresh_modules()) LOGW("Serving the previous module snapshot: %s", t_err);
+            WR(zd_write_u8(fd, 1)); // the tracer lets Zygote run on this answer
             return true;
         }
         case SYSTEM_SERVER_STARTED_ACTION: zd_root_reassert_umount(); return notify_controller(SYSTEM_SERVER_STARTED);

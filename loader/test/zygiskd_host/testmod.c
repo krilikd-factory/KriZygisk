@@ -30,9 +30,10 @@ __attribute__((visibility("default"))) void zygisk_companion_entry(int fd) {
     }
 }
 
-// A library whose constructor never returns.
+// A library whose constructor never returns, or takes 4 s.
 __attribute__((constructor)) static void hang(void) {
     if (getenv("ZD_TEST_HANG")) for (;;) pause();
+    if (getenv("ZD_TEST_SLOW")) usleep(4000000);
 }
 
 static void loaded(void) {}
