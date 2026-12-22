@@ -806,7 +806,25 @@ async function open(browser, opt) {
     ok(await p.evaluate(() => window.__cmds.some((c) => /custom_linker=1/.test(c))), 'a settings switch writes at once');
     await p.click('.tabbar button[data-tab="overview"]');
     r = await p.evaluate(() => { const s = [...document.querySelectorAll('[aria-labelledby="h-settings"] .strong')].map((e) => e.id || e.getAttribute('data-i18n')); return s.slice(0, 2).join(); });
-    ok(r === 'plt-engine-label,anonymous_memory', 'PLT hook engine comes first in the settings: ' + r);
+    ok(r === 'plt-engine-label,crash_protection', 'PLT hook engine comes first in the settings, then the switched-on rows: ' + r);
+    // Rows read from config.prop: switched-on ones first in each group, page order otherwise; a tap
+    // does not move a row (custom_linker was switched on above and stays where it was).
+    r = await p.evaluate(() => [['[aria-labelledby="h-settings"]'], ['#view-apps .card.compact'], ['#exp-group']].map(([sel]) =>
+      [...document.querySelector(sel).querySelectorAll(':scope > label.toggle-row')].map((l) => (l.querySelector('input').checked ? '1' : '0') + l.htmlFor).join(' ')));
+    ok(r[0] === '1crash-protection 0anonymous-memory 1custom-linker 0detach-init', 'Settings rows: on first from config.prop, a tap moves nothing: ' + r[0]);
+    ok(r.slice(1).every((g) => !/^.*\b0\S+ 1/.test(g)), 'Apps rows: switched-on first in each group: ' + JSON.stringify(r.slice(1)));
+    r = await p.evaluate(() => {
+      const ids = ['spoof-props', 'canary', 'custom-linker'], prev = ids.map((i) => document.getElementById(i).checked);
+      ids.forEach((i) => { document.getElementById(i).checked = i !== 'custom-linker'; });
+      sortToggleRows();
+      const order = (sel) => [...document.querySelector(sel).querySelectorAll(':scope > label.toggle-row')].map((l) => l.htmlFor).join(' ');
+      const out = [order('[aria-labelledby="h-settings"]'), order('#view-apps .card.compact'), order('#exp-group')];
+      ids.forEach((i, k) => { document.getElementById(i).checked = prev[k]; });
+      sortToggleRows();
+      return out;
+    });
+    ok(r[0] === 'crash-protection anonymous-memory custom-linker detach-init' && r[1] === 'exclude-unmount canary zygisk-only' &&
+       r[2] === 'spoof-props zn-services init-agent', 'sorting keeps page order among the on rows and among the off rows: ' + JSON.stringify(r));
     await p.click('#btn-lang');
     r = await p.evaluate(() => { const b = document.getElementById('btn-lang').getBoundingClientRect(), t = document.getElementById('theme-toggle').getBoundingClientRect(), m = document.getElementById('lang-select');
       return { right: b.left >= t.right - 0.5, open: !m.hidden && document.getElementById('btn-lang').getAttribute('aria-expanded') === 'true', inView: m.getBoundingClientRect().left >= 0, code: document.getElementById('v-lang-code').textContent }; });

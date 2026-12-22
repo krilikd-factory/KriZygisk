@@ -47,6 +47,21 @@ const TOGGLES = [
   ["exclude_unmount", 0, 1],
 ];
 const toggleId = (name) => name.replace(/_/g, "-");
+// Switched-on rows go first in each group, page order otherwise (owner, 22.12.2026). Done when
+// config.prop is read (page open, reload button), never on a tap, so no row moves under the finger.
+const TOGGLE_GROUPS = [1, 2, 3].map((slot) =>
+  (slot === 2 ? ["exclude_unmount"] : []).concat(TOGGLES.filter((x) => x[3] === slot).map((x) => x[0])));
+function sortToggleRows() {
+  TOGGLE_GROUPS.forEach((names) => {
+    const rows = names.map((n) => $(toggleId(n)).closest("label"));
+    const parent = rows[0].parentNode, kids = [...parent.children];
+    const mark = document.createComment("");
+    parent.insertBefore(mark, kids[Math.min(...rows.map((r) => kids.indexOf(r)))]);
+    const on = (r) => r.querySelector("input").checked;
+    rows.filter(on).concat(rows.filter((r) => !on(r))).forEach((r) => parent.insertBefore(r, mark));
+    mark.remove();
+  });
+}
 const PACKAGE_RE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/;
 
 const I18N = {
@@ -1540,6 +1555,7 @@ async function refresh(showSuccessToast) {
         $(toggleId(name)).checked = on ? v !== "0" : v === "1";
       });
       if (TOGGLES.some((x) => x[3] === 3 && $(toggleId(x[0])).checked)) $("exp-group").open = true;
+      sortToggleRows();
       currentDenylistMode = ["0", "1", "2"].includes(config.denylist_mode) ? config.denylist_mode : "2";
       updateDenylistButtons();
       currentPltEngine = ["yukiplt", "bytehook", "lsplt"].includes(config.plt_engine)
