@@ -442,3 +442,20 @@ All of it lands in `libzygisk_ptrace.so`: the early daemon start, the pid-cursor
 immediate replacement of a dead daemon and the per-injection timing. The owner's standing
 decision covers growth that buys hiding ("если увеличится при этом размер KriZygisk то ничего
 страшного"); two ABIs cross a 4K block, two do not.
+
+### WebUI row sorting (2026-12-22, after release v4.7)
+
+Measured from the release ZIP built at this commit, installed bytes per ABI against the v4.7
+baseline:
+
+| ABI | v4.7 baseline | now | Δ | 4K blocks |
+|---|---:|---:|---:|---|
+| arm64-v8a | 686103 | 686407 | +304 | 186 → 186 |
+| armeabi-v7a | 518079 | 518055 | −24 | 144 → 144 |
+| x86_64 | 733215 | 733463 | +248 | 196 → 196 |
+| riscv64 | 537599 | 537671 | +72 | 149 → 149 |
+
+`webroot/script.js` grows by 246 bytes (minified) for the owner's request to list switched-on
+switches first in each settings group; the native libraries already differed from the baseline
+by small amounts in both directions. Not one ABI needs another 4 KiB block. `baseline.json`
+carries these figures (`KZ_SIZE_ALLOW_GROWTH=1`, a feature the owner asked for).

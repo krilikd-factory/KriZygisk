@@ -38,28 +38,24 @@ const TOGGLES = [
   ["custom_linker", 0, 0, 1],
   ["detach_init", "detach_init_after_boot", 0, 1],
   ["crash_protection", 0, 1, 1],
+  ["exclude_unmount", 0, 1],
   ["zygisk_only", 0, 0, 2],
   ["zn_services", 0, 0, 3],
   ["init_agent", 0, 0, 3],
   ["spoof_props", 0, 0, 3],
   ["canary", 0, 0, 2],
   ["dmesg_log"],
-  ["exclude_unmount", 0, 1],
 ];
 const toggleId = (name) => name.replace(/_/g, "-");
 // Switched-on rows go first in each group, page order otherwise (owner, 22.12.2026). Done when
 // config.prop is read (page open, reload button), never on a tap, so no row moves under the finger.
-const TOGGLE_GROUPS = [1, 2, 3].map((slot) =>
-  (slot === 2 ? ["exclude_unmount"] : []).concat(TOGGLES.filter((x) => x[3] === slot).map((x) => x[0])));
 function sortToggleRows() {
-  TOGGLE_GROUPS.forEach((names) => {
-    const rows = names.map((n) => $(toggleId(n)).closest("label"));
-    const parent = rows[0].parentNode, kids = [...parent.children];
-    const mark = document.createComment("");
-    parent.insertBefore(mark, kids[Math.min(...rows.map((r) => kids.indexOf(r)))]);
-    const on = (r) => r.querySelector("input").checked;
-    rows.filter(on).concat(rows.filter((r) => !on(r))).forEach((r) => parent.insertBefore(r, mark));
-    mark.remove();
+  const on = (r) => r.querySelector("input").checked;
+  [1, 2, 3].forEach((slot) => {
+    const rows = TOGGLES.filter((x) => x[3] === slot || (slot === 2 && x[0] === "exclude_unmount"))
+      .map((x) => $(toggleId(x[0])).closest("label")).sort((a, b) => on(b) - on(a));
+    const p = rows[0].parentNode, f = [...p.children].find((e) => rows.includes(e)).previousSibling;
+    f ? f.after(...rows) : p.prepend(...rows);
   });
 }
 const PACKAGE_RE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/;
