@@ -435,8 +435,8 @@ async function open(browser, opt) {
     }
     // v3.5: the reject causes get their own badge and one banner line saying what to do.
     const RJ = 'schema=1\nreporter=app\nmodule=lsposed|loaded\nmodule=znmod|rejected_incomplete\n';
-    for (const [lang, badge, line] of [['en', 'Rejected: incomplete', /^ZN Module: did not register with the Zygisk API correctly\. Probably made for another Zygisk \(e\.g\. ReZygisk only\) or another API version: update it or ask its author$/],
-      ['ru', 'Отклонён: неполный', /^ZN Module: не зарегистрировался в Zygisk API как надо\. .*обновите его или спросите автора$/]]) {
+    for (const [lang, badge, line] of [['en', 'Rejected: incomplete', /^ZN Module: did not register with the Zygisk API\. Probably made for another Zygisk or API version: update it or ask its author$/],
+      ['ru', 'Отклонён: неполный', /^ZN Module: не зарегистрировался в Zygisk API\. .*обновите его или спросите автора$/]]) {
       const { p, ctx } = await open(browser, { status: { ms: RJ }, storage: { 'krizygisk.lang': lang }, wait: 400 });
       const r = await p.evaluate(() => ({ states: [...document.querySelectorAll('#module-list [data-state]')].map((b) => b.dataset.state + ':' + b.textContent),
         banner: document.getElementById('v-suspended').textContent, hidden: document.getElementById('v-suspended').hidden }));
@@ -542,7 +542,7 @@ async function open(browser, opt) {
       await ctx.close();
     }
     // 124: the bridge gave up waiting while the shell still writes the archive: a neutral toast.
-    for (const [lang, want] of [['ru', 'Отчёт ещё собирается — проверьте папку «Загрузки» через минуту'], ['en', 'The report is still being built — check Download in a minute']]) {
+    for (const [lang, want] of [['ru', 'Отчёт собирается — проверьте «Загрузки» через минуту'], ['en', 'The report is still being built — check Download in a minute']]) {
       const { p, ctx } = await open(browser, { report: { code: 124, stdout: '', stderr: 'timeout' }, wait: 400, storage: { 'krizygisk.lang': lang } });
       await p.click('.tabbar button[data-tab="device"]'); await p.click('#btn-report'); await p.waitForTimeout(300);
       const r = await p.evaluate(() => ({ out: document.getElementById('v-report').textContent, toast: document.getElementById('toast').className, text: document.getElementById('toast').textContent }));

@@ -1,5 +1,22 @@
 # KriZygisk
 
+## v4.8
+
+- 🔄 KernelSU/APatch: a changed root grant or umount setting reaches the next app start at once; the cached answers are dropped when the manager writes its policy file.
+- 🧵 A module with C++ `thread_local` objects no longer aborts the app under the custom linker.
+- 🛠 Hung companions are ended, helpers no longer inherit the control socket, a dead daemon is noticed at once, no false "failed" after an install without a reboot.
+- 🪶 New installs: anonymized memory off, module code stays shared between apps. Updates keep your value.
+- 🖥 WebUI: switched-on settings first in every group.
+
+---
+
+- 🔄 KernelSU/APatch: смена root-доступа или размонтирования действует со следующего запуска приложения; кэш ответов сбрасывается, когда менеджер записал свою политику.
+- 🧵 Модуль с объектами C++ `thread_local` больше не роняет приложение на собственном компоновщике.
+- 🛠 Зависшие компаньоны завершаются, их программы не наследуют управляющий сокет, упавший демон замечается сразу, нет ложной «ошибки» после установки без перезагрузки.
+- 🪶 Новая установка: анонимная память выключена, код модулей общий для приложений. При обновлении твоё значение сохраняется.
+- 🖥 WebUI: включённые настройки первыми в каждой группе.
+
+---
 ## v4.7
 
 - 🫥 libzygisk's CFI-shadow marks are put back right before it unmaps itself, so no mark is left over address space where nothing is mapped.

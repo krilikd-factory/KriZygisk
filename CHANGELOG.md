@@ -7,6 +7,17 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.8
+
+**A changed root grant or umount setting reaches the next app start at once under KernelSU and APatch, a module with C++ thread-local objects no longer aborts the app, hung companions are ended, new installs keep module memory shared, and switched-on settings come first in the WebUI.**
+
+- 🔄 Root settings take effect at once
+- 🛠 Robustness
+- 🖥 WebUI
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.8.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.8)
+
 ## 🧬 KriZygisk v4.7
 
 **libzygisk leaves no CFI-shadow trace after it unmaps itself, module memfds get per-boot names, excluded apps never load a module, app starts read /proc/self/maps two times instead of two per module, and the tracer, linker and KernelSU handling get five robustness fixes.**

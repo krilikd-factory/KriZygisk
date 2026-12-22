@@ -69,6 +69,10 @@ public:
     // the slot of map_start()), so it can undo exactly those when the image is closed.
     uint64_t cfi_slots = 0;
 
+    // A thread-local destructor of this image is registered with libc (interpose.cpp): the code
+    // must stay, so Dlclose refuses.
+    bool pinned = false; // under the registry lock
+
     // True if `addr` falls inside this image's mapped range.
     bool Contains(const void *addr) const {
         auto a = reinterpret_cast<uintptr_t>(addr);
@@ -180,6 +184,8 @@ void LockImagesForFork();
 void UnlockImagesAfterFork();
 
 // Internal helpers shared with interpose.cpp. Not part of the module-facing API.
+// Keeps the image holding `addr` mapped for good (Dlclose refuses); false when none does.
+bool PinImageAt(const void *addr);
 std::shared_ptr<Image> FindImageByAddress(const void *addr);
 void ForEachImage(void (*fn)(Image *, void *), void *arg);
 

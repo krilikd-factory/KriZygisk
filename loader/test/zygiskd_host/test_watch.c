@@ -951,6 +951,10 @@ static void classify_list_magisk_db_prefix(void) {
     CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).ignored == 1);
     l = rec(b, 3, IN_MODIFY, "packages.list", 16); // IN_MODIFY alone is not a list rewrite
     CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).ignored == 1);
+    l = rec(b, 5, IN_CLOSE_WRITE, ".allowlist", 16); // KernelSU, written by the kernel
+    CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).relevant == 1);
+    l = rec(b, 5, IN_MOVED_TO, "package_config", 16); // APatch
+    CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).relevant == 1);
     l = rec(b, 5, IN_MODIFY, "magisk", 8);
     CHECK(zd_watch_classify_list(b, l, 3, "packages.list", 5).ignored == 1);
 }

@@ -1032,6 +1032,15 @@ void *Dlsym(void *handle, const char *name) {
     return pinned->Symbol(name);
 }
 
+bool PinImageAt(const void *addr) {
+    auto &reg = Registry();
+    std::lock_guard<std::mutex> lk(reg.lock);
+    for (const auto &i : reg.images) {
+        if (i->Contains(addr)) return i->pinned = true;
+    }
+    return false;
+}
+
 bool Dlclose(void *handle) {
     if (handle == nullptr) return false;
     std::shared_ptr<Image> dying;
@@ -1040,6 +1049,7 @@ bool Dlclose(void *handle) {
         std::lock_guard<std::mutex> lk(reg.lock);
         for (auto it = reg.images.begin(); it != reg.images.end(); ++it) {
             if (it->get() == handle) {
+                if ((*it)->pinned) return false;
                 dying = std::move(*it);
                 reg.images.erase(it);
                 break;

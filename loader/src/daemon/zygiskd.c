@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <linux/memfd.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -321,12 +322,12 @@ static uint64_t excl_generation(void *ctx) {
     (void) ctx;
     return zd_store_generation(zd_excl()) + zd_root_generation();
 }
-// Magisk answers are cached only once magisk.db was read and while it is watched: nothing else
-// would clear them after a DenyList or root grant change.
+// Root answers are cached only while the manager's policy file is watched (Magisk's also once it
+// was read): nothing else would clear them after an umount-list or root grant change.
 static bool cache_allowed(void *ctx) {
     (void) ctx;
     return atomic_load(&g_cache_allowed) && zd_root_cacheable() &&
-           (zd_root_get() != ROOT_MAGISK || atomic_load(&g_watch_status.db_watch) == LW_ACTIVE);
+           (zd_root_policy_file() == NULL || atomic_load(&g_watch_status.db_watch) == LW_ACTIVE);
 }
 
 static void shm_insert(void *ctx) {
@@ -560,7 +561,7 @@ static void on_batch(void *ctx, int trigger) {
     (void) ctx;
     // Publish first (generation up), then clear the cache.
     struct zd_rc r = zd_store_reconcile(zd_excl());
-    bool root = zd_root_refresh();
+    bool root = zd_root_policy_event();
     if (root || zd_rc_changed(r)) invalidate_process_flag_cache();
     atomic_store(&g_cache_allowed, true);
     reload_denylist_mode();
@@ -585,8 +586,7 @@ static void spawn_config_watcher(void) {
     if (atomic_exchange(&started, true)) return;
     atomic_store(&g_watch_status_set, true);
     struct zd_watch_hooks h = {on_batch, on_failure, NULL};
-    const char *db = zd_root_get() == ROOT_MAGISK ? ZD_MAGISK_DB : NULL;
-    zd_watch_spawn(ZD_CONFIG_PATH, ZD_PACKAGES_LIST_PATH, db, &h, &g_watch_status, zd_inotify_init);
+    zd_watch_spawn(ZD_CONFIG_PATH, ZD_PACKAGES_LIST_PATH, zd_root_policy_file(), &h, &g_watch_status, zd_inotify_init);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1004,29 +1004,28 @@ static int spawn_and_handshake(char *const *argv, const char *name, int lib_fd, 
         fail("Failed to spawn %s: %s", what, strerror(e));
         return -2;
     }
-    add_pending(pid);
+    uint8_t r;
     if (name != NULL && (!zd_write_string(sv[0], name, strlen(name)) || !zd_send_fd(sv[0], lib_fd))) {
         fail("%s", strerror(errno));
-        close(sv[0]);
-        return -2;
-    }
-    uint8_t r;
-    if (!zd_read_u8(sv[0], &r)) {
+    } else if (!zd_read_u8(sv[0], &r)) {
         fail("%s", errno ? strerror(errno) : "failed to fill whole buffer");
-        close(sv[0]);
-        return -2;
-    }
-    if (r == 0) {
+    } else if (r > 1) {
+        fail("Invalid response from %s setup", what);
+    } else {
+        add_pending(pid);
+        if (r == 1) {
+            zd_set_timeouts(sv[0], 0);
+            return sv[0];
+        }
         close(sv[0]);
         return -1;
     }
-    if (r != 1) {
-        fail("Invalid response from %s setup", what);
-        close(sv[0]);
-        return -2;
-    }
-    zd_set_timeouts(sv[0], 0);
-    return sv[0];
+    // Hung in a library's constructor, for one: left alone, each later request would add another
+    // root process like it. Killed before it is queued, so nobody can have reaped the pid yet.
+    kill(pid, SIGKILL);
+    add_pending(pid);
+    close(sv[0]);
+    return -2;
 }
 
 static int spawn_companion(const struct module *m) {

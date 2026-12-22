@@ -216,7 +216,9 @@ struct zd_actions zd_watch_classify_list(const uint8_t *buf, size_t n, int list_
         if (ev.mask & IN_Q_OVERFLOW) a.overflow = true;
         else if ((ev.wd != list_wd || list_wd < 0) && !db) a.ignored++;
         else if (ev.mask & SELF_GONE) a.rewatch = true;
-        else if (db ? starts_lit(raw, nl, "magisk.db") && (ev.mask & DB_EVENTS)
+        else if (db ? (starts_lit(raw, nl, "magisk.db") || starts_lit(raw, nl, ".allowlist") ||
+                      starts_lit(raw, nl, "package_config")) &&
+                             (ev.mask & DB_EVENTS)
                     : eq_lit(raw, nl, list_name) && (ev.mask & FILE_EVENTS))
             a.relevant++;
         else a.ignored++;
@@ -429,6 +431,7 @@ struct zd_watcher *zd_watch_spawn(const char *config, const char *list, const ch
         }
     }
     if (db) w->db_dir = path_parent(db);
+    status->db_is_magisk = db && strcmp(path_file_name(db), "magisk.db") == 0;
     atomic_init(&w->finished, false);
 #ifdef ZD_HOST_TEST
     int p[2] = {-1, -1};
@@ -506,7 +509,7 @@ char *zd_watch_render_status(const struct zd_watch_status *w, const struct zd_ex
             zd_wm_code(mode), zd_ws_code(atomic_load(&w->watch_state)),
             zd_lw_code(atomic_load(&w->list_watch)));
     uint8_t db = atomic_load(&w->db_watch);
-    if (db != LW_OFF) sb_addf(&b, "magisk_db_watch=%s\n", zd_lw_code(db));
+    if (db != LW_OFF) sb_addf(&b, "%s_watch=%s\n", w->db_is_magisk ? "magisk_db" : "root_policy", zd_lw_code(db));
     sb_addf(&b, "reload_total=%llu\nreload_success=%llu\nreload_unchanged=%llu\nreload_error=%llu\n",
             (unsigned long long) s->reload_total, (unsigned long long) s->reload_success,
             (unsigned long long) s->reload_unchanged, (unsigned long long) s->reload_error);

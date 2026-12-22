@@ -352,6 +352,8 @@ jobs:
         run: bash loader/test/jni_sigs_host/run.sh
       - name: Linker data guard on 17 QPR2 and 17 QPR3 / 18 linkers (destructor inlined away)
         run: bash loader/test/linker_guard_host/run.sh
+      - name: Thread-local destructors of a module under the custom linker
+        run: bash loader/test/linker_tls_host/run.sh
       - name: Names of the custom linker's mappings and the image's ELF ident bytes
         run: bash loader/test/vma_name_host/run.sh
       - name: Thread quiesce

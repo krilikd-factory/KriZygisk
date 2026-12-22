@@ -112,6 +112,16 @@ int MyDlclose(void *handle) {
     return dlclose(handle);
 }
 
+// ---- __cxa_thread_atexit_impl ----------------------------------------------
+// A module built for API < 29 with a C++ thread_local that has a destructor. Bionic looks up the
+// library behind dso_handle and aborts the process when it is not in its list, as ours are not.
+// Without the handle it registers the destructor and counts nothing, so the image stays mapped.
+extern "C" int __cxa_thread_atexit_impl(void (*)(void *), void *, void *);
+
+int MyThreadAtexit(void (*dtor)(void *), void *obj, void *dso) {
+    return __cxa_thread_atexit_impl(dtor, obj, PinImageAt(dso) ? nullptr : dso);
+}
+
 #if defined(__arm__)
 // ---- dl_unwind_find_exidx (arm32 only) -------------------------------------
 // The arm EABI unwinder calls this to find a module's .ARM.exidx table.
@@ -157,6 +167,7 @@ const Entry kTable[] = {
     {"dladdr", reinterpret_cast<void *>(&MyDladdr)},
     {"dlsym", reinterpret_cast<void *>(&MyDlsym)},
     {"dlclose", reinterpret_cast<void *>(&MyDlclose)},
+    {"__cxa_thread_atexit_impl", reinterpret_cast<void *>(&MyThreadAtexit)},
 #if defined(__arm__)
     {"dl_unwind_find_exidx", reinterpret_cast<void *>(&MyUnwindFindExidx)},
 #endif

@@ -154,7 +154,9 @@ bool send_control_command(Command cmd, bool quiet) {
 bool send_rearm_command(RearmResult &result, bool quiet) {
     constexpr int kRetries = 10;
     constexpr useconds_t kRetryDelayUs = 200 * 1000;
-    constexpr int kReplyTimeoutMs = 3000;
+    // The monitor asks the daemon for its modules first, and a hot install has just restarted it:
+    // five tries a second apart and a 3 s answer.
+    constexpr int kReplyTimeoutMs = 9000;
 
     struct sockaddr_un addr{};
     socklen_t socklen;

@@ -251,7 +251,7 @@ KriZygisk — Zygisk-провайдер, которого [AutoSystemBoost](http
 | `kernel_hiding.status` | демон | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | демон | `enabled`, `boot_id`, `suspended=` (строка на модуль) |
 | `modules.status` | демон | `reporter`, `module=<имя>\|<результат>` (строка на модуль), `mem.<id>` (оценка памяти), `dormant.<id>=1` (спит по своей просьбе) |
-| `watcher.status` | демон | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `magisk_db_watch` (только Magisk), `last_result`, `last_error`, счётчики (среди них `wakeups`, `ignored`) |
+| `watcher.status` | демон | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `magisk_db_watch` (Magisk) или `root_policy_watch` (KernelSU, APatch), `last_result`, `last_error`, счётчики (среди них `wakeups`, `ignored`) |
 | `safe-resetprop.status` | безопасный resetprop | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
 | `launch.status` | демон | время на один запуск приложения до специализации, в мкс, по последним `window` (≤ 64) замеренным запускам (замеряется каждый шестнадцатый): `samples`, `window`, `median_us`, `p90_us`, `max_us`, `ipc_total`, `status_writes`, `skipped_samples` (замеренные запуски без запроса к демону), `skip_publish_total`; пишется на первых 4 замерах, дальше раз в 4 |
 | `monitor_mode` | монитор | одна строка, без `schema`: `exec_gate`, `ptrace_init`, `ptrace_init_detached`, `ptrace_init_after_gate_safemode` |

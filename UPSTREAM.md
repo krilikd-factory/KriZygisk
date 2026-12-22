@@ -1320,6 +1320,23 @@ Looked at and left for now:
   for a decision (they conflict with the hook-engine update workflow and the socket security
   model respectively).
 
+Second pass (2026-12-22, through `c30d9e3`; bionic and KernelSU-Next read in source), taken for v4.8:
+
+- `33b4ef1`, thread-local destructors only: `__cxa_thread_atexit_impl` in `linker/interpose.cpp`
+  passes a null handle (bionic aborts on one it cannot find in its list) and pins the image. The
+  `__cxa_atexit`/`__cxa_finalize` half is not needed: crtbegin's `__on_dlclose` runs them.
+- `c674720`: cached KernelSU/APatch answers. Upstream stops caching them, which costs a request per
+  app start; KriZygisk watches `/data/adb/ksu/.allowlist` and `/data/adb/ap/package_config` instead.
+- `22195dc`: a companion that fails its handshake is killed. Not the broker's POLLHUP exit: a
+  `SOCK_DGRAM` pair raises none when its peer closes.
+- `f2bedbc`: `FD_CLOEXEC` on the companion's control socket. `2d3c961`: longer rearm answer wait.
+  `ea1bfdb`: a dead daemon that is not reaped yet. `2afadcf`: pending exceptions around the module
+  callbacks of a late system_server start. `3ee3b6e`: the LKM pending mark is flushed first.
+- `43d3c01` (`ksu` memfd_file rules): not needed, KernelSU-Next grants them itself (`selinux/rules.c`).
+- Left: `a5b3a5e`'s on-disk ELF with another inode (overlayfs reports other inodes than maps; the
+  dynamic-symbol fallback would lose `.symtab`-only linker symbols), `2763211`/`d382eca` (before
+  `init_agent` stops being experimental), `71b2320` second GOT slot in LSPlt (needs its own test).
+
 Not applicable: Rust monitor, zn-config and companion internals (`3ee3b6e`, `ea1bfdb`, `2d3c961`,
 `9c4c698`, `dbce6fa`, `9046618`, `f2bedbc`), `hide_cmdline` (`a65a04a`), CI and release
 (`32ca121`, `2261fd0`, `f7e1f4d`), upstream scripts and WebUI (`43d3c01`, `81ffbab`), `4edd9bd`

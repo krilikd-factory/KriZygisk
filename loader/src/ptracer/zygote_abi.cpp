@@ -178,7 +178,8 @@ void ZygoteAbiManager::start_daemon_early() {
 
 bool ZygoteAbiManager::ensure_daemon_created(bool* started) {
     if (started) *started = false;
-    if (status_.daemon_pid != -1 && kill(status_.daemon_pid, 0) == -1 && errno == ESRCH) {
+    // Our child: until it is reaped kill(pid, 0) succeeds on a dead one, so ask wait() instead.
+    if (status_.daemon_pid != -1 && waitpid(status_.daemon_pid, nullptr, WNOHANG) != 0) {
         status_.daemon_pid = -1;
         status_.daemon_running = false;
     }

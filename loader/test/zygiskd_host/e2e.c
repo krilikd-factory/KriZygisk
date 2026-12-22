@@ -459,6 +459,34 @@ static void magisk_db_change_clears_cached_flags(void) {
     stop(&w);
 }
 
+// The same for a manager without a database: APatch's package_config (KernelSU's .allowlist goes
+// the same way). An app's root grant is withdrawn, then it is put on the umount list.
+static void root_policy_change_clears_cached_flags(void) {
+    struct world w = world();
+    char *magisk = join(w.root, "bin/magisk"), *apd = join(w.root, "bin/apd"), *ap = join(w.root, "data/adb/ap");
+    char *pc = join(ap, "package_config");
+    CHECK(unlink(magisk) == 0);
+    script(apd, "echo apd 11000");
+    mkdirs(ap);
+    put(pc, "pkg,exclude,allow,uid,to_uid,sctx\ncom.a,0,1,10077,0,x\n");
+    start(&w);
+    char *ws = join(w.cfgdir, "watcher.status");
+    wait_file_has(ws, "root_policy_watch=active", 3000);
+    uint32_t f = zkd_get_process_flags(10077);
+    CHECK((f & F_GRANTED_ROOT) && !(f & F_ON_DENYLIST), "%x", f);
+    int shm = zkd_get_shared_memory_fd();
+    struct shm_gone g = {shm, 10077};
+    CHECK(shm >= 0 && wait_for(3000, shm_there, &g), "the answer was not cached");
+    put(pc, "pkg,exclude,allow,uid,to_uid,sctx\ncom.a,1,0,10077,0,x\n");
+    CHECK(wait_for(3000, shm_gone, &g), "the cached answer stayed after the policy changed");
+    f = zkd_get_process_flags(10077);
+    CHECK(!(f & F_GRANTED_ROOT) && (f & F_ON_DENYLIST), "%x", f);
+    CHECK(wait_for(3000, shm_there, &g), "the new answer is not cached");
+    close(shm);
+    free(magisk), free(apd), free(ap), free(pc), free(ws);
+    stop(&w);
+}
+
 // magiskd not answering yet: the flags go out without the Magisk answers and are not cached;
 // once magisk.db can be read they are right and cached.
 static void unread_magisk_db_is_not_cached(void) {
@@ -1148,6 +1176,35 @@ static void companion_roundtrip(void) {
     stop(&w);
 }
 
+// Only the client's own socket may pass an exec from the companion.
+static void companion_keeps_its_socket_from_helpers(void) {
+    struct world w = world();
+    start(&w);
+    int fd = zkd_connect_companion(0);
+    CHECK(fd >= 0, "no companion socket");
+    char *a = exchange(fd, "exec");
+    close(fd);
+    CHECK(strcmp(a, "0") == 0, "%s descriptors would reach a helper", a);
+    free(a);
+    stop(&w);
+}
+
+static bool no_companion(void *p) { return count_procs(*(pid_t *) p, "kzc-modA") == 0; }
+static bool one_companion(void *p) { return count_procs(*(pid_t *) p, "kzc-modA") == 1; }
+
+// A companion that never answers is ended when the daemon gives up on it.
+static void hung_companion_is_killed(void) {
+    struct world w = world();
+    setenv("ZD_TEST_HANG", "1", 1);
+    start(&w);
+    unsetenv("ZD_TEST_HANG");
+    int fd = zkd_connect_companion(0);
+    if (fd >= 0) close(fd);
+    CHECK(wait_for(3000, one_companion, &w.daemon), "the companion did not start");
+    CHECK(wait_for(9000, no_companion, &w.daemon), "the hung companion was left running");
+    stop(&w);
+}
+
 static void zn_companion_and_broker(void) {
     struct world w = world();
     start(&w);
@@ -1522,6 +1579,7 @@ const struct test_case tests_e2e[] = {
         {"e2e::read_modules_no_memfd_fallback", read_modules_no_memfd_fallback},
         {"e2e::process_flags_and_shared_cache", process_flags_and_shared_cache},
         {"e2e::magisk_db_change_clears_cached_flags", magisk_db_change_clears_cached_flags},
+        {"e2e::root_policy_change_clears_cached_flags", root_policy_change_clears_cached_flags},
         {"e2e::unread_magisk_db_is_not_cached", unread_magisk_db_is_not_cached},
         {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
         {"e2e::report_module_loads_names_the_reject_cause", report_module_loads_names_the_reject_cause},
@@ -1544,6 +1602,8 @@ const struct test_case tests_e2e[] = {
         {"e2e::dormant_seen_without_read_modules", dormant_seen_without_read_modules},
         {"e2e::shm_fetch_failure_retried", shm_fetch_failure_retried},
         {"e2e::companion_roundtrip", companion_roundtrip},
+        {"e2e::companion_keeps_its_socket_from_helpers", companion_keeps_its_socket_from_helpers},
+        {"e2e::hung_companion_is_killed", hung_companion_is_killed},
         {"e2e::zn_companion_and_broker", zn_companion_and_broker},
         {"e2e::refresh_and_zygote_restart", refresh_and_zygote_restart},
         {"e2e::crash_guard_suspends_module", crash_guard_suspends_module},

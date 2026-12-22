@@ -241,7 +241,8 @@ lkm() {
   elif [ -f "$p" ] && { pb=; read -r pb < "$p"; [ "$pb" != "$BID" ]; } && mv -f "$p" "$d/blocked" || [ -f "$d/blocked" ]; then r=blocked
   elif [ -z "$k" ]; then r=unknown_kmi
   elif [ ! -f "$d/krilikd_exec_gate-$k.ko" ]; then r="missing $k"
-  elif boot_id > "$p"; e=$(insmod "$d/krilikd_exec_gate-$k.ko" 2>&1); then
+  # On disk before the insmod: a panic in it would lose the mark and repeat on every boot.
+  elif boot_id > "$p"; fsync "$p" 2>/dev/null || sync; e=$(insmod "$d/krilikd_exec_gate-$k.ko" 2>&1); then
     # misc_register runs in the module's init; give udev/ueventd a second to create the node.
     for i in 1 2 3 4 5 6 7 8 9 10; do [ -e "$g" ] && break; sleep 0.1; done
     [ -e "$g" ] && r="loaded $k" || r="no_device $k"

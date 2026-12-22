@@ -42,6 +42,9 @@ static bool parse_fd(const char *s, int *fd) {
     int64_t v;
     if (!parse_int(s, strlen(s), INT32_MIN, INT32_MAX, &v)) return false;
     *fd = (int) v;
+    // It had to survive the exec into the companion only. A helper the module starts would keep
+    // the socket open, and a dead companion would look alive to the daemon.
+    fcntl(*fd, F_SETFD, FD_CLOEXEC);
     return true;
 }
 

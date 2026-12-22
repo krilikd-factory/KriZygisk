@@ -251,7 +251,7 @@ Read-only, fixed codes only, in the work directory `/data/system_de/kzd/` (`/dat
 | `kernel_hiding.status` | daemon | `mode`, `susfs`, `susfs_version`, `unmount_owner` (`kernel` / `krizygisk`) |
 | `crash_protection.status` | daemon | `enabled`, `boot_id`, `suspended=` (one line per module) |
 | `modules.status` | daemon | `reporter`, `module=<name>\|<result>` (one line per module), `mem.<id>` (memory estimate), `dormant.<id>=1` (sleeping at its own request) |
-| `watcher.status` | daemon | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `magisk_db_watch` (Magisk only), `last_result`, `last_error`, counters (among them `wakeups`, `ignored`) |
+| `watcher.status` | daemon | `watcher_mode`, `watcher_watch_state`, `app_list_watch`, `magisk_db_watch` (Magisk) or `root_policy_watch` (KernelSU, APatch), `last_result`, `last_error`, counters (among them `wakeups`, `ignored`) |
 | `safe-resetprop.status` | safe resetprop | `state`, `applied`, `already_ok`, `skipped_absent`, `errors` |
 | `launch.status` | daemon | time per app start before specialization, in µs, over the last `window` (≤ 64) sampled starts (one in sixteen): `samples`, `window`, `median_us`, `p90_us`, `max_us`, `ipc_total`, `status_writes`, `skipped_samples` (sampled starts that skipped the daemon), `skip_publish_total`; written for the first 4 samples, then once per 4 |
 | `monitor_mode` | monitor | one line, no `schema`: `exec_gate`, `ptrace_init`, `ptrace_init_detached`, `ptrace_init_after_gate_safemode` |

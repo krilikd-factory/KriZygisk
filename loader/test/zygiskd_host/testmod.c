@@ -1,4 +1,6 @@
 // A module for the e2e cases: a Zygisk companion entry and a Zygisk Next companion module.
+#include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -16,7 +18,21 @@ __attribute__((visibility("default"))) void zygisk_companion_entry(int fd) {
         size_t l = strlen(out);
         while (n) out[l++] = pid[--n];
         (void) !write(fd, out, l);
+    } else if (memcmp(buf, "exec", 4) == 0) {
+        // What a helper started here would inherit besides stdio.
+        int open_ones = 0;
+        for (int i = 3; i < 256; i++) {
+            int fl = fcntl(i, F_GETFD);
+            if (fl >= 0 && !(fl & FD_CLOEXEC)) open_ones++;
+        }
+        char c = (char) ('0' + (open_ones > 9 ? 9 : open_ones));
+        (void) !write(fd, &c, 1);
     }
+}
+
+// A library whose constructor never returns.
+__attribute__((constructor)) static void hang(void) {
+    if (getenv("ZD_TEST_HANG")) for (;;) pause();
 }
 
 static void loaded(void) {}

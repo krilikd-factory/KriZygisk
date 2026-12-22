@@ -22,7 +22,8 @@
 #ifdef ZD_HOST_TEST
 // Host test builds: the same paths under $ZD_ROOT (loader/test/zygiskd_host/host_shim.c).
 extern const char *zd_path_config, *zd_path_config_dir, *zd_path_packages, *zd_path_modules,
-        *zd_path_tombstones, *zd_path_magisk_db, *zd_path_magisk_wal, *zd_path_user_de;
+        *zd_path_tombstones, *zd_path_magisk_db, *zd_path_magisk_wal, *zd_path_user_de,
+        *zd_path_ksu_allowlist, *zd_path_apatch_config;
 #define ZD_CONFIG_PATH zd_path_config
 #define ZD_CONFIG_DIR zd_path_config_dir
 #define ZD_PACKAGES_LIST_PATH zd_path_packages
@@ -31,6 +32,8 @@ extern const char *zd_path_config, *zd_path_config_dir, *zd_path_packages, *zd_p
 #define ZD_MAGISK_DB zd_path_magisk_db
 #define ZD_MAGISK_WAL zd_path_magisk_wal
 #define ZD_USER_DE zd_path_user_de
+#define ZD_KSU_ALLOWLIST zd_path_ksu_allowlist
+#define ZD_APATCH_CONFIG zd_path_apatch_config
 extern int zd_init_pid; // $ZD_INIT_PID, else 1
 #define ZD_INIT_PID zd_init_pid
 #else
@@ -42,6 +45,8 @@ extern int zd_init_pid; // $ZD_INIT_PID, else 1
 #define ZD_MAGISK_DB "/data/adb/magisk.db"
 #define ZD_MAGISK_WAL ZD_MAGISK_DB "-wal"
 #define ZD_USER_DE "/data/user_de/0"
+#define ZD_KSU_ALLOWLIST "/data/adb/ksu/.allowlist"
+#define ZD_APATCH_CONFIG "/data/adb/ap/package_config"
 #define ZD_INIT_PID 1
 #endif
 
@@ -403,6 +408,7 @@ enum { LW_OFF, LW_ACTIVE, LW_UNAVAILABLE };
 enum { TRIG_INITIAL, TRIG_EVENTS, TRIG_FULL };
 struct zd_watch_status {
     atomic_uchar mode, watch_state, list_watch, last_error, db_watch;
+    bool db_is_magisk; // set before the thread starts
     _Atomic uint64_t coalesced_events_total, overflow_total, rewatch_total, batches_total,
             wakeups_total, ignored_events_total, interrupted_total;
 };
@@ -573,7 +579,11 @@ void zd_root_reassert_umount(void);
 /// Magisk: re-reads magisk.db and packages.list if their files changed; true when an answer
 /// may have changed (the shared cache is stale). Other roots: false.
 bool zd_root_refresh(void);
-/// Rises whenever zd_root_refresh reports a change (0 for roots without a snapshot).
+/// The file whose change makes cached root answers stale; NULL without a root manager.
+const char *zd_root_policy_file(void);
+/// After a batch of watch events: true when cached answers must go (the generation rose first).
+bool zd_root_policy_event(void);
+/// Rises whenever zd_root_refresh or zd_root_policy_event reports a change.
 uint64_t zd_root_generation(void);
 /// Whether answers may go into the shared cache: Magisk's once magisk.db was read.
 bool zd_root_cacheable(void);

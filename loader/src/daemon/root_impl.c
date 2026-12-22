@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,7 +62,7 @@ static int apatch_detect(void) {
 // or non-UTF-8 content fails the whole read (as BufRead::read_line did).
 static bool apatch_query(int32_t uid, bool want_allow) {
     size_t n;
-    char *text = read_text("/data/adb/ap/package_config", &n);
+    char *text = read_text(ZD_APATCH_CONFIG, &n);
     if (text == NULL) {
         LOGD("Could not check APatch %s status", want_allow ? "root grant" : "denylist");
         return false;
@@ -311,7 +312,30 @@ bool zd_root_uid_is_manager(int32_t uid) {
 
 bool zd_root_refresh(void) { return g_root == ROOT_MAGISK && zd_mg_refresh(); }
 
-uint64_t zd_root_generation(void) { return g_root == ROOT_MAGISK ? zd_mg_generation() : 0; }
+// KernelSU and APatch keep no snapshot here: every request asks them. Their policy file is watched
+// so that an answer the shared cache holds goes away when a profile or a root grant changes.
+static atomic_uint_fast64_t g_policy_gen;
+
+const char *zd_root_policy_file(void) {
+    switch (g_root) {
+        case ROOT_MAGISK: return ZD_MAGISK_DB;
+        case ROOT_KERNELSU: return ZD_KSU_ALLOWLIST;
+        case ROOT_APATCH: return ZD_APATCH_CONFIG;
+        default: return NULL;
+    }
+}
+
+bool zd_root_policy_event(void) {
+    if (g_root == ROOT_MAGISK) return zd_mg_refresh();
+    if (g_root != ROOT_KERNELSU && g_root != ROOT_APATCH) return false;
+    // Before the caller clears the cache: an answer still on its way is then not inserted.
+    atomic_fetch_add(&g_policy_gen, 1);
+    return true;
+}
+
+uint64_t zd_root_generation(void) {
+    return g_root == ROOT_MAGISK ? zd_mg_generation() : atomic_load(&g_policy_gen);
+}
 
 bool zd_root_cacheable(void) { return g_root != ROOT_MAGISK || zd_mg_loaded(); }
 

@@ -150,9 +150,13 @@ void* run_system_server_hooks(void*) {
     LOGV("triggering server_specialize_pre");
     ctx.flags |= SERVER_FORK_AND_SPECIALIZE;
     ctx.server_specialize_pre();
+    // A module's pending exception would be thrown as uncaught when this thread detaches from the
+    // running system_server.
+    env->ExceptionClear();
 
     LOGV("triggering server_specialize_post");
     ctx.server_specialize_post();
+    env->ExceptionClear();
 
     {
         zygiskd::TmpPathBuf tp;
