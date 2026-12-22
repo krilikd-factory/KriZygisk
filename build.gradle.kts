@@ -23,7 +23,7 @@ val moduleName by extra("KriZygisk")
 // KriZygisk's own version line (v2.7 follows v2.6-kri.1, which was based on NyaZygisk v2.6).
 // module.prop shows only this name; the build number and commit stay in the ZIP name, the
 // daemon/injector logs (ZKSU_VERSION) and versionCode.
-val verName by extra("v4.7")
+val verName by extra("v4.8")
 // main was squashed on 15.12.2026 (old history: branch history-2026-12-15, 672 commits); the
 // base keeps versionCode rising past v4.1 (671). CI's full checkout counts the whole history,
 // so 81ddb10 already built as versionCode 779 and the count only ever rises from there; the

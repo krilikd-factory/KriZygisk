@@ -28,7 +28,7 @@ accounts, network identifiers, the package list.
 
 ## Choosing the v3.2 defaults: anonymous memory and the custom linker
 
-The first install starts with `anonymous_memory=1` and `custom_linker=1`. Whether that is the
+The first install starts with `anonymous_memory=0` (since v4.8) and `custom_linker=1`. Whether that is the
 right default is decided by numbers from the phone, not by expectation. The script records the
 two settings and the boot it ran in, so every result file says what it measured.
 
@@ -52,15 +52,28 @@ script's table). A short instruction in Russian for the owner: [OWNER_RU.md](OWN
 
 ## Why the defaults stay as they are (K14)
 
-`anonymous_memory=1` and `custom_linker=1` stay the defaults of a first install. The reason is
-not speed, which has not been measured on a phone. With both on, module mappings in
-`/proc/self/maps` are anonymous and modules never enter the system linker's solist (README,
-Settings); that is what v3.2 shipped, what existing installations run, and the configuration the
-emulator e2e job runs with (it installs fresh). Switching a default would change every installation after an
-update without a number behind it. A default changes only when the table above, with at least
-three boots per combination on the same phone, shows a gap larger than the spread in favour of
-the other combination, and the change then says which run it came from. Until then both stay
-user choices in the WebUI (README says what to turn off first if the system UI fails to start).
+`custom_linker=1` stays the default of a first install: modules never enter the system linker's
+solist (README, Settings). The reason is not speed, which has not been measured on a phone.
+
+`anonymous_memory` is off on a first install since v4.8 (owner's decision, 22.12.2026). The reason
+is not a measured speed gap either; it follows from what the switch does since v4.7:
+
+- An app on the exclusion list never loads a module and libzygisk unmaps itself from it, so there
+  is nothing for anonymous memory to hide there. That is where apps go that must not see the
+  injection (on the owner's OnePlus 15 both Chunqiu detectors are there, and with anonymous memory
+  off neither shows a Zygisk verdict).
+- In an app that does run modules, anonymous memory copies every module into memory private to
+  that process, where off maps the daemon's one memfd per module, shared by every process.
+  `mem.<id>` in `modules.status` is the daemon's estimate of the per-process cost and includes the
+  whole image when the switch is on.
+- What off costs: in an app that runs modules, `/proc/self/maps` lists each module as a
+  `/memfd:<per-boot name>-code-cache (deleted)` mapping.
+
+Only a first install changes: an update or a reinstall over saved settings keeps `config.prop`,
+whatever it says. Both stay user choices in the WebUI (README says what to turn off first if the
+system UI fails to start). The emulator e2e job installs fresh, so it now runs with anonymous memory
+off. A speed or memory figure for either default still needs the table above, with at least three
+boots per combination on the same phone.
 
 ## What README may claim
 

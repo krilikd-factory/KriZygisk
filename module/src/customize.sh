@@ -296,7 +296,15 @@ chown system:system "$WORK_DIR"
 # written out rather than left implicit, so the WebUI shows the full set and the shipped default
 # is pinned even if a daemon's implicit default changes later. These are the maintainer's tuned
 # defaults for maximum concealment on a KernelSU + SUSFS stack:
-#   anonymous_memory=1, custom_linker=1, detach_init_after_boot=1  - the injector concealment trio.
+#   custom_linker=1, detach_init_after_boot=1                      - the injector concealment pair.
+#   anonymous_memory=0                                             - off since v4.8 (owner, 22.12.2026):
+#                                                                    apps that must not see the injection
+#                                                                    go on the exclusion list, where no
+#                                                                    module loads and there is nothing to
+#                                                                    anonymize; where modules do run it
+#                                                                    costs each process a private copy of
+#                                                                    every module instead of the shared
+#                                                                    memfd pages.
 #   crash_protection=1                                             - a module that crashes Zygote is
 #                                                                    held off until the next reboot.
 #   plt_engine=yukiplt                                             - the YukiPLT hook engine (also the
@@ -313,7 +321,7 @@ chown system:system "$WORK_DIR"
 # user picks their own apps. An update or a reinstall over saved settings keeps config.prop untouched.
 if [ ! -f "$WORK_DIR/config.prop" ] && [ ! -f "/data/adb/modules/$MODID/module.prop" ]; then
   krz_note "first install: default settings" "первая установка: настройки по умолчанию"
-  printf 'anonymous_memory=1\ncustom_linker=1\ndetach_init_after_boot=1\ncrash_protection=1\nplt_engine=yukiplt\ndenylist_mode=2\nexclude_unmount=1\nspoof_props=1\n' > "$WORK_DIR/config.prop"
+  printf 'anonymous_memory=0\ncustom_linker=1\ndetach_init_after_boot=1\ncrash_protection=1\nplt_engine=yukiplt\ndenylist_mode=2\nexclude_unmount=1\nspoof_props=1\n' > "$WORK_DIR/config.prop"
 fi
 
 if [ -f "$WORK_DIR/config.prop" ]; then
