@@ -10,6 +10,12 @@ const SHOTS = process.argv[3] || '';
 // (I18N, shortVersion) are not globals there and are checked on the source run; everything the
 // page shows is checked on both.
 const WRAPPED = !/\bconst I18N\b|\bI18N *=/.test(fs.readFileSync(path.join(WEB, 'script.js'), 'utf8'));
+// The languages that live in files of their own (LOCALE_FILES in script.js) and their texts as
+// they are edited (module/i18n); the page must show exactly these.
+const LOCALES = ['uk', 'de', 'es', 'fr', 'it', 'pt', 'tr', 'id', 'vi', 'ja', 'ko', 'zh-Hans', 'zh-Hant'];
+const NAMES = 'ru:Русский,en:English,uk:Українська,de:Deutsch,es:Español,fr:Français,it:Italiano,pt:Português,tr:Türkçe,id:Indonesia,vi:Tiếng Việt,ja:日本語,ko:한국어,zh-Hans:简体中文,zh-Hant:繁體中文';
+const SHORT = { ja: '日本', ko: '한', 'zh-Hans': '简', 'zh-Hant': '繁' };
+const dictOf = (code) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../i18n', code + '.json'), 'utf8'));
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; } else { fail++; console.log('FAIL ' + m); } };
 
@@ -78,6 +84,7 @@ async function open(browser, opt) {
     } };
   }, opt);
   await p.addInitScript((s) => { window.__STATUS = s.status; window.__APPS = s.apps; }, { status: statusOut(opt.status), apps: APPS });
+  if (opt.block) await p.route(opt.block, (route) => route.abort());
   await p.goto('file://' + path.join(WEB, 'index.html'));
   if (!opt.clock) await p.waitForTimeout(opt.wait || 300);
   return { p, ctx, errs };
@@ -99,11 +106,14 @@ async function open(browser, opt) {
     if (r) ok(r.langs.join() === 'ru,en', 'exactly two languages, ru and en: ' + r.langs);
     if (r) ok(!diff(r.ru, r.en).length && !diff(r.en, r.ru).length, 'RU/EN key parity: ' + diff(r.ru, r.en) + ' / ' + diff(r.en, r.ru));
     if (r) ok(!r.ph.length, 'placeholders differ between languages: ' + r.ph);
-    ok([...html.matchAll(/data-lang="?([a-zA-Z-]+)(?=["\s>])/g)].map((m) => m[1]).join() === 'ru,en', 'language selector RU, EN');
-    // Chinese and Arabic are gone with everything that served them: no table, no menu entry, no
-    // right-to-left rules, no bidi isolates, no CJK font, no Arabic or CJK text.
-    ok(!/\brtl\b|\[dir|:dir\(|\bdir\s*=|\.dir\b|\bzh\b|zh-Han|\bar:|["']ar["']|-inline-|text-align:\s*(start|end)|Noto Sans [ST]C/i.test(html + css + src), 'no RTL, ar or zh left in the shipped files');
-    ok(!/[\u0600-\u06ff\u2066-\u2069\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/.test(html + css + src), 'no Arabic, CJK or bidi isolate characters in the shipped files');
+    ok([...html.matchAll(/data-lang="?([a-zA-Z-]+)(?=["\s>])/g)].map((m) => m[1]).join() === ['ru', 'en'].concat(LOCALES).join(), 'language selector: ru, en and the languages in files');
+    // No right-to-left language is offered, so nothing serves one: no rules, no bidi isolates, no
+    // Arabic text, no CJK font. CJK text is the three names in the language menu and nothing else:
+    // every other text of those languages is in its own file.
+    ok(!/\brtl\b|\[dir|:dir\(|\bdir\s*=|\.dir\b|\bar:|["']ar["']|-inline-|text-align:\s*(start|end)|Noto Sans [ST]C/i.test(html + css + src), 'no RTL or ar left in the shipped files');
+    const menuless = html.replace(/<div class="?lang-menu[\s\S]*?<\/div>/, '');
+    ok(menuless.length < html.length && !/[\u0600-\u06ff\u2066-\u2069\u3000-\u303f\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(menuless + css + src), 'no Arabic, CJK or bidi isolate characters outside the language menu');
+    ok(!/<script[^>]+locales\//.test(html), 'no language file is loaded by the page itself');
     if (r) {   // key coverage reads the source names; checked on the source run
       const used = new Set([...html.matchAll(/data-i18n(?:-placeholder|-aria)?="?([a-z_]+)(?=["\s>])/g)].map((m) => m[1]).concat([...src.matchAll(/\bt\("([a-z_]+)"/g)].map((m) => m[1])));
       const missing = [...used].filter((k) => !r.ru.includes(k));
@@ -128,21 +138,23 @@ async function open(browser, opt) {
     // A Chinese or Arabic choice saved by an earlier build no longer exists: skipped, never an error.
     ['saved ar (earlier build)', { storage: { 'krizygisk.lang': 'ar' }, navLang: 'ar-SA' }, 'ru'],
     ['saved zh (earlier build)', { storage: { 'krizygisk.lang': 'zh' } }, 'ru'],
-    ['saved zh-Hans (earlier build)', { storage: { 'krizygisk.lang': 'zh-Hans' } }, 'ru'],
-    ['legacy zh-Hant', { storage: { 'nyazygisk.lang': 'zh-Hant' } }, 'ru'],
+    ['saved zh-Hans', { storage: { 'krizygisk.lang': 'zh-Hans' } }, 'zh-Hans'],
+    ['legacy zh-Hant', { storage: { 'nyazygisk.lang': 'zh-Hant' } }, 'zh-Hant'],
+    ['saved de', { storage: { 'krizygisk.lang': 'de' }, navLang: 'ru-RU' }, 'de'],
+    ['saved pt-BR (not a code of the menu)', { storage: { 'krizygisk.lang': 'pt-BR' } }, 'ru'],
     ['saved ar, legacy en', { storage: { 'krizygisk.lang': 'ar', 'nyazygisk.lang': 'en' } }, 'en'],
     ['bogus saved value', { storage: { 'krizygisk.lang': '__proto__' }, navLang: 'en-GB' }, 'ru']]) {
     const { p, ctx, errs } = await open(browser, opt);
     const r = await p.evaluate(() => ({ lang: document.documentElement.lang, dir: getComputedStyle(document.documentElement).direction, cur: typeof currentLang === "undefined" ? document.documentElement.lang : currentLang, pressed: document.querySelector('#lang-select [aria-pressed="true"]').dataset.lang,
       code: document.getElementById('v-lang-code').textContent, hero: document.getElementById('hero-title').textContent }));
-    ok(r.lang === want && r.cur === want && r.pressed === want && r.code === want.toUpperCase() && r.dir === 'ltr' && !errs.length, `language ${name}: ${JSON.stringify(r)} ${errs}`);
-    ok(r.hero === (want === 'en' ? 'All systems working' : 'Всё работает'), `language ${name}: hero text ${r.hero}`);
+    ok(r.lang === want && r.cur === want && r.pressed === want && r.code === (SHORT[want] || want.toUpperCase()) && r.dir === 'ltr' && !errs.length, `language ${name}: ${JSON.stringify(r)} ${errs}`);
+    ok(r.hero === (want === 'en' ? 'All systems working' : want === 'ru' ? 'Всё работает' : dictOf(want).status_ok), `language ${name}: hero text ${r.hero}`);
     await ctx.close();
   }
   {
     const { p, ctx } = await open(browser);
     await p.click('#btn-lang');
-    ok(await p.evaluate(() => [...document.querySelectorAll('#lang-select button')].map((b) => b.dataset.lang + ':' + b.textContent).join()) === 'ru:Русский,en:English', 'the menu offers Русский and English');
+    ok(await p.evaluate(() => [...document.querySelectorAll('#lang-select button')].map((b) => b.dataset.lang + ':' + b.textContent).join()) === NAMES, 'the menu offers the fifteen languages by their own names');
     await p.click('#lang-select [data-lang="en"]');
     let r = await p.evaluate(() => ({ lang: document.documentElement.lang, saved: localStorage.getItem('krizygisk.lang'), hero: document.getElementById('hero-title').textContent, code: document.getElementById('v-lang-code').textContent }));
     ok(r.lang === 'en' && r.saved === 'en' && r.hero === 'All systems working' && r.code === 'EN', 'switch to EN ' + JSON.stringify(r));
@@ -150,6 +162,84 @@ async function open(browser, opt) {
     r = await p.evaluate(() => ({ lang: document.documentElement.lang, saved: localStorage.getItem('krizygisk.lang'), hero: document.getElementById('hero-title').textContent, code: document.getElementById('v-lang-code').textContent }));
     ok(r.lang === 'ru' && r.saved === 'ru' && r.hero === 'Всё работает' && r.code === 'RU', 'switch back to RU ' + JSON.stringify(r));
     await ctx.close();
+  }
+
+  // ---- languages in files: read only when chosen, and then every text of the page is the file's
+  {
+    const { p, ctx, errs } = await open(browser);
+    const tags = () => p.evaluate(() => [...document.querySelectorAll('script[src^="locales/"]')].map((e) => e.getAttribute('src')).join());
+    const state = () => p.evaluate(() => ({ lang: document.documentElement.lang, saved: localStorage.getItem('krizygisk.lang'), hero: document.getElementById('hero-title').textContent,
+      code: document.getElementById('v-lang-code').textContent, pressed: document.querySelector('#lang-select [aria-pressed="true"]').dataset.lang }));
+    ok(await tags() === '' && (WRAPPED || await p.evaluate(() => Object.keys(I18N).join()) === 'ru,en'), 'the built-in languages read no file: ' + await tags());
+    const de = dictOf('de');
+    await p.click('#btn-lang'); await p.click('#lang-select [data-lang="de"]'); await p.waitForTimeout(250);
+    let r = await state();
+    ok(await tags() === 'locales/de.js' && r.lang === 'de' && r.saved === 'de' && r.hero === de.status_ok && r.code === 'DE' && r.pressed === 'de' && !errs.length, 'choosing Deutsch reads one file and switches: ' + JSON.stringify(r) + ' ' + await tags() + errs);
+    await p.click('#btn-lang'); await p.click('#lang-select [data-lang="ru"]');
+    await p.click('#btn-lang'); await p.click('#lang-select [data-lang="de"]'); await p.waitForTimeout(100);
+    r = await state();
+    ok(await tags() === 'locales/de.js' && r.hero === de.status_ok && r.saved === 'de', 'a language already read is not read again: ' + await tags());
+    await p.click('#btn-lang'); await p.click('#lang-select [data-lang="zh-Hant"]'); await p.waitForTimeout(250);
+    r = await state();
+    ok(r.lang === 'zh-Hant' && r.code === '繁' && r.hero === dictOf('zh-Hant').status_ok, 'a second language: ' + JSON.stringify(r));
+    await ctx.close();
+  }
+  for (const code of LOCALES) {
+    const dict = dictOf(code);
+    const { p, ctx, errs } = await open(browser, { storage: { 'krizygisk.lang': code }, wait: 400 });
+    for (const tab of ['overview', 'settings', 'device', 'apps']) {
+      await p.click('.tabbar button[data-tab="' + tab + '"]');
+      // A label that the page extends itself ("Zygote (64-bit)") starts with the file's text.
+      const wrong = await p.evaluate((d) => [...document.querySelectorAll('.view:not([hidden]) [data-i18n], .header [data-i18n], .tabbar [data-i18n]')]
+        .filter((e) => { const want = d[e.getAttribute('data-i18n')]; return want === undefined || (e.textContent !== want && !e.textContent.startsWith(want + ' ')); })
+        .map((e) => e.getAttribute('data-i18n') + '=' + e.textContent).slice(0, 5), dict);
+      ok(!wrong.length, `${code}/${tab}: texts that are not the file's: ${wrong}`);
+    }
+    const r = await p.evaluate(() => ({ lang: document.documentElement.lang, tags: document.querySelectorAll('script[src^="locales/"]').length,
+      aria: document.getElementById('btn-reload').getAttribute('aria-label'), place: document.getElementById('app-search').placeholder, hero: document.getElementById('hero-title').textContent }));
+    ok(r.lang === code && r.tags === 1 && r.aria === dict.reload && r.place === dict.search_apps && r.hero === dict.status_ok && !errs.length, `${code}: one file, the page in that language: ${JSON.stringify(r)} ${errs}`);
+    await ctx.close();
+  }
+  {
+    // A saved language whose file cannot be read: English, no error.
+    const { p, ctx, errs } = await open(browser, { storage: { 'krizygisk.lang': 'fr' }, block: '**/locales/fr.js', wait: 500 });
+    const r = await p.evaluate(() => ({ lang: document.documentElement.lang, hero: document.getElementById('hero-title').textContent, pressed: document.querySelector('#lang-select [aria-pressed="true"]').dataset.lang }));
+    ok(r.lang === 'en' && r.hero === 'All systems working' && r.pressed === 'en' && !errs.length, 'a saved language that cannot be read falls back to English: ' + JSON.stringify(r) + errs);
+    await ctx.close();
+    // Chosen in the menu and not readable: a message, and the language stays as it was.
+    const c = await open(browser, { storage: { 'krizygisk.lang': 'en' }, block: '**/locales/it.js' });
+    await c.p.click('#btn-lang'); await c.p.click('#lang-select [data-lang="it"]'); await c.p.waitForTimeout(300);
+    const q = await c.p.evaluate(() => ({ lang: document.documentElement.lang, saved: localStorage.getItem('krizygisk.lang'), toast: document.getElementById('toast').textContent, cls: document.getElementById('toast').className }));
+    ok(q.lang === 'en' && q.saved === 'en' && q.toast === 'Could not load this language' && /error/.test(q.cls) && !c.errs.length, 'a language that cannot be read: a message and no switch: ' + JSON.stringify(q));
+    await c.ctx.close();
+  }
+  if (!WRAPPED) {
+    const { p, ctx } = await open(browser, { storage: { 'krizygisk.lang': 'en' } });
+    const r = await p.evaluate(() => { kzLocale('de', ['x']); kzLocale('xx', Object.keys(I18N.en)); kzLocale('__proto__', Object.keys(I18N.en)); return Object.keys(I18N).join(); });
+    ok(r === 'ru,en', 'a file of another length or an unknown code is not taken: ' + r);
+    await ctx.close();
+  }
+
+  // ---- motion: the status lamps breathe, the badge sends out a ring, a glint crosses the logo;
+  // only opacity and transform move, and reduced motion stops all of it
+  {
+    const running = (p) => p.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running')
+      .map((a) => a.animationName + '@' + (a.effect.target.id || String(a.effect.target.className).split(' ').pop()) + (a.effect.pseudoElement || '')).sort().join());
+    const { p, ctx } = await open(browser, { wait: 700, width: 412 });  // up to 380 px the logo is not shown
+    let run = await running(p);
+    ok((run.match(/lamp@[\w-]+::before/g) || []).length === 3 && /halo@hero-icon::after/.test(run) && /glint@logo::after/.test(run), 'three lamps, the hero ring and the logo glint run: ' + run);
+    await ctx.close();
+    const d = await open(browser, { wait: 700, status: { prop: PROP.replace('daemon_64_status=running', 'daemon_64_status=crashed') } });
+    run = await running(d.p);
+    ok(/lamp-alert@[\w-]+::before/.test(run), 'a part that is down blinks faster: ' + run);
+    await d.ctx.close();
+    const frames = [...css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)];
+    const other = frames.filter((m) => /[\w-]+\s*:/.test(m[2].replace(/\b(opacity|transform)\s*:[^;}]*;?/g, ''))).map((m) => m[1]);
+    ok(frames.length >= 8 && !other.length, 'every animation moves only opacity and transform (' + frames.length + ' keyframe sets): ' + other);
+    const m = await open(browser, { motion: 'reduce', wait: 700 });
+    const still = await m.p.evaluate(() => document.getAnimations().length);
+    ok(still === 0, 'reduced motion: nothing animates (' + still + ')');
+    await m.ctx.close();
   }
 
   // ---- no stray English in RU
@@ -183,8 +273,13 @@ async function open(browser, opt) {
   // ---- layout matrix (a module's meta line is one line by design: what does not fit is clipped
   // with an ellipsis, so only its own box is checked, not the clipped spans inside it)
   let cases = 0;
+  const matrix = [];
   for (const scheme of ['dark', 'light']) for (const lang of ['ru', 'en']) for (const width of [320, 360, 390, 412, 560]) for (const fs of [1, 1.3]) {
     if (scheme === 'light' && (fs !== 1 || width === 390)) continue;
+    matrix.push([scheme, lang, width, fs]);
+  }
+  for (const lang of LOCALES) for (const width of [320, 412]) matrix.push(['dark', lang, width, 1]);
+  for (const [scheme, lang, width, fs] of matrix) {
     const { p, ctx, errs } = await open(browser, { scheme, width, height: 800, storage: { 'krizygisk.lang': lang }, wait: 400 });
     cases++;
     for (const tab of ['overview', 'settings', 'device', 'apps']) {
@@ -787,7 +882,7 @@ async function open(browser, opt) {
     // description; a module without a description has no such line. The sheet shows all of it.
     r = await p.evaluate(() => ({ d: [...document.querySelectorAll('#module-list .module')].map((m) => (m.querySelector('.module-desc') || {}).textContent || '-'),
       flags: [...document.querySelectorAll('#module-list .module')].map((m) => (m.querySelector('.module-flags') || {}).textContent || '-'),
-      meta: [...document.querySelectorAll('#module-list .module-meta')].map((e) => e.textContent), cmd: window.__cmds.some((c) => c.includes('echo kzabi=$(ls "$d/zygisk" 2>/dev/null)')) }));
+      meta: [...document.querySelectorAll('#module-list .module-meta')].map((e) => e.textContent), cmd: window.__cmds.some((c) => c.includes('echo kzabi=$k')) }));
     ok(r.d.join('|') === 'A Riru/Zygisk module|-' && r.flags.join('|') === 'Companion|-' && r.meta.join('|') === 'v1.10 · arm64/32|ZN → surfaceflinger · 1' && r.cmd, 'module rows show facts and description: ' + JSON.stringify(r));
     await p.click('#module-list .module[data-mod="lsposed"]'); await p.waitForTimeout(100);
     r = await p.evaluate(() => [...document.querySelectorAll('#sheet .module-meta, #sheet .hint')].map((e) => e.textContent));
@@ -970,7 +1065,7 @@ async function open(browser, opt) {
     const sc = 'scope.prop:lsposed=+10123\nscope.auto:znmod=+0,-1000\nscope.auto:bad id=+1\nscope.prop:x=+1;rm\n';
     const ms = 'schema=1\nreporter=system_server\nmodule=lsposed|loaded\nmodule=znmod|skipped\ncost.lsposed=1234\ncost.znmod=x\nmem.lsposed=56\nmem.znmod=-1\n';
     const { p, ctx, errs } = await open(browser, { status: { modules: off, sc, ms }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
-    const cmds = () => p.evaluate(() => window.__cmds.filter((c) => c.includes('diagnostics.sh')).map((c) => c.replace(/sh \/data\/adb\/modules\/zygisksu\/diagnostics\.sh /g, '')));
+    const cmds = () => p.evaluate(() => window.__cmds.filter((c) => c.includes('diagnostics.sh')).map((c) => c.replace(/sh \/data\/adb\/modules\/krizygisk\/diagnostics\.sh /g, '')));
     let r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module')].map((m) => [...m.querySelectorAll('.badge, .module-meta')].map((b) => b.textContent).join('|')));
     ok(r[0] === 'Loaded|Per app|Companion|v1.10 · arm64/32 · +1.2 ms · ~56 KB', 'scope badge, cost and memory estimate on the first module: ' + r[0]);
     ok(r[1] === 'Skipped by app scope|Module file changed without an update|Trial run|Off (applies at next app launch)|ZN → surfaceflinger · 1', 'integrity, trial, disabled (most severe first) and skipped on the second: ' + r[1]);

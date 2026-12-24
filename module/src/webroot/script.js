@@ -7,7 +7,7 @@ const PACKAGES_LIST_PATH = "/data/system/packages.list";
 const WATCH_STATUS_PATH = `${CONFIG_DIR}/watcher.status`;
 // Written by zygiskd at start: who unmounts module traces for apps (kernel with SUSFS, or KriZygisk).
 const KH_STATUS_PATH = `${CONFIG_DIR}/kernel_hiding.status`;
-// The module directory follows the family id (zygisksu), which KriZygisk keeps.
+// The module directory follows the module id (build.gradle.kts).
 const MODULE_DIR = "/data/adb/modules/zygisksu";
 // AutoSystemBoost, read only: its module.prop version and the presence of its own marker files.
 const ASB_MODULE_DIR = "/data/adb/modules/AutoSystemBoost";
@@ -17,6 +17,9 @@ const THEME_STORAGE_KEY = "krizygisk.theme";
 const THEMES = ["dark", "light", "glass"];
 // Read once as a fallback so a language picked before the fork (same WebUI) survives the switch.
 const LEGACY_LANG_STORAGE_KEY = "nyazygisk.lang";
+// Languages kept in files of their own: locales/<code>.js, written by module/test/webui/locales.js
+// from module/i18n/<code>.json. Russian and English are in this script.
+const LOCALE_FILES = ["uk", "de", "es", "fr", "it", "pt", "tr", "id", "vi", "ja", "ko", "zh-Hans", "zh-Hant"];
 const GOOD_STATUSES = new Set(["running", "injected", "tracing", "detached"]);
 const BAD_STATUSES = new Set(["stopped", "exited", "crashed", "not_injected"]);
 // config.prop switches shown as toggles: name (the label's i18n key; the input id is the name
@@ -63,6 +66,7 @@ const PACKAGE_RE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/;
 const I18N = {
   ru: {
     language: "Язык",
+    lang_failed: "Не удалось загрузить этот язык",
     tabs: "Разделы",
     tab_overview: "Обзор",
     tab_apps: "Приложения",
@@ -280,6 +284,7 @@ const I18N = {
   },
   en: {
     language: "Language",
+    lang_failed: "Could not load this language",
     tabs: "Tabs",
     tab_overview: "Overview",
     tab_apps: "Apps",
@@ -620,11 +625,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  langMenu.addEventListener("click", (event) => {
+  langMenu.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-lang]");
     if (button) setLangMenu(false);
     if (button && button.dataset.lang !== currentLang) {
-      currentLang = button.dataset.lang;
+      const code = button.dataset.lang;
+      const request = ++langRequest;
+      const loaded = await loadLocale(code);
+      // A later choice made while this one was loading wins.
+      if (request !== langRequest) return;
+      if (!loaded) {
+        showToast("lang_failed", true);
+        return;
+      }
+      currentLang = code;
       try {
         localStorage.setItem(LANG_STORAGE_KEY, currentLang);
       } catch (_) {
@@ -715,18 +729,31 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   setTab(currentTab);
-  applyTranslations();
+  if (I18N[currentLang]) {
+    applyTranslations();
+  } else {
+    // A saved language that lives in a file: the page is filled in once it is read (a local
+    // file, a few milliseconds). If it cannot be read, English.
+    const request = ++langRequest;
+    loadLocale(currentLang).then((loaded) => {
+      if (request !== langRequest) return;
+      if (!loaded) currentLang = "en";
+      applyTranslations();
+    });
+  }
   refresh(false);
 });
 
-// Two languages, Russian and English. A saved choice wins (the KriZygisk key, else the inherited
-// one); otherwise Russian, the fork's default. A saved language this build no longer has (Chinese
-// or Arabic from an earlier build) is skipped like any unknown value.
+// Russian and English are built in. Every other language of the menu is one file under
+// locales/, read only when it is chosen or was chosen before: nothing is loaded, parsed or kept
+// for a language nobody uses. A saved choice wins (the KriZygisk key, else the inherited one);
+// otherwise Russian, the fork's default. A saved language this build does not have is skipped
+// like any unknown value.
 function pickInitialLanguage() {
   try {
     for (const key of [LANG_STORAGE_KEY, LEGACY_LANG_STORAGE_KEY]) {
       const stored = localStorage.getItem(key);
-      if (stored && Object.prototype.hasOwnProperty.call(I18N, stored)) {
+      if (stored && (Object.prototype.hasOwnProperty.call(I18N, stored) || LOCALE_FILES.includes(stored))) {
         return stored;
       }
     }
@@ -736,12 +763,48 @@ function pickInitialLanguage() {
   return "ru";
 }
 
+// A locale file is one call: kzLocale("<code>", [the texts in the order of the English keys]).
+// A file for another set of keys (another length) is not taken.
+let langRequest = 0;
+const localeLoads = {};
+window.kzLocale = (code, texts) => {
+  const keys = Object.keys(I18N.en);
+  if (!LOCALE_FILES.includes(code) || !Array.isArray(texts) || texts.length !== keys.length) return;
+  const dict = {};
+  keys.forEach((key, index) => {
+    if (typeof texts[index] === "string" && texts[index]) dict[key] = texts[index];
+  });
+  I18N[code] = dict;
+};
+
+function loadLocale(code) {
+  if (Object.prototype.hasOwnProperty.call(I18N, code)) return Promise.resolve(true);
+  if (!LOCALE_FILES.includes(code)) return Promise.resolve(false);
+  if (!localeLoads[code]) {
+    localeLoads[code] = new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = `locales/${code}.js`;
+      script.onload = () => resolve(Object.prototype.hasOwnProperty.call(I18N, code));
+      script.onerror = () => resolve(false);
+      document.head.appendChild(script);
+    }).then((loaded) => {
+      // A failed read may be tried again by the next tap.
+      if (!loaded) localeLoads[code] = null;
+      return loaded;
+    });
+  }
+  return localeLoads[code];
+}
+
+// The chosen language, then English, then Russian: a text missing from a file is shown in English.
 function t(key, vars) {
-  const local = I18N[currentLang] || I18N.ru;
-  let text = local[key] !== undefined ? local[key] : (I18N.ru[key] !== undefined ? I18N.ru[key] : key);
+  const local = I18N[currentLang] || I18N.en;
+  let text = local[key];
+  if (text === undefined) text = I18N.en[key];
+  if (text === undefined) text = I18N.ru[key] !== undefined ? I18N.ru[key] : key;
   if (vars) {
     Object.keys(vars).forEach((name) => {
-      text = text.replace(`{${name}}`, vars[name]);
+      text = text.replace(`{${name}}`, () => vars[name]);  // a function: "$&" in a value stays text
     });
   }
   return text;
@@ -764,7 +827,8 @@ function applyTranslations() {
   $$("#lang-select button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.lang === currentLang));
   });
-  $("v-lang-code").textContent = currentLang.toUpperCase();
+  const chosen = Array.from($$("#lang-select button")).find((button) => button.dataset.lang === currentLang);
+  $("v-lang-code").textContent = (chosen && chosen.dataset.short) || currentLang.toUpperCase();
   updatePltEngineButtons();
   updateDenylistButtons();
   updateKernelHidingButtons();
@@ -1391,14 +1455,16 @@ function unifiedStatusCommand() {
     '{',
     // The manager's own tool names its version; a missing tool leaves v empty.
     'r=Unknown',
-    'pidof apd >/dev/null 2>&1 && r=APatch',
-    'pidof fpd >/dev/null 2>&1 && r=FolkPatch',
-    '[ -d /data/adb/ksu ] && r=KernelSU',
+    // Strongest sign first, so that the usual phone needs one pidof and not three.
     // KernelSU Next: its manager's data dir, the same sign the daemon uses (root_impl.c).
-    '[ $r = KernelSU ] && [ -d /data/user_de/0/com.rifsxd.ksunext ] && r=KSUN',
-    'pidof magiskd >/dev/null 2>&1 && r=Magisk',
+    'if pidof magiskd >/dev/null 2>&1; then r=Magisk',
+    'elif [ -d /data/adb/ksu ]; then r=KernelSU; [ -d /data/user_de/0/com.rifsxd.ksunext ] && r=KSUN',
+    'elif pidof fpd >/dev/null 2>&1; then r=FolkPatch',
+    'elif pidof apd >/dev/null 2>&1; then r=APatch',
+    'fi',
     'echo "root=$r"',
-    'case $r in *Patch) v=$(apd -V 2>/dev/null | head -n 1) ;; KernelSU|KSUN) v=$(ksud -V 2>/dev/null | head -n 1) ;; Magisk) v=$(magisk -v 2>/dev/null | head -n 1) ;; esac',
+    'case $r in *Patch) v=$(apd -V 2>/dev/null) ;; KernelSU|KSUN) v=$(ksud -V 2>/dev/null) ;; Magisk) v=$(magisk -v 2>/dev/null) ;; esac',
+    'v=${v%%"\n"*}',  // the first line: a real newline between the shell's quotes
     '[ -n "$v" ] && echo "version_text=$v"',
     '} | base64',
     'echo "---ROM---"',
@@ -1432,7 +1498,8 @@ function unifiedStatusCommand() {
     '[ -f "$d/zygisk/arm64-v8a.so" ] || [ -f "$d/zygisk/armeabi-v7a.so" ] || [ -f "$d/zygisk/x86_64.so" ] || [ -f "$d/zygisk/x86.so" ] || [ -f "$d/zygisk/riscv64.so" ] || [ -f "$d/zn_modules.txt" ] || continue',
     `echo "${MODULE_MARKER}\${d##*/}"`,
     'cat "$d/module.prop" 2>/dev/null',
-    'echo; echo kzabi=$(ls "$d/zygisk" 2>/dev/null); [ -f "$d/disable" ] && echo kzoff=1',
+    'k=; for f in "$d"/zygisk/*; do [ -e "$f" ] && k="${k:+$k }${f##*/}"; done',
+    'echo; echo kzabi=$k; [ -f "$d/disable" ] && echo kzoff=1',
     'done',
     '} | base64',
     'echo "---WATCH---"',
@@ -1457,14 +1524,15 @@ function unifiedStatusCommand() {
     'echo "---MEM---"',
     // Proportional memory (PSS, shared pages split between their users) of KriZygisk's own
     // processes: monitor, daemons and companions. One ps call; RSS where smaps_rollup is absent.
-    'ps -A -o pid,args 2>/dev/null | while read -r pid a rest; do',
+    // The shell reads a pipe one byte at a time: sed first drops the lines that cannot match.
+    "ps -A -o pid,args 2>/dev/null | sed -nE '/kzmon|kzd|kzc-|zygisk/p' | while read -r pid a rest; do",
     'n=${a##*/}',
     // kzmon/kzd/kzc- are the names of v4.7 and later; the three that follow are what v4.6 and
     // earlier installed, so the card still adds up right after an upgrade, before the reboot
     // that replaces the running processes.
     'case "$n" in kzmon32|kzmon64|kzd32|kzd64|kzc-*|zygisk-ptrace32|zygisk-ptrace64|zygiskd32|zygiskd64|zygiskd32-*|zygiskd64-*) ;; *) continue ;; esac',
-    'k=$(sed -n "s/^Pss: *\\([0-9]*\\) kB/\\1/p" /proc/$pid/smaps_rollup 2>/dev/null)',
-    '[ -n "$k" ] || k=$(sed -n "s/^VmRSS: *\\([0-9]*\\) kB/\\1/p" /proc/$pid/status 2>/dev/null)',
+    'k=; while read -r x y z; do [ "$x" = Pss: ] && { k=$y; break; }; done 2>/dev/null < /proc/$pid/smaps_rollup',
+    '[ -n "$k" ] || while read -r x y z; do [ "$x" = VmRSS: ] && { k=$y; break; }; done 2>/dev/null < /proc/$pid/status',
     '[ -n "$k" ] && echo "$n $k"',
     'done | base64',
     '}',
