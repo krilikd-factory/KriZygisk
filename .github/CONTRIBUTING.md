@@ -23,6 +23,8 @@
 - When you change a feature, update its counterparts: the English and Russian READMEs, the WebUI
   texts in both locales (RU, EN), the status contract (`*.status`, `status.json`) and `diagnostics.sh`.
 - Never add serial numbers, IMEI, account data, network identifiers or logs to the repository.
+- The *One author* check marks a commit that carries a tool's name as author, committer or
+  co-author: the maintainer applies accepted changes under the project's own name.
 
 **Tests.** Build, then run the host tests from the repository root. The daemon and monitor tests
 act as root (they check root peers, drop to app uids and trace a fake init in a namespace), so
@@ -65,6 +67,8 @@ the fuzz targets and the emulator end-to-end test. A pull request that fails the
 - Меняя функцию, обновите её двойников: английский и русский README, тексты WebUI на обоих языках (RU, EN),
   контракт статуса (`*.status`, `status.json`) и `diagnostics.sh`.
 - Не добавляйте в репозиторий серийные номера, IMEI, данные аккаунтов, сетевые идентификаторы и логи.
+- Проверка *One author* отмечает коммит, где автором, коммиттером или соавтором указан инструмент:
+  принятые правки владелец вносит от имени проекта.
 
 **Тесты.** Соберите модуль и запустите тесты на хосте из корня репозитория. Тесты демона и
 монитора играют роль root (проверяют root-собеседника, переходят на uid приложений, трассируют
