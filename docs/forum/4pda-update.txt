@@ -1,0 +1,22 @@
+[size=3][color=crimson][b]KriZygisk[/b][/color][/size]
+[size=2][b]версия:[/b][/size] {{VERSION}} ({{BUILD}}) от {{DATE}}
+
+[b][color=teal]Разработчик:[/color][/b] krilikd · KRILIKD FACTORY
+[b][color=teal]Домашняя страница:[/color][/b] [url="https://github.com/krilikd-factory/KriZygisk"]https://github.com/krilikd-factory/KriZygisk[/url]
+
+[b][color=teal]Ссылка на оригинальный пост:[/color][/b] [url="https://4pda.to/forum/index.php?showtopic=915158&view=findpost&p=146528406"]Каталог модулей для Magisk (Пост krilikd #146528406)[/url]
+@<4.9 [b][color=teal]Русский интерфейс:[/color][/b] Да
+@>=4.9 [b][color=teal]Русский интерфейс:[/color][/b] Да (WebUI на 15 языках)
+
+[b][color=teal]Описание работы, функционал:[/color][/b]
+Один Zygisk для обоих API модулей под KernelSU и форки, APatch и Magisk. Описание, инструкция и файл уже обновлены в [url="https://4pda.to/forum/index.php?showtopic=915158&view=findpost&p=146528406"]основном посте[/url].
+
+[b]Главное в {{VERSION}}:[/b]
+[list]{{NEWS_TOP}}[/list]
+[spoiler=[b][color=teal]Что нового — полный список[/color][/b]]
+[list]{{NEWS}}[/list]
+[url="{{RELEASE_URL}}"]Описание релиза на GitHub (EN/RU)[/url]
+[/spoiler]
+@>=4.9 [b]Обновление:[/b] поверх прежней версии, затем одна перезагрузка. Настройки сохраняются, старая карточка модуля исчезнет сама.
+@<4.9 [b]Обновление:[/b] поверх прежней версии, настройки сохраняются.
+[b][color=blue]Скачать:[/color][/b] [url="{{ZIP_URL}}"]{{ZIP_NAME}}[/url] ({{SIZE}}) · [url="{{ZIP_URL}}.sha256"]SHA-256[/url]

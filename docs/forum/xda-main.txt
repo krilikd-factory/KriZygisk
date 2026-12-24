@@ -1,0 +1,101 @@
+[CENTER][IMG]https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand/social/krizygisk-xda.png[/IMG]
+
+[SIZE=6][B]KriZygisk[/B][/SIZE]
+[SIZE=4][B]One Zygisk for both module APIs: quiet when idle, honest about its state, with a net under your boot[/B][/SIZE]
+
+[URL='{{ZIP_URL}}'][B]⬇️ Download {{VERSION}}[/B][/URL]  ·  [URL='https://github.com/krilikd-factory/KriZygisk'][B]Source (GPL-3.0)[/B][/URL]  ·  [URL='{{RELEASE_URL}}'][B]Changelog[/B][/URL]  ·  [URL='https://t.me/KRILIKD'][B]Telegram[/B][/URL][/CENTER]
+
+KriZygisk is a standalone, ptrace-based Zygisk for any root manager. It loads Magisk Zygisk modules [I]and[/I] Zygisk Next modules through one open-source implementation.
+
+[SIZE=5][B]Why KriZygisk[/B][/SIZE]
+[TABLE]
+[TR][TH]What you get[/TH][TH]How[/TH][/TR]
+[TR][TD]🧩 [B]Two APIs, one module[/B][/TD][TD]Magisk Zygisk API v5 and Zygisk Next API v4 side by side, plus HyperOS Runtime API v1[/TD][/TR]
+[TR][TD]🛟 [B]A bad module does not take the phone down[/B][/TD][TD]Only the module that crashed Zygote or system_server is switched off, until the next reboot. After two boots in a row that did not complete, the next one runs without Zygisk[/TD][/TR]
+[TR][TD]🎯 [B]Modules per app[/B][/TD][TD]Everywhere, only in chosen apps, or everywhere except chosen apps; no reboot[/TD][/TR]
+[TR][TD]⚡ [B]Root settings act at once[/B][/TD][TD]A changed root grant or umount setting reaches the very next app start[/TD][/TR]
+[TR][TD]🫥 [B]Cleans up after itself[/B][/TD][TD]Its own traces and those of modules are removed at every app start, with nothing running in the background for it[/TD][/TR]
+@<4.9 [TR][TD]🍃 [B]Small and quiet[/B][/TD][TD]About 690 KB on the device (arm64), inotify instead of polling, 1 of 16 daemon threads left when idle[/TD][/TR]
+@>=4.9 [TR][TD]🍃 [B]Small and quiet[/B][/TD][TD]About 770 KB on the device (arm64) with 15 languages, inotify instead of polling, 1 of 16 daemon threads left when idle[/TD][/TR]
+[TR][TD]🔎 [B]Honest status[/B][/TD][TD]Every module says whether it loaded, why it did not, and what it costs in each app start[/TD][/TR]
+@>=4.9 [TR][TD]🪪 [B]Its own module id[/B][/TD][TD][ICODE]krizygisk[/ICODE], so tools that go by the id no longer take it for another project[/TD][/TR]
+[/TABLE]
+
+[SIZE=5][B]Requirements[/B][/SIZE]
+[LIST]
+[*]Android 7.1+; arm64-v8a, armeabi-v7a, x86_64, riscv64
+[*]KernelSU and forks (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU): kernel 10940+, ksud 11425+
+[*]APatch, FolkPatch 10762+
+[*]Magisk, Kitsune Mask, Magisk Alpha 26402+, with the built-in Zygisk switched off
+[*]No other Zygisk next to it
+[/LIST]
+
+[SPOILER="🛟 Crash protection and boot guard"]
+[LIST]
+[*]The daemon reads the crash report, finds the module by the build id of its library and switches off only that one until the reboot
+[*]Two boots in a row that did not complete: the next one starts without Zygisk and keeps the evidence; one button brings it back
+[*]Trial run for new modules, integrity check of module files, and a search that narrows an app crash down to one module
+[*]A C++ exception leaving a module no longer kills the app; hung companions are ended
+[/LIST]
+[/SPOILER]
+[SPOILER="🫥 Hiding of its own traces"]
+[LIST]
+[*]Root and module mounts are removed in apps that should be clean
+[*]The library unloads as soon as nothing needs it; modules are loaded by KriZygisk's own loader and never enter the system linker's list
+[*]Extra descriptors are closed before the app's code runs
+[*]With a KRILIKD kernel and SUSFS the kernel does the unmounting and the work is not done twice
+[/LIST]
+[I]This is about KriZygisk's own traces and those of modules. What other checks say also depends on your ROM, bootloader and other modules, so nothing is promised here.[/I]
+[/SPOILER]
+[SPOILER="🖥 WebUI and diagnostics"]
+[LIST]
+[*]Overview, Settings, Device and Apps
+@<4.9 [*]English and Russian; AMOLED, light and Liquid Glass
+@>=4.9 [*]15 languages, each read only when chosen; AMOLED, light and Liquid Glass; status lights that breathe and stop with "remove animations"
+[*]10-second check with one verdict, an Action button with a short summary, a report to Downloads only when you ask for it
+[*]No background refresh
+[/LIST]
+[/SPOILER]
+[SPOILER="🆚 Compared with other implementations"]
+[TABLE]
+[TR][TH][/TH][TH]Licence[/TH][TH]Magisk Zygisk API[/TH][TH]Zygisk Next API[/TH][/TR]
+[TR][TD][B]KriZygisk[/B][/TD][TD]GPL-3.0[/TD][TD]✅[/TD][TD]✅[/TD][/TR]
+[TR][TD]Zygisk Next[/TD][TD]closed[/TD][TD]✅[/TD][TD]✅[/TD][/TR]
+[TR][TD]NeoZygisk[/TD][TD]GPL-3.0[/TD][TD]✅[/TD][TD]—[/TD][/TR]
+[TR][TD]ReZygisk[/TD][TD]AGPL-3.0[/TD][TD]✅[/TD][TD]—[/TD][/TR]
+[TR][TD]ZNNext[/TD][TD]GPL-3.0[/TD][TD]—[/TD][TD]✅[/TD][/TR]
+[/TABLE]
+[I]From sources and project descriptions; the full table is in the [URL='https://github.com/krilikd-factory/KriZygisk#-how-it-compares']README[/URL].[/I]
+[/SPOILER]
+
+[SIZE=5][B]Installation[/B][/SIZE]
+[LIST=1]
+[*]Remove any other Zygisk and reboot; switch off a Zygisk built into your root manager
+[*]Flash the release ZIP in the root manager and reboot
+[*]Check the module card: Monitor ✅, Zygote ✅
+[/LIST]
+@>=4.9 [B]Updating:[/B] flash over the old version and reboot; settings are kept. Until that reboot you see two cards, the old one goes by itself.
+@<4.9 [B]Updating:[/B] flash over the old version; settings are kept.
+The installer stops and changes nothing when a second Zygisk would run next to KriZygisk.
+
+[SPOILER="🆕 What's new in {{VERSION}}"]
+[LIST]
+{{NEWS_EN}}
+[/LIST]
+[/SPOILER]
+[SPOILER="📱 Screenshots"]
+[IMG]https://raw.githubusercontent.com/krilikd-factory/KriZygisk/main/docs/assets/webui-en.jpg[/IMG]
+[/SPOILER]
+
+[SIZE=5][B]Download[/B][/SIZE]
+[URL='{{ZIP_URL}}']{{ZIP_NAME}}[/URL] ({{SIZE}})
+SHA-256: [ICODE]{{SHA256}}[/ICODE]
+The release ZIP is built by the repository's own workflow and carries a GitHub build attestation.
+
+[SIZE=5][B]Source and credits[/B][/SIZE]
+Source: [URL]https://github.com/krilikd-factory/KriZygisk[/URL] (GPL-3.0). KriZygisk is a fork; where the code comes from, every difference and all credits are in [URL='https://github.com/krilikd-factory/KriZygisk/blob/main/UPSTREAM.md']UPSTREAM.md[/URL].
+
+[SIZE=5][B]Reporting a problem[/B][/SIZE]
+WebUI → Device → report to Downloads, then a [URL='https://github.com/krilikd-factory/KriZygisk/issues/new/choose']GitHub issue[/URL] with your phone, ROM and root manager.
+
+[I]Make a backup first and know how to disable a module without booting the system. Not every ROM and manager has been tried on a real phone. You install it at your own risk.[/I]

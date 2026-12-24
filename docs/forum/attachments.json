@@ -1,0 +1,11 @@
+{
+  "project": "KriZygisk",
+  "_": "4PDA attachment ids, taken from the published posts. A picture without an id becomes a marked place to upload it at. 'versions' overrides 'all' for one release.",
+  "all": {
+    "previous": ["36782524:KriZygisk-v4.2-697-cbc983f-release.zip", "36782687:KriZygisk-KSUN-banner.png"]
+  },
+  "versions": {
+    "v4.8": { "banner": ["36843836:krizygisk-4pda.png"] }
+  },
+  "files": { "banner": "krizygisk-4pda.png", "screens": "webui-ru.jpg" }
+}

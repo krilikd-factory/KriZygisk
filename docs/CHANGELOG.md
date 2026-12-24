@@ -1,5 +1,26 @@
 # KriZygisk
 
+## v4.9
+
+- 🪪 Its own module id, `krizygisk` instead of `zygisksu`: tools that go by the id no longer take KriZygisk for another Zygisk. Settings are kept, and the old card goes by itself after the reboot.
+- 🧭 One Zygisk only, checked more closely: the installer also stops next to the Zygisk built into SukiSU Ultra and FolkPatch, and KriZygisk sits a boot out if another one is switched on later.
+- 🌍 WebUI in 15 languages; a language is read only when it is chosen.
+- ✨ A livelier WebUI: status lights breathe, cards come in one after another. Nothing moves once the page is closed or with "remove animations".
+- 🍃 Less work at boot and in the WebUI: shorter waits between monitor and daemon, a lighter status command, no needless rewrite of the module card.
+- 🪝 Newer hook engines: Dobby's riscv64 part and YukiPLT.
+- 🛠 Memory use is also shown on kernels without `smaps_rollup`; the installer stops when a damaged ZIP cannot unpack the WebUI.
+
+---
+
+- 🪪 Собственный id модуля: `krizygisk` вместо `zygisksu`. Программы, которые смотрят на id, больше не принимают KriZygisk за чужой Zygisk. Настройки сохраняются, старая карточка исчезает сама после перезагрузки.
+- 🧭 Строже правило «только один Zygisk»: установщик останавливается и рядом со встроенным Zygisk в SukiSU Ultra и FolkPatch, а если другой включили позже, KriZygisk пропускает эту загрузку.
+- 🌍 WebUI на 15 языках, читается только выбранный.
+- ✨ WebUI стал живее: индикаторы состояния «дышат», карточки появляются по очереди. На закрытой странице и при «удалить анимации» ничего не движется.
+- 🍃 Меньше работы при загрузке и в WebUI: короче ожидания между монитором и демоном, легче команда статуса, карточка модуля не переписывается зря.
+- 🪝 Обновлены движки хуков: часть riscv64 и YukiPLT.
+- 🛠 Память показывается и на ядрах без `smaps_rollup`; установщик останавливается, если повреждённый ZIP не распаковал WebUI.
+
+---
 ## v4.8
 
 - 🔄 KernelSU/APatch: a changed root grant or umount setting reaches the next app start at once; the cached answers are dropped when the manager writes its policy file.

@@ -1,0 +1,12 @@
+[SIZE=5][B]KriZygisk {{VERSION}} is out[/B][/SIZE]
+[I]{{DATE_EN}} · one Zygisk for both module APIs[/I]
+
+[LIST]
+{{NEWS_EN}}
+[/LIST]
+@>=4.9 [B]Updating:[/B] flash over the old version and reboot once; settings are kept, the old module card goes by itself.
+@<4.9 [B]Updating:[/B] flash over the old version; settings are kept.
+
+[URL='{{ZIP_URL}}'][B]⬇️ {{ZIP_NAME}}[/B][/URL] ({{SIZE}})
+SHA-256: [ICODE]{{SHA256}}[/ICODE]
+[URL='{{RELEASE_URL}}']Full release notes[/URL] · [URL='https://github.com/krilikd-factory/KriZygisk']Source[/URL] · [URL='https://t.me/KRILIKD']Telegram[/URL]

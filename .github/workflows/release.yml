@@ -180,3 +180,34 @@ jobs:
             sleep 5
           done
           echo "::error::could not push update.json"; exit 1
+
+      # docs/forum/*.txt filled for this release (4PDA catalog post and update notice, XDA first
+      # post and update), four text files for the owner's private chat; the owner reads and posts
+      # them by hand. Only a private chat gets them, and a failure never touches the release.
+      - name: Send the forum posts privately
+        if: steps.meta.outputs.mode == 'create'
+        continue-on-error: true
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          set -euo pipefail
+          [ -n "$TG_BOT_TOKEN" ] && [ -n "$TG_CHAT_ID" ] || { echo "::warning::Telegram secrets not configured"; exit 0; }
+          api="https://api.telegram.org/bot${TG_BOT_TOKEN}"
+          type=$(curl -sS --form-string "chat_id=$TG_CHAT_ID" "$api/getChat" | jq -r '.result.type // "unknown"')
+          [ "$type" = private ] || { echo "::warning::the chat is $type, not private: nothing sent"; exit 0; }
+          code=$(unzip -p "$ZIP" module.prop | sed -n 's/^versionCode=//p' | tr -cd '0-9')
+          python3 tools/forum_posts.py "$TAG" "$ZIP" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" "$RUNNER_TEMP/forum" --build "$code"
+          for f in "$RUNNER_TEMP"/forum/*.txt; do
+            case "$f" in
+              *4pda-main*) c="📝 4PDA: основной пост каталога" ;;
+              *4pda-update*) c="📝 4PDA: пост-обновление" ;;
+              *xda-main*) c="📝 XDA: первый пост темы. Перепишите своими словами: XDA не принимает тексты ИИ" ;;
+              *) c="📝 XDA: сообщение об обновлении. Перепишите своими словами" ;;
+            esac
+            curl -sS --form-string "chat_id=$TG_CHAT_ID" --form-string "caption=$c" -F "document=@$f" "$api/sendDocument" \
+              | jq -e '.ok' >/dev/null || { echo "::error::Telegram refused $(basename "$f")"; exit 1; }
+          done
+          echo "Forum posts delivered privately"
