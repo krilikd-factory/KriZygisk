@@ -15,13 +15,18 @@ printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$T" > "$M/bin/kzmon64"; chmod +x 
 echo "boot-A" > "$T/boot_id"
 export KZ_WORK_DIR="$T/work" KZ_DIAG_ROOT="$T/kz" KZ_BOOT_ID_FILE="$T/boot_id" KZ_MODULE_PROP="$M/module.prop"
 export KSU=1   # keep service.sh from forking its Magisk-only resetprop waiter
-# Safe mode for this boot, exactly as diagnostics.sh guard leaves it.
-printf 'boot_id=boot-A\ncompleted=0\nfailed=2\nactive=0\n' > "$T/kz/diag/boot.state"
+# Safe mode for this boot, written by the function diagnostics.sh guard writes it with.
+$SH -c '. "$0"; write_state boot-A 0 2 0' "$M/bootlib.sh"
+ok "the state says who switched this boot off" 'grep -qx "active=0" "$T/kz/diag/boot.state" && grep -qx "owner=krizygisk" "$T/kz/diag/boot.state"'
 ok "precondition: safe-now is true" '$SH "$M/diagnostics.sh" safe-now'
 for s in late-load.sh post-mount.sh service.sh emulated-soft-reboot.sh hotinstall.sh; do
   rm -f "$T/calls"; $SH "$M/$s" >/dev/null 2>&1
   ok "$s does not start KriZygisk in Safe mode" '[ ! -s "$T/calls" ]'
 done
+# The verdict of a KriZygisk up to v4.8 (its own id, no owner line) is not this module's.
+printf 'boot_id=boot-A\ncompleted=0\nfailed=0\nactive=0\n' > "$T/kz/diag/boot.state"
+rm -f "$T/calls"; $SH "$M/service.sh" >/dev/null 2>&1
+ok "service.sh runs its stage after an old version's verdict" 'grep -q "^stage service" "$T/calls"'
 # Normal boot: every entry point does reach the binary.
 printf 'boot_id=boot-A\ncompleted=0\nfailed=0\nactive=1\n' > "$T/kz/diag/boot.state"
 for s in late-load.sh hotinstall.sh; do
