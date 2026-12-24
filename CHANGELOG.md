@@ -7,6 +7,19 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.9
+
+**KriZygisk gets its own module id, so tools that go by the id stop taking it for another Zygisk; the "one Zygisk only" rule is checked more closely, the WebUI speaks 15 languages and moves a little, and the module does less work at boot.**
+
+- 🪪 Its own module id
+- 🧭 One Zygisk only, checked more closely
+- 🖥 WebUI
+- 🍃 Less work
+- 🛠 Robustness
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.9.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.9)
+
 ## 🧬 KriZygisk v4.8
 
 **A changed root grant or umount setting reaches the next app start at once under KernelSU and APatch, a module with C++ thread-local objects no longer aborts the app, hung companions are ended, new installs keep module memory shared, and switched-on settings come first in the WebUI.**
