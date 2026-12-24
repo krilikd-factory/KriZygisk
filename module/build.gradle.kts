@@ -167,6 +167,22 @@ androidComponents.onVariants { variant ->
             check(!page.readText().contains("kernelsu.js")) { "index.html still loads kernelsu.js" }
 
             if (buildTypeLowered == "release") {
+                // The Russian texts ship like the other languages (webroot/locales): without their
+                // keys, in the order of the English ones; one line puts the keys back. The source
+                // stays readable. About 2.5 KB on the device.
+                fun russianWithoutKeys(js: String): String {
+                    val line = Regex("^ {4}(\\w+): (\"(?:[^\"\\\\]|\\\\.)*\"),?$")
+                    fun block(lang: String): MatchResult = Regex("(?m)^ {2}$lang: \\{\n([\\s\\S]*?)\n {2}\\}").find(js) ?: error("script.js: no texts for $lang")
+                    fun texts(b: MatchResult) = b.groupValues[1].lines().filterNot { it.isBlank() || it.trimStart().startsWith("//") }
+                        .map { l -> (line.find(l) ?: error("script.js: one text per line expected: $l")).let { it.groupValues[1] to it.groupValues[2] } }
+                    val ru = block("ru"); val en = texts(block("en")).map { it.first }; val dict = texts(ru).toMap()
+                    check(en.toSet() == dict.keys && en.size == en.toSet().size) { "script.js: ru and en differ in keys" }
+                    val end = js.indexOf("\n};\n", js.indexOf("const I18N = {")) + 4
+                    return js.substring(0, ru.range.first) + "  ru: [" + en.joinToString(",") { dict.getValue(it) } + "]" +
+                        js.substring(ru.range.last + 1, end) +
+                        "I18N.ru = Object.fromEntries(Object.keys(I18N.en).map((k, i) => [k, I18N.ru[i]]));\n" + js.substring(end)
+                }
+                pageScript.writeText(russianWithoutKeys(pageScript.readText()))
                 // JavaScript and CSS go through esbuild (pinned; UTF-8
                 // text stays as is). Without node/npx the line-based squeeze below is used instead:
                 // larger, same behaviour.
