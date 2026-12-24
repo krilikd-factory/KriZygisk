@@ -77,7 +77,7 @@ build() { # variant extra-flags...
     for f in $YUKI_SRCS; do
         local n
         n=$(basename "$f" .cpp)
-        "$CXX" "${common[@]}" -std=c++20 -c -DYUKIPLT_STATIC=1 -fexceptions -fvisibility=hidden \
+        "$CXX" "${common[@]}" -std=c++20 -c -DYUKIPLT_STATIC=1 -fno-exceptions -fvisibility=hidden \
             -Wno-unused-parameter -I"$EXT/yukiplt/include" -I"$EXT/yukiplt/src" \
             "$EXT/yukiplt/$f" -o "$o/yuki_$n.o"
         objs+=("$o/yuki_$n.o")

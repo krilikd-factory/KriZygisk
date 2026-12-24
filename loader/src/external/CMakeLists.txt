@@ -22,8 +22,10 @@ if(NOT ANDROID_ABI STREQUAL "riscv64")
     # that has any debug info, and LTO makes libzygisk one module. Without it -g0 dropped ~550
     # .eh_frame FDEs (bytehook, Dobby, libc++ instances, own code) and so tombstone backtraces
     # through libzygisk. The debug info itself never ships (--strip-all).
+    # YukiPLT is exception-free and its source manifest adds -fno-exceptions to each of its
+    # files, so no -fexceptions here; the unwind tables stay for backtraces.
     target_compile_options(yukiplt_static PRIVATE
-        -fexceptions -funwind-tables -fasynchronous-unwind-tables -g
+        -funwind-tables -fasynchronous-unwind-tables -g
         -fvisibility=hidden -fvisibility-inlines-hidden
         -Wno-unused-parameter)
     target_link_libraries(yukiplt_static PRIVATE dl)

@@ -9,8 +9,8 @@
 //   exceptions), whose exception tables keep the C++ personality routine and the unwinder.
 // So the allocation functions are defined here and abort directly (the same end as before), and
 // the std::string code the ptracer uses is instantiated here, under -fno-exceptions, where a
-// length error aborts as an uncaught one did. libzygisk.so is not affected: YukiPLT there
-// catches std::bad_alloc on purpose and keeps the C++ runtime.
+// length error aborts as an uncaught one did. libzygisk.so is not affected: this file
+// is built into the monitor only.
 #include <cstdlib>
 #include <new>
 #include <string>
