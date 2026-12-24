@@ -11,6 +11,13 @@ CXX="${CXX:-clang++}"
 CC="${CC:-clang}"
 inc=(-I"$HERE/shim" -I"$SRC/include" -I"$SRC/injector")
 rc=0
+# No thread_local in what is linked into libzygisk: emulated TLS (below API 29) leaves a pthread
+# key whose destructor points into the unmapped library.
+if grep -rnE '^[^/*]*\b(thread_local|__thread)\b' --include='*.c' --include='*.cpp' --include='*.h' --include='*.hpp' \
+    "$SRC/injector" "$SRC/linker" "$SRC/common" "$SRC/include"; then
+    echo "FAIL thread_local in a libzygisk source"
+    rc=1
+fi
 for v in plain asan; do
     flags=(-g -O1 -pthread -DQUIESCE_NO_DOBBY_WRAP -DNDEBUG)
     [ "$v" = asan ] && flags+=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)

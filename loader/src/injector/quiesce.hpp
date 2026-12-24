@@ -43,7 +43,7 @@ private:
     int attempts_ = 0;
 };
 
-// Patch target for the current thread: DobbyCodePatch calls on [target, target + 64) are
+// Patch target for the current thread (one at a time, under zn_hook's inline lock): DobbyCodePatch calls on [target, target + 64) are
 // quiesced, and the target's page keeps its write permission (see prot_). Set around DobbyHook/DobbyDestroy only; other DobbyCodePatch calls (fresh
 // trampoline memory nobody executes yet) stay plain.
 class ScopedTarget {

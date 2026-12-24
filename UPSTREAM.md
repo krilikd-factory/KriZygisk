@@ -1348,3 +1348,21 @@ Not applicable: Rust monitor, zn-config and companion internals (`3ee3b6e`, `ea1
 `9c4c698`, `dbce6fa`, `9046618`, `f2bedbc`), `hide_cmdline` (`a65a04a`), CI and release
 (`32ca121`, `2261fd0`, `f7e1f4d`), upstream scripts and WebUI (`43d3c01`, `81ffbab`), `4edd9bd`
 (KriZygisk uses an inotify watcher).
+
+## Upstream review of 2026-12-24
+
+NyaZygisk through `f574b75`, YukiZygisk through `bc3c142`, YukiSU through `0b9331e`, ZNNext through
+`8165b5e`; NeoZygisk and ReZygisk have nothing new.
+
+- NyaZygisk `81c4b9b`, taken as an idea: no `thread_local` in libzygisk. Below API 29 it is emulated,
+  and the pthread key it creates keeps a destructor inside libzygisk after libzygisk has unmapped
+  itself. KriZygisk had two such variables, both in `injector/quiesce.cpp`; the target of a patch is
+  now a plain variable with its owner thread (`own_target`), under zn_hook's inline lock as before.
+  `loader/test/quiesce_host/run.sh` fails when one comes back.
+- NyaZygisk `02bd02a` (WebUI) and its README commits: not applicable, KriZygisk has its own WebUI.
+- YukiZygisk: `4421b6b` (`/proc/self/io` counters) and `bc3c142` (`QuiescePeers`) live in its own
+  kernel module and native resolver; `99f5385`, `add110a`, `a8c1cf1`, `2a2b59a` are its kernel side.
+  `e2fd187`: fdsan across the fork is in since v4.8; the GrapheneOS layouts are followed by
+  `framework-sigs.yml`. `829dac9`: 16 KB pages are checked by `module/test/elf_pages`; Android 18's
+  four Zygotes wait for a device or a published image.
+- YukiSU: its manager, ksud and kernel, and the same YukiZygisk commits. ZNNext: dependency bumps.

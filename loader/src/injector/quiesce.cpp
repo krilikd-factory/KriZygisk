@@ -27,10 +27,21 @@ int g_gen = 0;                  // bumped to release held threads (futex word)
 int g_arrived = 0;
 int g_departed = 0;
 uintptr_t g_pcs[kMaxThreads];
-thread_local void *t_target = nullptr;
+// The ScopedTarget in force and the thread it belongs to. One at a time: every
+// DobbyHook/DobbyDestroy runs under zn_hook's g_inline_mutex. Not thread_local: below API 29 that
+// is emulated (emutls), whose pthread key keeps a destructor inside libzygisk after libzygisk has
+// unmapped itself, so a thread that used it would jump there when it ends.
+void *g_target = nullptr;
+pthread_t g_owner;
 #ifndef __riscv
-thread_local bool t_refused = false;  // a patch of the current ScopedTarget was refused
+bool g_refused = false;  // a patch of the current ScopedTarget was refused
 #endif
+
+// The calling thread's target, null in every other thread.
+void *own_target() {
+    void *t = __atomic_load_n(&g_target, __ATOMIC_ACQUIRE);
+    return t != nullptr && pthread_equal(g_owner, pthread_self()) ? t : nullptr;
+}
 
 int64_t now_ms() {
     struct timespec ts;
@@ -275,9 +286,10 @@ __attribute__((noinline)) void page_prots(uintptr_t first, size_t span, int prot
 #endif
 
 ScopedTarget::ScopedTarget(void *target) {
-    t_target = target;
+    g_owner = pthread_self();
+    __atomic_store_n(&g_target, target, __ATOMIC_RELEASE);
 #ifndef __riscv
-    t_refused = false;
+    g_refused = false;
     // Before DobbyHook makes the page r-x (Thumb targets carry bit 0).
     const uintptr_t pg = page_size();
     page_ = (reinterpret_cast<uintptr_t>(target) & ~static_cast<uintptr_t>(1)) & ~(pg - 1);
@@ -287,20 +299,21 @@ ScopedTarget::ScopedTarget(void *target) {
 #endif
 }
 ScopedTarget::~ScopedTarget() {
-    t_target = nullptr;
+    __atomic_store_n(&g_target, nullptr, __ATOMIC_RELEASE);
 #ifndef __riscv
     if (prot_ & PROT_WRITE) mprotect(reinterpret_cast<void *>(page_), page_size(), prot_);
 #endif
 }
 #ifndef __riscv
-bool ScopedTarget::refused() const { return t_refused; }
+bool ScopedTarget::refused() const { return g_refused; }
 #endif
 
 bool is_target(void *address) {
-    if (t_target == nullptr || address == nullptr) return false;
+    void *const target = own_target();
+    if (target == nullptr || address == nullptr) return false;
     auto a = reinterpret_cast<uintptr_t>(address);
     // Thumb targets carry bit 0; the patch starts at the even address.
-    auto t = reinterpret_cast<uintptr_t>(t_target) & ~static_cast<uintptr_t>(1);
+    auto t = reinterpret_cast<uintptr_t>(target) & ~static_cast<uintptr_t>(1);
     return a >= t && a < t + 64;
 }
 
@@ -327,7 +340,7 @@ __attribute__((noinline)) int write_code(void *address, const uint8_t *buffer, u
 }  // namespace
 
 int patch_code(void *address, const uint8_t *buffer, uint32_t size) {
-    if (t_target != nullptr && t_refused) return 1;
+    if (own_target() != nullptr && g_refused) return 1;
     int err;
     if (is_target(address)) {
         // The hooked function itself: written while the other threads are held outside it.
@@ -338,7 +351,7 @@ int patch_code(void *address, const uint8_t *buffer, uint32_t size) {
         err = write_code(address, buffer, size);  // fresh trampoline memory, no callers yet
     }
     if (err == 0) return 0;
-    t_refused = true;
+    if (own_target() != nullptr) g_refused = true;
     LOGD("quiesce: code patch at %p refused: %s", address, strerror(err));
     return 1;
 }
