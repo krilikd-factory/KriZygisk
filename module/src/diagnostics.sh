@@ -516,7 +516,8 @@ n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
 # than boot_time means stale. monitor_mode and exec_gate_lkm (no dot) hold one bare value.
 # The "@" line at the end closes the last file. No bracket regex: Magisk's busybox awk can crash
 # on one when the line has UTF-8 (module.prop), so tr drops those characters.
-SF='module.prop monitor_mode exec_gate_lkm *.status'  # relative to the work directory
+# relative to the work directory
+SF='module.prop monitor_mode exec_gate_lkm *.status'
 status_json() {
   (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done; echo @) 2>/dev/null | tr -d '"\\\001-\011\013-\037' |
   $AWK -v b="$(boot_id)" -v t="$(sed -n 's/^btime //p' /proc/stat)" '
