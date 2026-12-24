@@ -82,7 +82,9 @@ kill "$D" 2>/dev/null; pkill -P "$D" 2>/dev/null
 for i in 1 2 3 4 5; do head -c 4000 /dev/urandom > "$O/f$i.tar.gz"; touch -d "@$((1700000000 + i))" "$O/f$i.tar.gz"; done
 KZ_AUTODIAG_PART_MAX=9000 $SH "$M/autodiag.sh" bundle
 ok "several parts when the sessions exceed the limit" '[ -f "$T/dl/KriZygisk_autodiag_2.tar" ]'
-ok "every part holds at most the limit of archives" 'for p in "$T"/dl/KriZygisk_autodiag_*.tar; do s=0; for f in $(tar tf "$p"); do s=$((s + $(stat -c %s "$O/$f"))); done; [ $s -le 9000 ] || exit 1; done'
+# An archive that is over the limit by itself (the runner's own maps can make one) travels alone.
+# A subshell: a bare exit here would end the whole test without a word.
+ok "every part holds at most the limit of archives" '( for p in "$T"/dl/KriZygisk_autodiag_*.tar; do s=0; n=0; for f in $(tar tf "$p"); do s=$((s + $(stat -c %s "$O/$f"))); n=$((n + 1)); done; [ $s -le 9000 ] || [ $n = 1 ] || { echo "$p: $n archives, $s bytes"; exit 1; }; done )'
 ok "every archive is in exactly one part" '[ "$(for p in "$T"/dl/KriZygisk_autodiag_*.tar; do tar tf "$p"; done | sort | uniq -d)" = "" ] && [ "$(for p in "$T"/dl/KriZygisk_autodiag_*.tar; do tar tf "$p"; done | wc -l)" = "$(ls "$O" | wc -l)" ]'
 
 # Action: one press only shows; a second press within 30 s switches the next boot.
