@@ -1,13 +1,14 @@
 [CENTER][IMG]https://raw.githubusercontent.com/krilikd-factory/AutoSystemBoost/main/docs/assets/brand/social/krizygisk-xda.png[/IMG]
 
-[SIZE=6][B]KriZygisk[/B][/SIZE]
-[SIZE=4][B]One Zygisk for both module APIs: quiet when idle, honest about its state, with a net under your boot[/B][/SIZE]
+[SIZE=6][B]🧬 KriZygisk — {{VERSION}}[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]One Zygisk for both module APIs[/B][/COLOR][/SIZE]
+[I]Quiet when idle, honest about its state, with a net under your boot[/I]
 
-[URL='{{ZIP_URL}}'][B]⬇️ Download {{VERSION}}[/B][/URL]  ·  [URL='https://github.com/krilikd-factory/KriZygisk'][B]Source (GPL-3.0)[/B][/URL]  ·  [URL='{{RELEASE_URL}}'][B]Changelog[/B][/URL]  ·  [URL='https://t.me/KRILIKD'][B]Telegram[/B][/URL][/CENTER]
-
+[SIZE=4][URL='{{ZIP_URL}}'][B]⬇️ Download {{VERSION}}[/B][/URL]  ·  [URL='https://github.com/krilikd-factory/KriZygisk'][B]📚 Source[/B][/URL]  ·  [URL='{{RELEASE_URL}}'][B]📝 Changelog[/B][/URL]  ·  [URL='https://t.me/KRILIKD'][B]💬 Telegram[/B][/URL][/SIZE][/CENTER]
+[HR][/HR]
 KriZygisk is a standalone, ptrace-based Zygisk for any root manager. It loads Magisk Zygisk modules [I]and[/I] Zygisk Next modules through one open-source implementation.
 
-[SIZE=5][B]Why KriZygisk[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]💎 Why KriZygisk[/B][/COLOR][/SIZE]
 [TABLE]
 [TR][TH]What you get[/TH][TH]How[/TH][/TR]
 [TR][TD]🧩 [B]Two APIs, one module[/B][/TD][TD]Magisk Zygisk API v5 and Zygisk Next API v4 side by side, plus HyperOS Runtime API v1[/TD][/TR]
@@ -21,7 +22,7 @@ KriZygisk is a standalone, ptrace-based Zygisk for any root manager. It loads Ma
 @>=4.9 [TR][TD]🪪 [B]Its own module id[/B][/TD][TD][ICODE]krizygisk[/ICODE], so tools that go by the id no longer take it for another project[/TD][/TR]
 [/TABLE]
 
-[SIZE=5][B]Requirements[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]📱 Requirements[/B][/COLOR][/SIZE]
 [LIST]
 [*]Android 7.1+; arm64-v8a, armeabi-v7a, x86_64, riscv64
 [*]KernelSU and forks (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU): kernel 10940+, ksud 11425+
@@ -68,7 +69,7 @@ KriZygisk is a standalone, ptrace-based Zygisk for any root manager. It loads Ma
 [I]From sources and project descriptions; the full table is in the [URL='https://github.com/krilikd-factory/KriZygisk#-how-it-compares']README[/URL].[/I]
 [/SPOILER]
 
-[SIZE=5][B]Installation[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]📦 Installation[/B][/COLOR][/SIZE]
 [LIST=1]
 [*]Remove any other Zygisk and reboot; switch off a Zygisk built into your root manager
 [*]Flash the release ZIP in the root manager and reboot
@@ -87,15 +88,15 @@ The installer stops and changes nothing when a second Zygisk would run next to K
 [IMG]https://raw.githubusercontent.com/krilikd-factory/KriZygisk/main/docs/assets/webui-en.jpg[/IMG]
 [/SPOILER]
 
-[SIZE=5][B]Download[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]⬇️ Download[/B][/COLOR][/SIZE]
 [URL='{{ZIP_URL}}']{{ZIP_NAME}}[/URL] ({{SIZE}})
 SHA-256: [ICODE]{{SHA256}}[/ICODE]
 The release ZIP is built by the repository's own workflow and carries a GitHub build attestation.
 
-[SIZE=5][B]Source and credits[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]📚 Source and credits[/B][/COLOR][/SIZE]
 Source: [URL]https://github.com/krilikd-factory/KriZygisk[/URL] (GPL-3.0). KriZygisk is a fork; where the code comes from, every difference and all credits are in [URL='https://github.com/krilikd-factory/KriZygisk/blob/main/UPSTREAM.md']UPSTREAM.md[/URL].
 
-[SIZE=5][B]Reporting a problem[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]🐞 Reporting a problem[/B][/COLOR][/SIZE]
 WebUI → Device → report to Downloads, then a [URL='https://github.com/krilikd-factory/KriZygisk/issues/new/choose']GitHub issue[/URL] with your phone, ROM and root manager.
 
 [I]Make a backup first and know how to disable a module without booting the system. Not every ROM and manager has been tried on a real phone. You install it at your own risk.[/I]

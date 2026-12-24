@@ -1,4 +1,4 @@
-[SIZE=5][B]KriZygisk {{VERSION}} is out[/B][/SIZE]
+[SIZE=5][COLOR=rgb(16, 170, 125)][B]KriZygisk {{VERSION}} is out[/B][/COLOR][/SIZE]
 [I]{{DATE_EN}} · one Zygisk for both module APIs[/I]
 
 [LIST]
