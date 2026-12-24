@@ -8,13 +8,13 @@
 </p>
 
 <p align="center"><strong>One Zygisk for both module APIs — quiet when idle, honest about its state.</strong></p>
-<p align="center">🍃 <b>About 605 KB on the device</b> — with both module APIs, per-module crash protection and a WebUI inside.</p>
+<p align="center">🍃 <b>About 690 KB on the device</b> — with both module APIs, per-module crash protection and a WebUI inside.</p>
 <p align="center">A ptrace-based Zygisk for every root manager: KernelSU and its forks (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU…), APatch and FolkPatch, Magisk, Kitsune Mask and Magisk Alpha.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/ZYGISK_API-v5-16a34a?style=for-the-badge" alt="Zygisk API v5">
   <img src="https://img.shields.io/badge/ZYGISK_NEXT_API-v4-0f766e?style=for-the-badge" alt="Zygisk Next API v4">
-  <img src="https://img.shields.io/badge/INSTALLED-%E2%89%88605_KB_(arm64)-16a34a?style=for-the-badge" alt="About 605 KB installed on arm64">
+  <img src="https://img.shields.io/badge/INSTALLED-%E2%89%88690_KB_(arm64)-16a34a?style=for-the-badge" alt="About 690 KB installed on arm64">
   <img src="https://img.shields.io/badge/CONFIG-EVENT--DRIVEN-0ea5e9?style=for-the-badge" alt="Event-driven config">
   <img src="https://img.shields.io/badge/WEBUI-RU_%2F_EN_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="WebUI in Russian and English: AMOLED, light, Liquid Glass">
 </p>
@@ -48,7 +48,9 @@ What sets it apart:
 >
 > 🔎 **Transparent.** The WebUI shows whether every module loaded, why one is off and what it costs per app. The Action button prints one result and a short summary, a 10-second check gives one verdict, and a crash report takes one tap.
 >
-> 🍃 **Small and quiet, with nothing cut out.** About **605 KB installed** on arm64, measured in every build ([docs/SIZE_PLAN.md](docs/SIZE_PLAN.md)). Changes arrive through inotify, with no polling and no timers. No size or speed ranking against other providers is claimed until it is measured ([docs/perf](docs/perf/README.md)).
+> 🍃 **Small and quiet, with nothing cut out.** About **690 KB installed** on arm64, measured in every build ([docs/SIZE_PLAN.md](docs/SIZE_PLAN.md)). Module code stays in memory that apps share, an app start does less work, and changes arrive through inotify, with no polling and no timers. No size or speed ranking against other providers is claimed until it is measured ([docs/perf](docs/perf/README.md)).
+>
+> ⚡ **Follows your root manager at once.** Under KernelSU, APatch and Magisk a changed root grant or umount setting reaches the next app start, without a reboot.
 >
 > 🤝 **Built for ASB.** AutoSystemBoost recognises KriZygisk exactly and reads its real state.
 
@@ -59,17 +61,18 @@ What sets it apart:
 | 🧩 **Two module APIs** | Magisk Zygisk API v5 and Zygisk Next API v4 (inline hooks via Dobby, PLT hooks via YukiPLT, ByteHook or LSPlt, companions), plus HyperOS Runtime API v1. |
 | 🎯 **Modules by app** | Tap a module: all apps, only chosen apps, or all but chosen ones. It applies at the next start of each app, no reboot; app clones (user 999) and work profiles follow the main app. A module switched on in the manager is served at the next app start. |
 | 🛟 **Crash protection and boot guard** | A module that crashes Zygote or system_server is turned off until reboot, found by its library's build id. After 2 boots in a row that did not complete, the next boot starts without Zygisk (safe mode). Both on by default. |
-| 🛡 **Safer modules** | Trial run for new modules, an integrity check on each module's library, a search for the module that crashes a chosen app. A module that throws a C++ exception no longer takes Zygote or the app down. |
+| 🛡 **Safer modules** | Trial run for new modules, an integrity check on each module's library, a search for the module that crashes a chosen app. A module that throws a C++ exception no longer takes Zygote or the app down, and one with C++ thread-local objects no longer makes Android abort the app. A companion that hangs is ended instead of piling up root processes, and a slow one is waited for. |
 | 🔎 **Per-module status and cost** | Loaded, Failed to load, No entry point, Rejected (with the cause), Off until reboot, Off, Sleeping at its own request, or held by the integrity check or a trial run; load time per app (`+N ms`) and a memory estimate (`~N KB`). |
 | 🚪 **KRILIKD exec gate** | On a KRILIKD kernel with `CONFIG_KRILIKD_EXEC_GATE`, Zygote is caught right after `execve()` and init is not traced. The kernel lets a held task go after 3 s; other kernels work as before. |
-| 🧷 **KernelSU + SUSFS** | The kernel unmounts; KriZygisk skips its duplicate Zygote unmount and namespace switch. |
-| 🚫 **Exclusion and DenyList** | Chosen user apps load no modules, with optional unmount. For the manager's DenyList: Ignore, No modules or With modules. Module mounts made after boot are detached in apps meant to be clean. |
-| 🪶 **Small on disk** | v4.2 installed: about 605 KB on arm64 (armeabi-v7a ≈456 KB, x86_64 ≈648 KB, riscv64 ≈468 KB); the release ZIP for all four ABIs is ≈997 KB. CI checks every build against a size budget; each step is listed in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); no feature removed. |
+| ⚡ **Root settings at once** | The daemon watches the root manager's own policy file and drops its cached answers when you change an app's profile, so the next app start already follows it. Nothing is polled. |
+| 🧷 **KernelSU + SUSFS** | The kernel unmounts; KriZygisk skips its duplicate Zygote unmount and namespace switch. **Kernel hiding** on the Device tab switches between Auto and Off. |
+| 🚫 **Exclusion and DenyList** | An app on the exclusion list never loads a module, with optional unmount. For the manager's DenyList: Ignore, No modules or With modules. Module mounts made after boot are detached in apps meant to be clean. |
+| 🪶 **Small on disk** | Installed: about 690 KB on arm64 (armeabi-v7a ≈520 KB, x86_64 ≈735 KB, riscv64 ≈540 KB); the release ZIP for all four ABIs is ≈1.2 MB. CI checks every build against a size budget; each step is listed in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); no feature removed. |
 | 🔄 **Updates without a full reboot** | On KernelSU and its forks an update over an earlier KriZygisk goes live through the manager's hot install; the WebUI offers **Apply** — a userspace restart of about 20 s instead of rebooting the kernel. Over another Zygisk, or elsewhere: reboot as usual. |
-| 🍃 **Light when idle** | Config and crash reports are watched through inotify, no timers. 1 of 16 workers stays when idle, freed memory goes back to the system, and the daemon starts no helper tools (on KernelSU, one SUSFS version check). An app that no module is scoped to starts without asking the daemon. A broken or half-written config keeps the last good list. |
+| 🍃 **Light when idle** | Config and crash reports are watched through inotify, no timers. 1 of 16 workers stays when idle, freed memory goes back to the system, and the daemon starts no helper tools (on KernelSU, one SUSFS version check). An app that no module is scoped to starts without asking the daemon, and an app start reads its memory map twice however many modules it loads. A broken or half-written config keeps the last good list. |
 | 🧰 **Diagnostics** | Action button (with Boot and Kernel rows), 10-second check, a report in Downloads on tap (without the exclusion list), `events.log`, the console log of a previous boot that did not complete from pstore, optional logs to dmesg. |
 | 🧪 **Safe resetprop for OnePlus** | Automatic on a supported OnePlus, once per boot. Four allowlisted properties, a device gate and a boot gate; nothing on other devices. |
-| 🎨 **WebUI** | Four tabs; dark AMOLED, light and **Liquid Glass** themes; Russian and English; no background refresh. |
+| 🎨 **WebUI** | Four tabs, switched-on settings first in every group; dark AMOLED, light and **Liquid Glass** themes; Russian and English; no background refresh. |
 | 🤝 **ASB integration** | A documented read-only status interface for AutoSystemBoost's device page and `asbdiag`. |
 | 🛡 **Fail-safe install** | One Zygisk at a time: the installer stops, and changes nothing, when another implementation would run next to KriZygisk. Files that removed Zygisk implementations left behind are cleaned up. |
 | 📱 **Root managers** | KernelSU and its forks — KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU and others (including LKM late-load and emulated soft reboot) · APatch, FolkPatch · Magisk, Kitsune Mask, Magisk Alpha · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `riscv64` · Android 7.1+ · HyperOS `hyos_spawner`. |
@@ -86,11 +89,11 @@ Sources and tests for every item are in [UPSTREAM.md](UPSTREAM.md).
 | HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
 | Both APIs in one module | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
 
-Android 17 and 18: CI runs the full emulator check on API 28, 30, 33–36, 37.0 and 37.2 (30, 33, 34 and 35 required, the rest experimental), including Android 17 QPR2 with 16 KB pages and ZN modules built for 4 KB pages. 40 Pixel 8 builds, from the Android 17 betas to 17 QPR3 Beta 5.1 plus Android 18 Beta 1, are checked from their system images, and a weekly CI job reads the newest betas; GrapheneOS 17 QPR2 is matched against its source. Neither 17 QPR3 nor 18 has run on a phone yet. Evidence: [docs/A17_EVIDENCE.md](docs/A17_EVIDENCE.md) and [v3.7 notes](docs/release-notes/v3.7.md).
+Android 17 and 18: CI runs the full emulator check on API 28, 30, 33–36, 37.0 and 37.2 (30, 33, 34 and 35 required, the rest experimental), including Android 17 QPR2 with 16 KB pages and ZN modules built for 4 KB pages. 40 Pixel 8 builds, from the Android 17 betas to 17 QPR3 Beta 5.1 plus Android 18 Beta 1, are checked from their system images, and a weekly CI job reads the newest betas; GrapheneOS 17 QPR2 is matched against its source. Neither 17 QPR3 nor 18 has run on a phone yet. Evidence: [docs/A17_EVIDENCE.md](docs/A17_EVIDENCE.md).
 
-Not yet in KriZygisk: Zygisk Next API modules for native services other than Zygote (a `zn_modules.txt` target such as `name=surfaceflinger`), which Zygisk Next and ZNNext load. KriZygisk loads ZN modules in Zygote, its apps, system_server and HyperOS's `hyos_spawner`, and lists such a module without loading it; see [UPSTREAM.md](UPSTREAM.md).
+KriZygisk loads ZN modules in Zygote, its apps, system_server and HyperOS's `hyos_spawner`. A module for another native service (a `zn_modules.txt` target such as `name=surfaceflinger`) is loaded there once you turn on *ZN in native services*, see [Opt-in](#-opt-in-off-by-default); until then it is only listed.
 
-MeowZygisk (release v4, 2026-11-09; source read, not run on a phone) is a ReZygisk fork that keeps the module id `rezygisk`. ¹ Its `LICENSE` file is GPL-3.0, its README and NOTICE say AGPL-3.0. Installed on arm64 (64-bit only ABI list): MeowZygisk v4 704 808 B, KriZygisk v4.2 605 326 B.
+MeowZygisk (source read, not run on a phone) is a ReZygisk fork that keeps the module id `rezygisk`. ¹ Its `LICENSE` file is GPL-3.0, its README and NOTICE say AGPL-3.0.
 
 ## 📋 Checked on
 
@@ -99,8 +102,8 @@ Only runs that were recorded; a device is added from a report (`diagnostics.sh e
 | Device | Firmware | Root | Kernel | Date | Result |
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | OnePlus 15 | Android 17 (API 37) | not recorded | not recorded | 2026-12-04 | BTI probe only: inline hooks of ZN modules work on BTI-guarded libc pages, no port needed. A full KriZygisk run is not recorded yet |
-| Emulator x86_64 (google_apis), CI | Android 9, 11, 13, 14, 15, 16 (API 28, 30, 33, 34, 35, 36) | Magisk 31.1 (live setup, its own Zygisk off) | emulator kernel, ptrace mode | 2026-12-07 | every check of `tools/test_modules/e2e.sh` passes (Zygote injection, Zygisk API, ZN inline and PLT hooks, DenyList, exclusion list); API 28 and 36 are experimental in CI. The checks added in v3.4 (launch time, status.json, SELinux, Zygisk only) have not run yet |
-| Emulator x86_64 (google_apis, google_apis_ps16k), CI | Android 17 (API 37.0, 4 KB pages), Android 17 QPR2 (API 37.2, 16 KB pages) | Magisk 31.1 (live setup, its own Zygisk off) | emulator kernel, ptrace mode | 2026-12-08 | every check of `tools/test_modules/e2e.sh`, the v3.4 ones included; on 16 KB pages with ZN modules built for 4 KB pages; experimental in CI |
+| Emulator x86_64 (google_apis), CI | Android 9, 11, 13, 14, 15, 16 (API 28, 30, 33, 34, 35, 36) | Magisk 31.1 (live setup, its own Zygisk off) | emulator kernel, ptrace mode | 2026-12-07 | every check of `tools/test_modules/e2e.sh` passes (Zygote injection, Zygisk API, ZN inline and PLT hooks, DenyList, exclusion list); API 28 and 36 are experimental in CI. The launch time, status.json, SELinux and Zygisk only checks are not part of this run |
+| Emulator x86_64 (google_apis, google_apis_ps16k), CI | Android 17 (API 37.0, 4 KB pages), Android 17 QPR2 (API 37.2, 16 KB pages) | Magisk 31.1 (live setup, its own Zygisk off) | emulator kernel, ptrace mode | 2026-12-08 | every check of `tools/test_modules/e2e.sh`, launch time, status.json, SELinux and Zygisk only included; on 16 KB pages with ZN modules built for 4 KB pages; experimental in CI |
 
 Not covered yet: arm64 in CI, KernelSU, APatch and SUSFS outside a phone. A report from another phone is welcome in the [KriZygisk issues](https://github.com/krilikd-factory/KriZygisk/issues/new/choose).
 
@@ -109,7 +112,7 @@ Not covered yet: arm64 in CI, KernelSU, APatch and SUSFS outside a phone. A repo
 | Step | |
 |:---:|:---|
 | 0️⃣ | Remove any other Zygisk provider (ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk, ZNNext) in your root manager and reboot; on Magisk turn its built-in Zygisk off. Zygisk Next, NeoZygisk and other `zygisksu` modules are replaced in place. |
-| 1️⃣ | Download the release ZIP from [Releases](https://github.com/krilikd-factory/KriZygisk/releases/latest) (or a fresh build from [CI artifacts](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster); use `release` for daily use and `debug` only to collect logs). Each ZIP has a `.sha256` file; a release ZIP published after v3.1 also carries a GitHub build attestation: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` proves it was built by this repository's Release workflow (no key of ours is involved). |
+| 1️⃣ | Download the release ZIP from [Releases](https://github.com/krilikd-factory/KriZygisk/releases/latest) (or a fresh build from [CI artifacts](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster); use `release` for daily use and `debug` only to collect logs). Each ZIP has a `.sha256` file; a release ZIP also carries a GitHub build attestation: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` proves it was built by this repository's Release workflow (no key of ours is involved). |
 | 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). |
 | 3️⃣ | Reboot, then check the card: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
 
@@ -143,7 +146,7 @@ Settings are stored in `/data/system_de/kzd/config.prop` and apply to apps start
 
 A first install writes the concealment keys to a new `config.prop`; an update keeps your saved settings, and a key missing from `config.prop` means off (except the three noted below, whose default is on). A first install leaves *Anonymous memory* off and turns *Custom linker* on; why: [docs/perf](docs/perf/README.md#why-the-defaults-stay-as-they-are-k14).
 
-- **Anonymous memory** (`anonymous_memory=1`, off on a first install since v4.8) turns module mappings in `/proc/self/maps` into anonymous ones. Each process that runs modules then holds its own copy of them instead of sharing one, so leave it off unless an app that must run modules also checks its maps; an app that must not see KriZygisk at all belongs on the exclusion list, where no module loads. If the system UI fails to start or the card shows `🛰️ Monitor ❌`, turn it off first.
+- **Anonymous memory** (`anonymous_memory=1`, off on a first install) turns module mappings in `/proc/self/maps` into anonymous ones. Each process that runs modules then holds its own copy of them instead of sharing one, so leave it off unless an app that must run modules also checks its maps; an app that must not see KriZygisk at all belongs on the exclusion list, where no module loads. If the system UI fails to start or the card shows `🛰️ Monitor ❌`, turn it off first.
   - The replacement is cut from a memfd named `jit-cache`: one memfd for the whole process, mapped `MAP_SHARED`, with a VMA name on the executable view only, which is line for line the shape ART's own JIT cache has in `/proc/<pid>/maps` (`runtime/jit/jit_memory_region.cc`; the lines it was matched against are in `UPSTREAM.md`). A policy that refuses an executable memfd mapping is found before anything is published and the old anonymous replacement is used instead. `memfd_cover=0` in `config.prop` forces that path; there is no WebUI switch, because the cover is the better shape wherever it is allowed and falls back by itself where it is not.
 - **Custom linker** (`custom_linker=1`) loads modules with the built-in ELF loader, so they never enter the system linker's solist. It falls back to the system linker when needed.
 - **Release init after boot** (`detach_init_after_boot=1`): once Zygote and system_server are up, the monitor stops tracing init and watches the injected Zygote through a pidfd; if Zygote restarts, init is traced again. Not used with the exec gate.
@@ -152,11 +155,11 @@ A first install writes the concealment keys to a new `config.prop`; an update ke
 
 ### 🧪 Opt-in, off by default
 
-Carried over from NyaZygisk v2.7 so that nothing it could do is lost. Each one is off until you turn it on, and each can be turned off again without a reinstall.
+For special cases. Each one can be turned on and off again without a reinstall.
 
 - **ZN in native services** (`zn_services=1`; WebUI: Apps → Experimental). A Zygisk Next module whose `zn_modules.txt` names a native service (`name=surfaceflinger`, `path=/system/bin/...`) is loaded into that service as well as into Zygote. The monitor stops the service right after its exec, loads the module through the target's own linker and lets it run; Zygote, app_process and init are never treated as services. Takes effect at the service's next start; the file plan the daemon gives out is empty while the switch is off.
 - **Init bridge** (`init_agent=1`; WebUI: Apps → Experimental). Instead of tracing init with ptrace for the whole boot, the monitor loads a small resident `libsys_bridge.so` into init once; init then reports each exec of a watched program over a socket, and the monitor attaches only to that child. If the bridge cannot be placed, the monitor traces init as before. Applies from the next boot; not used with the KRILIKD exec gate.
-- **spoof.prop** (`spoof_props=1` in config.prop, no WebUI switch). The editable property list in `/data/system_de/kzd/spoof.prop` (a template is placed there on install; an existing one is kept) is applied once per boot after boot completion: verified boot, vbmeta and bootloader keys. Only keys the ROM already has are rewritten, and only when the value differs: an absent key is never created and no vbmeta digest is generated (created keys such as `vendor.boot.verifiedbootstate` or `ro.boot.selinux` would be a set no stock build carries). Nothing is written in KriZygisk Safe mode. Such keys can upset OTA or TEE checks on some ROMs, which is why it is off; the fixed OnePlus profile (`safe-resetprop.sh`) is separate and unchanged.
+- **spoof.prop** (`spoof_props=1` in config.prop, no WebUI switch; the exception here: a first install turns it on, an update keeps your value). The editable property list in `/data/system_de/kzd/spoof.prop` (a template is placed there on install; an existing one is kept) is applied once per boot after boot completion: verified boot, vbmeta and bootloader keys. Only keys the ROM already has are rewritten, and only when the value differs: an absent key is never created and no vbmeta digest is generated (created keys such as `vendor.boot.verifiedbootstate` or `ro.boot.selinux` would be a set no stock build carries). Nothing is written in KriZygisk Safe mode. Such keys can upset OTA or TEE checks on some ROMs: then turn it off or edit the list. The fixed OnePlus profile (`safe-resetprop.sh`) is separate and unchanged.
 
 ## 🛟 Crash protection, boot guard and diagnostics
 
@@ -164,7 +167,7 @@ Carried over from NyaZygisk v2.7 so that nothing it could do is lost. Each one i
 - **Boot guard** (`boot_guard=0` turns it off). After 2 boots in a row that ran KriZygisk and did not complete, the next boot starts without Zygisk and keeps the evidence of the failed boots. It stays in safe mode until you tap **Try again** in the WebUI or reinstall.
 - **Module results.** Each module shows *Loaded*, *Failed to load*, *No entry point*, *Rejected*, *Off until reboot*, *Off* (switched off in the manager), *Sleeping at its own request* (it created `zygisk/dormant`; deleting the file wakes it at the next app start), or held by the integrity check or a trial run. A rejected module says why: *API version* (outside 1–5), *not registered*, *incomplete* (typical of a module made only for another Zygisk), or its entry threw. Ordinary app launches make no extra request for this.
 - **Safer modules.** *Trial run* (off by default): a new module stays out of system_server for its first boot and is let in if nothing crashed. *Integrity*: if a module's library changes while its version does not, the module is held until you tap **Allow**. *Find the crashing module*: pick an app, and KriZygisk narrows the suspects down by halves to one module or to "not a module", then undoes every step.
-- **DenyList apps** (`denylist_mode`): *Ignore*, *No modules* (unmount, load nothing) or *With modules* (unmount, load modules; the default). KriZygisk's own exclusion list does not follow it: from v4.8 an excluded app never loads a module (v4.5 to v4.7 let *With modules* load them, which made excluding an app a no-op wherever the kernel or root manager already reverts its mounts, as KernelSU's `kernel_umount` and SUSFS do). *Unmount for excluded apps* (`exclude_unmount=1`) adds KriZygisk's own unmount for apps nothing else unmounts. To keep a module such as `zygisk-detach` in an app (Play Store), put that app in the root manager's DenyList with *With modules*, not on the exclusion list.
+- **DenyList apps** (`denylist_mode`): *Ignore*, *No modules* (unmount, load nothing) or *With modules* (unmount, load modules; the default). KriZygisk's own exclusion list does not follow it: an excluded app never loads a module, whatever this setting says. *Unmount for excluded apps* (`exclude_unmount=1`) adds KriZygisk's own unmount for apps nothing else unmounts. To keep a module such as `zygisk-detach` in an app (Play Store), put that app in the root manager's DenyList with *With modules*, not on the exclusion list.
 - **Action button and report.** One result line, a summary with a marker per row (`+` ok, `!` warning, `x` error, `?` unknown, `-` not applicable), *Boot* (how long post-fs-data blocked, when Zygote was injected, when the boot completed) and *Kernel* (KRILIKD caps, exec gate yes/no) rows and the `system_server` modules, no log lines; it exits 1 when something is broken. *Save report to Downloads* saves an archive only when you tap: status, the KriZygisk log and the previous boot's Zygote and system_server crashes, without the exclusion list. When a boot does not complete, the next one keeps its console log from pstore (local, root only).
 - **10-second check** (Device tab): one verdict, ok, warning or fail, and its reason, from the checks KriZygisk already runs.
 - **events.log** keeps load failures, crash-guard stops, trial runs, integrity holds and culprit-search steps, capped at 32 KB; ASB reads it.
@@ -186,21 +189,17 @@ APatch and Magisk always keep KriZygisk's own unmounting. The setting applies af
 
 ## 🪪 Its own names
 
-Up to v4.6 the two installed programs were called `zygiskd` and `zygisk-ptrace`. Those are Zygisk Next's own names, and ReZygisk kept them when it forked it, so one running process matched both projects — which is exactly what Zygisk Detector 1.3.7 printed on a KriZygisk phone: the same PID listed as a candidate for Zygisk Next *and* for ReZygisk, ownership unconfirmed. Nothing outside this repository ever read those names; a root manager needs the module id and directory, not the name of the monitor.
+Every program, log tag and thread has KriZygisk's own name, so a log or a process list never mixes it up with another Zygisk:
 
-From v4.7 they are KriZygisk's own, and everything derived from a name follows:
+| What | Name |
+|:---|:---|
+| Daemon | `bin/kzd64` / `kzd32` |
+| Monitor | `bin/kzmon64` / `kzmon32` |
+| Daemon log tag | `kzd64` |
+| Injector and monitor log tag | `kzcore64` |
+| Daemon thread names | `kzd-worker`, `kzd-crash-guard`, `kzd-cfgwatch` |
 
-| What | Up to v4.6 | From v4.7 |
-|:---|:---|:---|
-| Daemon | `bin/zygiskd64` / `zygiskd32` | `bin/kzd64` / `kzd32` |
-| Monitor | `bin/zygisk-ptrace64` / `zygisk-ptrace32` | `bin/kzmon64` / `kzmon32` |
-| Daemon log tag | `zygiskd64` | `kzd64` |
-| Injector and monitor log tag | `zygisk-core64` | `kzcore64` |
-| Daemon thread names | `zygiskd-worker`, `zygiskd-crash-guard`, `zygiskd-cfgwatc` | `kzd-worker`, `kzd-crash-guard`, `kzd-cfgwatch` |
-
-`strings` over every binary in the ZIP now matches none of `zygiskd`, `zygisk-ptrace`, `zygisk-core`, `nyazygisk` or `rezygisk`. The installer and the diagnostics still look for the old names in *other* modules, because that is how a foreign Zygisk provider is detected. An update over v4.6 still finds and stops the monitor running under the old name, so a hot install needs no reboot for this.
-
-The module id and its directory stay `zygisksu` — managers and Zygisk modules do read those, and changing them would break both. Whether the two candidate lines disappear has to be read off a phone; what is checked here is that the names are gone.
+The module id and directory stay `zygisksu`: root managers and Zygisk modules read them, and changing them would break both. The installer and the diagnostics look for the names of other Zygisk implementations only to find a second one next to KriZygisk.
 
 ## 🚪 KRILIKD exec gate
 
@@ -217,7 +216,7 @@ ZN modules hook imports through `pltHook`. YukiPLT is the default engine; ByteHo
 
 ## 🧪 Safe resetprop for OnePlus
 
-KriZygisk does **not** apply `spoof.prop` (an old one stays on disk unread). The only property writer is this fixed profile, run automatically on a supported OnePlus:
+A small fixed profile, separate from the editable `spoof.prop` list ([Opt-in](#-opt-in-off-by-default)), run automatically on a supported OnePlus:
 
 | Key | Value | Written only if |
 |:---|:---:|:---|
@@ -240,7 +239,7 @@ KriZygisk is the Zygisk provider that [AutoSystemBoost](https://github.com/krili
 <details>
 <summary><b>Status contract 1 (for tools)</b></summary>
 
-Read-only, fixed codes only, in the work directory `/data/system_de/kzd/` (`/data/system_de/nyazygisk` before v4.5; an install moves the settings across and removes the old directory, so the inherited name is gone from disk, from the daemon's and the monitor's arguments and from the injector's memory). Every `*.status` file starts with `schema=1` unless noted; each is written atomically by the component that owns it:
+Read-only, fixed codes only, in the work directory `/data/system_de/kzd/`. Every `*.status` file starts with `schema=1` unless noted; each is written atomically by the component that owns it:
 
 | File | Writer | Fields |
 |:---|:---|:---|
