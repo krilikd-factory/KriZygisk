@@ -558,8 +558,7 @@ export_report() {
   # (logcat failed, the buffer starts after the event, or the lines were never written).
   logcat -d -v threadtime 2>"$tmp/logcat.err" > "$tmp/logcat.all"; lrc=$?
   # kzd/kzmon/kzcore are this module's own tags since v4.7 (the daemon's is the basename of
-  # argv[0]); kzc- is a companion's. "zygisk" stays so that modules' and other providers'
-  # lines are still collected.
+  # argv[0]); kzc- is a companion's. "zygisk" stays for the lines of modules and others.
   grep -iE 'zygisk|kzd[0-9]|kzmon[0-9]|kzcore[0-9]|kzc-|lsplt|bytehook|dobby' "$tmp/logcat.all" | tail -n 1000 > "$tmp/logcat.txt"
   {
     echo "rc=$lrc"
