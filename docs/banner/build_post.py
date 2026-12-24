@@ -11,7 +11,7 @@ svg = subprocess.run([sys.executable, "-I", os.path.join(HERE, "build_svg.py"), 
                      check=True, capture_output=True, text=True).stdout
 W, H = 1672, 941
 # Facts from the README feature table only.
-LEFT = ("🧩 <b>Zygisk API</b> v5 · ZN API v4", "🫥 <b>Hiding</b> · mounts · maps · sockets",
+LEFT = ("🧩 <b>Zygisk API</b> v5 · ZN API v4", "👻 <b>Hiding</b> · mounts · maps · sockets",
         "🛟 <b>Crash + boot guard</b>", "🎯 <b>Modules by app</b>", "🍃 <b>≈690 KB</b> on device",
         "💤 <b>inotify</b> · quiet when idle")
 RIGHT = ("📱 <b>KernelSU</b> · APatch · Magisk", "🚪 <b>Exec gate</b> KRILIKD", "⚡ <b>Root settings</b> at once",
