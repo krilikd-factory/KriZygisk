@@ -42,10 +42,11 @@ static bool uid_owns(const char *path, int32_t uid) {
 #define V_SUPPORTED ZD_V_SUPPORTED
 #define V_TOO_OLD ZD_V_TOO_OLD
 
-static int apatch_detect(void) {
-    char *argv[] = {"apd", "-V", NULL};
+// "apd -V" answers "apd <version>".
+static int apd_version(const char *prog) {
+    char *argv[] = {(char *) prog, "-V", NULL};
     size_t n;
-    char *out = zd_run_capture("apd", argv, STDIO_INHERIT, &n);
+    char *out = zd_run_capture(prog, argv, STDIO_INHERIT, &n);
     if (out == NULL) return V_NONE;
     const char *cur = out, *tok;
     size_t tl;
@@ -55,6 +56,17 @@ static int apatch_detect(void) {
         parse_int(tok, tl, INT32_MIN, INT32_MAX, &v))
         r = v >= MIN_APATCH_VERSION ? V_SUPPORTED : V_TOO_OLD;
     free(out);
+    return r;
+}
+
+// The apd on PATH first. The fixed /data/adb/apd is asked only when APatch itself started this
+// chain (it exports APATCH to its scripts, and the monitor and this daemon inherit it): a
+// PATH without apd's directory then still finds it, while a binary left there by an earlier
+// install never counts as a second root solution next to KernelSU or Magisk.
+static int apatch_detect(void) {
+    int r = apd_version("apd");
+    const char *env = getenv("APATCH");
+    if (r == V_NONE && env != NULL && env[0] != '\0') r = apd_version(ZD_APD_BIN);
     return r;
 }
 
@@ -276,7 +288,11 @@ void zd_root_setup(void) {
     ksu_version = ksu_detect();
     int mg = zd_mg_detect();
     int count = (ap != V_NONE) + (ksu_version != V_NONE) + (mg != V_NONE);
-    if (count > 1) g_root = ROOT_MULTIPLE;
+    if (count > 1) {
+        g_root = ROOT_MULTIPLE;
+        LOGW("More than one root solution answered:%s%s%s", ap != V_NONE ? " APatch" : "",
+             ksu_version != V_NONE ? " KernelSU" : "", mg != V_NONE ? " Magisk" : "");
+    }
     else if (ap != V_NONE) g_root = ap == V_SUPPORTED ? ROOT_APATCH : ROOT_TOO_OLD;
     else if (ksu_version != V_NONE) g_root = ksu_version == V_SUPPORTED ? ROOT_KERNELSU : ROOT_TOO_OLD;
     else if (mg != V_NONE) g_root = mg == V_SUPPORTED ? ROOT_MAGISK : ROOT_TOO_OLD;

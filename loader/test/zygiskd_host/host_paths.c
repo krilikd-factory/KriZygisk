@@ -12,6 +12,7 @@ const char *zd_path_magisk_db = "/nonexistent-kz/data/adb/magisk.db";
 const char *zd_path_magisk_wal = "/nonexistent-kz/data/adb/magisk.db-wal";
 const char *zd_path_ksu_allowlist = "/nonexistent-kz/data/adb/ksu/.allowlist";
 const char *zd_path_apatch_config = "/nonexistent-kz/data/adb/ap/package_config";
+const char *zd_path_apd = "/nonexistent-kz/data/adb/apd";
 const char *zd_path_user_de = "/nonexistent-kz/data/user_de/0";
 int zd_init_pid = 1;
 
@@ -28,5 +29,6 @@ __attribute__((constructor)) static void host_paths(void) {
     zd_path_magisk_wal = xasprintf("%s-wal", zd_path_magisk_db);
     zd_path_ksu_allowlist = xasprintf("%s/data/adb/ksu/.allowlist", root);
     zd_path_apatch_config = xasprintf("%s/data/adb/ap/package_config", root);
+    zd_path_apd = xasprintf("%s/data/adb/apd", root);
     zd_path_user_de = xasprintf("%s/data/user_de/0", root);
 }

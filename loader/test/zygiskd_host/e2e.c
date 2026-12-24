@@ -33,6 +33,7 @@
 #define F_WANT_REPORT (1u << 23)
 #define F_EXCLUDED (1u << 26)
 #define F_IS_MANAGER (1u << 27)
+#define F_ROOT_IS_APATCH (1u << 28)
 #define F_ROOT_IS_MAGISK (1u << 30)
 
 struct world {
@@ -484,6 +485,51 @@ static void root_policy_change_clears_cached_flags(void) {
     CHECK(wait_for(3000, shm_there, &g), "the new answer is not cached");
     close(shm);
     free(magisk), free(apd), free(ap), free(pc), free(ws);
+    stop(&w);
+}
+
+// A binary at /data/adb/apd is asked only when APatch started this chain (it exports APATCH).
+// Left there by an earlier install it is no second root solution.
+static void apd_left_behind_is_not_a_second_root(void) {
+    unsetenv("APATCH");
+    struct world w = world();
+    char *apd = join(w.root, "data/adb/apd");
+    script(apd, "echo apd 11000");
+    start(&w);
+    uint32_t f = zkd_get_process_flags(10077);
+    CHECK((f & F_ROOT_IS_MAGISK) && !(f & F_ROOT_IS_APATCH), "%x", f);
+    free(apd);
+    stop(&w);
+}
+
+// With APATCH set and no apd on PATH, the fixed path is how APatch is found.
+static void apd_fixed_path_is_asked_under_apatch(void) {
+    struct world w = world();
+    char *magisk = join(w.root, "bin/magisk"), *apd = join(w.root, "data/adb/apd");
+    CHECK(unlink(magisk) == 0);
+    script(apd, "echo apd 11000");
+    setenv("APATCH", "true", 1);
+    start(&w);
+    unsetenv("APATCH");
+    uint32_t f = zkd_get_process_flags(10077);
+    CHECK((f & F_ROOT_IS_APATCH) && !(f & F_ROOT_IS_MAGISK), "%x", f);
+    free(apd), free(magisk);
+    stop(&w);
+}
+
+// Two solutions that both answer: no root flag goes out and the log names them.
+static void several_root_solutions_are_named(void) {
+    struct world w = world();
+    char *apd = join(w.root, "data/adb/apd");
+    script(apd, "echo apd 11000");
+    setenv("APATCH", "true", 1);
+    start(&w);
+    unsetenv("APATCH");
+    uint32_t f = zkd_get_process_flags(10077);
+    CHECK(!(f & (F_ROOT_IS_APATCH | F_ROOT_IS_MAGISK)), "%x", f);
+    char *log = logtext(&w);
+    CHECK(strstr(log, "More than one root solution answered: APatch Magisk") != NULL, "%s", log);
+    free(log), free(apd);
     stop(&w);
 }
 
@@ -1599,6 +1645,9 @@ const struct test_case tests_e2e[] = {
         {"e2e::process_flags_and_shared_cache", process_flags_and_shared_cache},
         {"e2e::magisk_db_change_clears_cached_flags", magisk_db_change_clears_cached_flags},
         {"e2e::root_policy_change_clears_cached_flags", root_policy_change_clears_cached_flags},
+        {"e2e::apd_left_behind_is_not_a_second_root", apd_left_behind_is_not_a_second_root},
+        {"e2e::apd_fixed_path_is_asked_under_apatch", apd_fixed_path_is_asked_under_apatch},
+        {"e2e::several_root_solutions_are_named", several_root_solutions_are_named},
         {"e2e::unread_magisk_db_is_not_cached", unread_magisk_db_is_not_cached},
         {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
         {"e2e::report_module_loads_names_the_reject_cause", report_module_loads_names_the_reject_cause},

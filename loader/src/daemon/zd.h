@@ -23,7 +23,7 @@
 // Host test builds: the same paths under $ZD_ROOT (loader/test/zygiskd_host/host_shim.c).
 extern const char *zd_path_config, *zd_path_config_dir, *zd_path_packages, *zd_path_modules,
         *zd_path_tombstones, *zd_path_magisk_db, *zd_path_magisk_wal, *zd_path_user_de,
-        *zd_path_ksu_allowlist, *zd_path_apatch_config;
+        *zd_path_ksu_allowlist, *zd_path_apatch_config, *zd_path_apd;
 #define ZD_CONFIG_PATH zd_path_config
 #define ZD_CONFIG_DIR zd_path_config_dir
 #define ZD_PACKAGES_LIST_PATH zd_path_packages
@@ -34,6 +34,7 @@ extern const char *zd_path_config, *zd_path_config_dir, *zd_path_packages, *zd_p
 #define ZD_USER_DE zd_path_user_de
 #define ZD_KSU_ALLOWLIST zd_path_ksu_allowlist
 #define ZD_APATCH_CONFIG zd_path_apatch_config
+#define ZD_APD_BIN zd_path_apd
 extern int zd_init_pid; // $ZD_INIT_PID, else 1
 #define ZD_INIT_PID zd_init_pid
 #else
@@ -47,6 +48,7 @@ extern int zd_init_pid; // $ZD_INIT_PID, else 1
 #define ZD_USER_DE "/data/user_de/0"
 #define ZD_KSU_ALLOWLIST "/data/adb/ksu/.allowlist"
 #define ZD_APATCH_CONFIG "/data/adb/ap/package_config"
+#define ZD_APD_BIN "/data/adb/apd"
 #define ZD_INIT_PID 1
 #endif
 
