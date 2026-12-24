@@ -84,8 +84,9 @@ async function open(browser, opt) {
     } };
   }, opt);
   await p.addInitScript((s) => { window.__STATUS = s.status; window.__APPS = s.apps; }, { status: statusOut(opt.status), apps: APPS });
-  if (opt.block) await p.route(opt.block, (route) => route.abort());
-  await p.goto('file://' + path.join(WEB, 'index.html'));
+  if (opt.block) await p.route(opt.block, (route) => (opt.delay ? setTimeout(() => route.continue().catch(() => {}), opt.delay) : route.abort()));
+  // A language file still being read holds back the load event.
+  await p.goto('file://' + path.join(WEB, 'index.html'), { waitUntil: opt.delay ? 'domcontentloaded' : 'load' });
   if (!opt.clock) await p.waitForTimeout(opt.wait || 300);
   return { p, ctx, errs };
 }
@@ -206,6 +207,20 @@ async function open(browser, opt) {
     const r = await p.evaluate(() => ({ lang: document.documentElement.lang, hero: document.getElementById('hero-title').textContent, pressed: document.querySelector('#lang-select [aria-pressed="true"]').dataset.lang }));
     ok(r.lang === 'en' && r.hero === 'All systems working' && r.pressed === 'en' && !errs.length, 'a saved language that cannot be read falls back to English: ' + JSON.stringify(r) + errs);
     await ctx.close();
+    // Files that answer late: English meanwhile, and the last tap wins, on the language in use too.
+    const late = (code, ms) => ({ block: '**/locales/' + code + '.js', delay: ms });
+    const look = (q) => q.evaluate(() => ({ lang: document.documentElement.lang, saved: localStorage.getItem('krizygisk.lang'), tab: document.querySelector('.tabbar button').textContent.trim() }));
+    const tap = async (q, code) => { await q.click('#btn-lang'); await q.click('#lang-select [data-lang="' + code + '"]'); };
+    const d = await open(browser, { storage: { 'krizygisk.lang': 'de' }, ...late('de', 900), wait: 400 });
+    let s = await look(d.p);
+    ok(s.lang === 'en' && s.tab === 'Overview', 'a saved language that answers late: English meanwhile ' + JSON.stringify(s));
+    await d.p.waitForTimeout(900); s = await look(d.p);
+    ok(s.lang === 'de' && s.tab === dictOf('de').tab_overview && !d.errs.length, '... and then that language ' + JSON.stringify(s) + d.errs);
+    await d.ctx.close();
+    const e = await open(browser, { storage: { 'krizygisk.lang': 'ru' }, ...late('de', 700) });
+    await tap(e.p, 'de'); await tap(e.p, 'ru'); await e.p.waitForTimeout(1000); s = await look(e.p);
+    ok(s.lang === 'ru' && s.saved === 'ru' && !e.errs.length, 'a tap on the language in use cancels the one still loading ' + JSON.stringify(s) + e.errs);
+    await e.ctx.close();
     // Chosen in the menu and not readable: a message, and the language stays as it was.
     const c = await open(browser, { storage: { 'krizygisk.lang': 'en' }, block: '**/locales/it.js' });
     await c.p.click('#btn-lang'); await c.p.click('#lang-select [data-lang="it"]'); await c.p.waitForTimeout(300);
@@ -361,6 +376,8 @@ async function open(browser, opt) {
     // Owner 04.12: ASB's Liquid Glass material on ASB's black canvas (rgba(12, 18, 15, 0.52)).
     r.bodyBg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor);
     ok(r.cardBg === 'rgba(12, 18, 15, 0.52)' && r.body === 'none' && r.bodyBg === 'rgb(0, 0, 0)', 'glass cards use ASB glass surfaces over a black canvas ' + JSON.stringify(r));
+    // Chromium hands localStorage to its browser process a moment later; a reload right away may lose it.
+    await p.waitForTimeout(500);
     await p.reload(); await p.waitForTimeout(300);
     ok(await p.evaluate(() => document.documentElement.dataset.theme === 'glass'), 'glass survives reload');
     await p.focus('#theme-toggle [data-theme-choice="glass"]');

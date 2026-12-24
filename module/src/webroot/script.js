@@ -627,24 +627,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   langMenu.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-lang]");
-    if (button) setLangMenu(false);
-    if (button && button.dataset.lang !== currentLang) {
-      const code = button.dataset.lang;
-      const request = ++langRequest;
-      const loaded = await loadLocale(code);
-      // A later choice made while this one was loading wins.
-      if (request !== langRequest) return;
-      if (!loaded) {
-        showToast("lang_failed", true);
-        return;
-      }
-      currentLang = code;
-      try {
-        localStorage.setItem(LANG_STORAGE_KEY, currentLang);
-      } catch (_) {
-        // Storage may be unavailable in some WebViews; the choice then lasts this session.
-      }
-      applyTranslations();
+    if (!button) return;
+    setLangMenu(false);
+    const code = button.dataset.lang;
+    const done = await switchLanguage(code);
+    if (done === false) showToast("lang_failed", true);
+    if (!done) return;
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, code);
+    } catch (_) {
+      // Storage may be unavailable in some WebViews; the choice then lasts this session.
     }
   });
 
@@ -733,12 +725,13 @@ document.addEventListener("DOMContentLoaded", () => {
     applyTranslations();
   } else {
     // A saved language that lives in a file: the page is filled in once it is read (a local
-    // file, a few milliseconds). If it cannot be read, English.
-    const request = ++langRequest;
-    loadLocale(currentLang).then((loaded) => {
-      if (request !== langRequest) return;
-      if (!loaded) currentLang = "en";
-      applyTranslations();
+    // file, a few milliseconds). If that takes longer or fails, English meanwhile.
+    const saved = currentLang;
+    currentLang = "en";
+    const late = setTimeout(applyTranslations, 150);
+    switchLanguage(saved).then((done) => {
+      clearTimeout(late);
+      if (!done) applyTranslations();
     });
   }
   refresh(false);
@@ -794,6 +787,18 @@ function loadLocale(code) {
     });
   }
   return localeLoads[code];
+}
+
+// true: the page is in that language now; false: its file cannot be read, nothing changed;
+// null: a later tap, on the language in use included, took over while the file was read.
+async function switchLanguage(code) {
+  const request = ++langRequest;
+  const loaded = await loadLocale(code);
+  if (request !== langRequest) return null;
+  if (!loaded) return false;
+  currentLang = code;
+  applyTranslations();
+  return true;
 }
 
 // The chosen language, then English, then Russian: a text missing from a file is shown in English.
