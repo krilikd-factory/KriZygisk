@@ -55,7 +55,7 @@ PFL=(-std=c++20 -g -O1 -fno-omit-frame-pointer -fsanitize=fuzzer-no-link,address
      -fno-sanitize-recover=undefined -w -I"$PH/shim" -I"$SRC/include" -I"$SRC/ptracer"
      -include "$PH/shim/host_prelude.h" -DZKSU_VERSION=\"fuzz\")
 mkdir -p "$OUT/mobj" "$OUT/mod/bin"
-for f in event_loop main monitor_impl zygote_abi utils; do
+for f in event_loop main monitor_impl stage zygote_abi utils; do
     extra=()
     [ "$f" = main ] && extra=(-Dmain=kz_real_main)
     [ "$f" = monitor_impl ] && extra=(-Dopen=kzt_open -Dwrite=kzt_write)
