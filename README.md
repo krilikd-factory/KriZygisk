@@ -65,6 +65,7 @@ What sets it apart:
 | 🔎 **Per-module status and cost** | Loaded, Failed to load, No entry point, Rejected (with the cause), Off until reboot, Off, Sleeping at its own request, or held by the integrity check or a trial run; load time per app (`+N ms`) and a memory estimate (`~N KB`). |
 | 🚪 **KRILIKD exec gate** | On a KRILIKD kernel with `CONFIG_KRILIKD_EXEC_GATE`, Zygote is caught right after `execve()` and init is not traced. The kernel lets a held task go after 3 s; other kernels work as before. |
 | ⚡ **Root settings at once** | The daemon watches the root manager's own policy file and drops its cached answers when you change an app's profile, so the next app start already follows it. Nothing is polled. |
+| 🫥 **Hiding** | Mounts, memory map, linker, tracing, sockets and properties: KriZygisk cleans up its own traces and the modules' at every app start. What exactly, and which list to use: [Hiding](#-hiding). |
 | 🧷 **KernelSU + SUSFS** | The kernel unmounts; KriZygisk skips its duplicate Zygote unmount and namespace switch. **Kernel hiding** on the Device tab switches between Auto and Off. |
 | 🚫 **Exclusion and DenyList** | An app on the exclusion list never loads a module, with optional unmount. For the manager's DenyList: Ignore, No modules or With modules. Module mounts made after boot are detached in apps meant to be clean. |
 | 🪶 **Small on disk** | Installed: about 690 KB on arm64 (armeabi-v7a ≈520 KB, x86_64 ≈735 KB, riscv64 ≈540 KB); the release ZIP for all four ABIs is ≈1.2 MB. CI checks every build against a size budget; each step is listed in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); no feature removed. |
@@ -173,7 +174,34 @@ For special cases. Each one can be turned on and off again without a reinstall.
 - **events.log** keeps load failures, crash-guard stops, trial runs, integrity holds and culprit-search steps, capped at 32 KB; ASB reads it.
 - **Log to dmesg** (`dmesg_log=1`, off by default) copies key daemon events into the kernel log, so they survive a crash.
 
-## 🧷 Kernel-level hiding (KernelSU + SUSFS)
+## 🫥 Hiding
+
+An app should see an ordinary system: no module mounts, no foreign library in its memory, no stray sockets. KriZygisk cleans up its own traces and the modules' at every app start. Nothing runs in the background for it, and most of it needs no setting.
+
+| Where a trace could stay | What KriZygisk does | Setting |
+|:---|:---|:---|
+| 🗂 **Mounts** | Removes root and module mounts from apps meant to be clean: everything under `/data/adb`, module images, and binds in vendor folders such as `/my_product` that the kernel's own list misses. A mount made after boot is detached too. | DenyList, exclusion list |
+| 🧠 **Memory map** | KriZygisk's library unmaps itself once its work in the app is done; it stays only while a loaded module still needs it. Module memory gets a new neutral name at every boot. | always on |
+| 🎭 **Module code in memory** | Makes the mappings of modules look like the runtime's own JIT cache. | *Anonymous memory*, off by default: costs memory |
+| 🔗 **System linker** | Modules go through KriZygisk's own loader and never enter the system's list of libraries. KriZygisk's own entry is removed from it, and so are its marks in the CFI table. | *Custom linker*, on by default |
+| 🧵 **Tracing** | init is released after boot. With the KRILIKD exec gate it is never traced at all. | *Release init after boot*, on by default |
+| 🔌 **Files and sockets** | Extra descriptors are closed before the app's code runs, and `/proc/self/mountinfo` keeps an untouched timestamp. On KRILIKD 6.12 kernels apps do not see KriZygisk's sockets in `/proc/net/unix`. | always on |
+| 🏷 **Properties** | Rewrites a short list of boot-state properties, only those the ROM already has; none is ever created. | `spoof_props`, [Default options](#%EF%B8%8F-default-options) |
+
+**Which list for which app**
+
+| You want | Do this | Result |
+|:---|:---|:---|
+| The app must not notice anything | Put it on KriZygisk's **exclusion list** (WebUI → Apps); *Unmount for excluded apps* stays on, as by default | mounts removed, no module loads |
+| The app needs a module but must not see mounts | Only the root manager's **DenyList** / **Umount modules**, with *DenyList: With modules* | mounts removed, modules load |
+| The app needs root | Nothing: grant root as usual | sees root and module mounts |
+
+A changed list applies when the app starts next. Force-stop the app so that no old process is left.
+
+> [!NOTE]
+> **What it does not do.** It does not lock the bootloader, replace hardware attestation or pass Play Integrity for you, and it cannot hide what another module leaves behind. Checks inside apps change, so no result is promised for any particular app.
+
+### 🧷 Kernel-level hiding (KernelSU + SUSFS)
 
 On a KernelSU kernel with SUSFS (KRILIKD, for example) the kernel already unmounts module traces in every app on the manager's "Umount modules" list, at the moment the app gets its UID. KriZygisk then keeps `kernel_umount` on and skips its own Zygote scan, unmount and clean-namespace switch for those apps; what the kernel does not cover (its own exclusion list with unmounting, `webview_zygote`, `FORCE_DENYLIST_UNMOUNT`, linker and Zygote memory cleanup) stays on.
 
@@ -186,6 +214,23 @@ The daemon decides once per boot and writes `kernel_hiding.status`; the WebUI sh
 | `off` | KriZygisk unmounts itself and turns `kernel_umount` off (strips module binds from Zygote for every app — breaks modules that modify stock apps) |
 
 APatch and Magisk always keep KriZygisk's own unmounting. The setting applies after a reboot.
+
+### 🕶 The DenyList explained
+
+The DenyList hides systemless root's overlays by controlling each app's mount namespace.
+
+| App state | Sees | Typical use |
+|:---|:---|:---|
+| **Granted root** | root + module mounts | apps that need root |
+| **On the DenyList** | a clean namespace | apps that detect root |
+
+KriZygisk unmounts root traces from **Zygote itself**, after a safety check that aborts if a module provides critical resources such as an overlay in `/product`. Otherwise it **switches** the forked app into a cached clean namespace with `setns`. In apps meant to be clean, the app's namespace is made slave and module mounts made after boot are detached (KernelSU, APatch and Magisk).
+
+- **APatch / KernelSU:** enable **Umount modules** for the app.
+- **Magisk:** use **Configure DenyList**.
+
+> [!IMPORTANT]
+> Keep Magisk's **Enforce DenyList** off. It is Magisk's own mechanism, separate from KriZygisk, and may conflict with it.
 
 ## 🪪 Its own names
 
@@ -262,23 +307,6 @@ Rules for readers: a missing file means that component did not run (not an error
 </details>
 
 Recommended on OnePlus: **KernelSU Next** + KriZygisk + ASB. APatch, Magisk and other KernelSU builds remain supported.
-
-## 🕶 The DenyList explained
-
-The DenyList hides systemless root's overlays by controlling each app's mount namespace.
-
-| App state | Sees | Typical use |
-|:---|:---|:---|
-| **Granted root** | root + module mounts | apps that need root |
-| **On the DenyList** | a clean namespace | apps that detect root |
-
-KriZygisk unmounts root traces from **Zygote itself**, after a safety check that aborts if a module provides critical resources such as an overlay in `/product`. Otherwise it **switches** the forked app into a cached clean namespace with `setns`. In apps meant to be clean, the app's namespace is made slave and module mounts made after boot are detached (KernelSU, APatch and Magisk).
-
-- **APatch / KernelSU:** enable **Umount modules** for the app.
-- **Magisk:** use **Configure DenyList**.
-
-> [!IMPORTANT]
-> Keep Magisk's **Enforce DenyList** off. It is Magisk's own mechanism, separate from KriZygisk, and may conflict with it.
 
 ## 🛠 Building
 
