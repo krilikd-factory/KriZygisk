@@ -13,12 +13,10 @@ fun String.execute(currentWorkingDir: File = file("./")): String =
 val gitCommitCount = "git rev-list HEAD --count".execute().toInt()
 val gitCommitHash = "git rev-parse --verify --short HEAD".execute()
 
-// KriZygisk keeps the Zygisk family's shared module id `zygisksu` on purpose: Zygisk Next,
-// NeoZygisk and NyaZygisk all install under it, other modules and tools look for it, and one
-// id means installing KriZygisk replaces an existing family member instead of running next to
-// it (two Zygisk implementations at once). Name, version, artifacts and update channel are
-// KriZygisk's own. See UPSTREAM.md.
-val moduleId by extra("zygisksu")
+// KriZygisk's own module id. Up to v4.8 it was `zygisksu`, the id Zygisk Next and its forks use,
+// and tools that go by the id listed KriZygisk as one of them. customize.sh retires an earlier
+// KriZygisk found under the old id and stops next to any other Zygisk. See UPSTREAM.md, rule 1.
+val moduleId by extra("krizygisk")
 val moduleName by extra("KriZygisk")
 // KriZygisk's own version line (v2.7 follows v2.6-kri.1, which was based on NyaZygisk v2.6).
 // module.prop shows only this name; the build number and commit stay in the ZIP name, the

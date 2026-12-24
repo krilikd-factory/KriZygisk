@@ -8,7 +8,7 @@ const WATCH_STATUS_PATH = `${CONFIG_DIR}/watcher.status`;
 // Written by zygiskd at start: who unmounts module traces for apps (kernel with SUSFS, or KriZygisk).
 const KH_STATUS_PATH = `${CONFIG_DIR}/kernel_hiding.status`;
 // The module directory follows the module id (build.gradle.kts).
-const MODULE_DIR = "/data/adb/modules/zygisksu";
+const MODULE_DIR = "/data/adb/modules/krizygisk";
 // AutoSystemBoost, read only: its module.prop version and the presence of its own marker files.
 const ASB_MODULE_DIR = "/data/adb/modules/AutoSystemBoost";
 const MODULE_MARKER = "@@NZMOD@@ ";

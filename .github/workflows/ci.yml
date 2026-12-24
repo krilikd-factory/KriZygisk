@@ -541,6 +541,13 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright
           npx playwright install --with-deps chromium
 
+      # Every language file: valid JSON, the English keys and placeholders, texts that fit their
+      # place, and the shipped webroot/locales/*.js written from module/i18n/*.json. The release
+      # ZIP must carry the same files as the source tree.
+      - name: Languages (module/i18n against the built-in texts and webroot/locales)
+        run: |
+          node module/test/webui/locales.js --check
+          diff -r -x '*.sha256' module/src/webroot/locales release-artifact/webroot/locales
       - name: WebUI, release (minified, as installed)
         run: node module/test/webui/run.js release-artifact/webroot
       - name: WebUI, source
@@ -586,6 +593,9 @@ jobs:
       MAGISK_VERSION: v31.1
       MAGISK_APK_SHA256: 89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7
       AVD_SETUP_SHA256: b5735be0111720912f5d92f0f73661e72f88e7558eceb0b800eeb7a354078167
+      # The last release under the old module id (zygisksu): one API level is updated from it.
+      PREV_ZIP_URL: https://github.com/krilikd-factory/KriZygisk/releases/download/v4.8/KriZygisk-v4.8-907-0a63368-release.zip
+      PREV_ZIP_SHA256: a857cd61added49d4783b939938c00e15f611131639d6d6c9fd710aa75a844e0
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -613,6 +623,11 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/avd_setup.sh" "https://raw.githubusercontent.com/topjohnwu/Magisk/$MAGISK_VERSION/scripts/avd_setup.sh"
           echo "$MAGISK_APK_SHA256  $RUNNER_TEMP/magisk.apk" | sha256sum -c -
           echo "$AVD_SETUP_SHA256  $RUNNER_TEMP/avd_setup.sh" | sha256sum -c -
+          if [ "${{ matrix.api }}" = 34 ]; then
+            curl -fsSL -o "$RUNNER_TEMP/kz_prev.zip" "$PREV_ZIP_URL"
+            echo "$PREV_ZIP_SHA256  $RUNNER_TEMP/kz_prev.zip" | sha256sum -c -
+            echo "KZ_PREV_ZIP=$RUNNER_TEMP/kz_prev.zip" >> "$GITHUB_ENV"
+          fi
 
       - name: Enable KVM
         run: |

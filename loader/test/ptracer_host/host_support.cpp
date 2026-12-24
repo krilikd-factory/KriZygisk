@@ -68,6 +68,11 @@ char *kzt_dirname(const char *path) {
     return buf;
 }
 
+int __system_property_get(const char *, char *value) {
+    value[0] = '\0';
+    return 0;
+}
+
 static int g_gate_fd = -1;
 
 static const char *gate_mode() {
@@ -132,11 +137,9 @@ ssize_t kzt_write(int fd, const void *buf, size_t len) {
 
 }  // extern "C"
 
-// The real injection (ptracer.cpp, stage.cpp) needs bionic, a linker and libzygisk.so; the
-// test never reaches them.
+// The real injection (ptracer.cpp) needs bionic, a linker and libzygisk.so; the test never
+// reaches it.
 bool trace_target(int, TraceMode) { return false; }
-int handle_stage(int, char **) { return 1; }
-int handle_status() { return 1; }
 
 int kz_real_main(int argc, char **argv);
 

@@ -16,9 +16,9 @@ upstream authors.
 
 1. **Identity.** Name, version suffix, ZIP names (`KriZygisk-…-release.zip` / `-debug.zip`
    with `.sha256` sidecars), CI display names and log greetings say KriZygisk.
-   - The module id stays `zygisksu`. It is the Zygisk family's shared id: Zygisk Next, NeoZygisk
-     and NyaZygisk all use it, and other modules and tools look for it. With one id, installing
-     KriZygisk replaces an installed family member instead of running next to it.
+   - The module id is `krizygisk`. Up to v4.8 it was `zygisksu`, the id Zygisk Next, NeoZygisk and
+     NyaZygisk share; see "Own module id" below for who reads it, what the change costs and how an
+     earlier install is moved over.
    - The work directory stays `/data/system_de/kzd`. That is an inherited storage and
      protocol namespace, not branding: the daemon, injector, monitor and WebUI share it, and
      existing `config.prop` files live there.
@@ -48,19 +48,24 @@ upstream authors.
    - Mock tests: `module/test/safe-resetprop/run.sh`.
    - It is not a root, Zygisk, bootloader or attestation hiding feature.
 5. **Installer conflict check.** Another enabled Zygisk implementation under its own id
-   (ReZygisk/MeowZygisk/BreZygisk, YukiZygisk, OnyxZygisk) stops the install with instructions.
-   Nothing is disabled or removed automatically. MeowZygisk is named as such (it keeps the id
-   `rezygisk`), with the warning that its installer marks KriZygisk for removal.
+   (Zygisk Next and its forks, ReZygisk/MeowZygisk/BreZygisk, YukiZygisk, OnyxZygisk, ZNNext), or
+   one built into the root manager, stops the install with instructions. No other project's
+   module is disabled or removed. MeowZygisk is named as such (it keeps the id `rezygisk`).
 6. **WebUI.** Full Russian translation; Russian is the default when nothing was chosen. Three
    themes in the header: AMOLED dark, light and Liquid Glass (translucent blurred surfaces over
-   a still backdrop, dark text palette; no animation, no canvas). The page draws edge to edge
+   a still backdrop, dark text palette; no canvas). Small motion marks what is live: the status
+   lamps breathe, cards arrive in turn, and a lamp blinks faster when something is wrong. It is
+   CSS only (opacity and transform), runs only while the page is open, and is off with the
+   system's "remove animations". The page draws edge to edge
    (it requests KernelSU's `insets.css` and pads by `--window-inset-*` / `env()`), so the
    manager no longer paints a grey strip above it. The WebUI shows watcher and safe-resetprop
    status (refreshed only on open and on manual refresh).
    - Styled after AutoSystemBoost's WebUI: capsule switches, mint-to-cyan accents, washed cards
      and ASB's floating navigation dock.
-   - Two languages: Russian (default) and English. Chinese and Arabic (with its right-to-left
-     layout) were dropped later at the owner's request.
+   - 15 languages. Russian (default) and English are inside `script.js`; the other 13 are one file
+     each (`module/i18n/<code>.json`, built into `webroot/locales/<code>.js` by
+     `module/test/webui/locales.js`), and only the chosen one is loaded. Arabic (right to left)
+     was dropped earlier at the owner's request.
    - The device card shows AutoSystemBoost (version, enabled/disabled/pending removal, and
      whether its Zygisk part is installed or parked), read from its `module.prop` and marker
      files only.
@@ -523,9 +528,9 @@ main branch up to 2026-11-20; nothing of it was run). Taken, without growing the
   where `ro.product.cpu.abilist32` is set.
 - "Copy information" on the Device page: the Action text (`diagnostics.sh status`, which prints
   no exclusion list and reads no device identifier) to the clipboard.
-- The installer names MeowZygisk (by its name or update URL) and says that MeowZygisk's own
-  installer marks `zygisksu`, that is KriZygisk, for removal each time it is installed or
-  updated. KriZygisk still changes nothing in another module.
+- The installer names MeowZygisk (by its name or update URL). Its own installer marks `zygisksu`
+  for removal each time it is installed or updated, which meant KriZygisk until KriZygisk had an
+  id of its own; the installer's warning about that went with it.
 
 Not taken: Meow Wheel (hiding in the injected library, about 40 properties rewritten after boot
 by default, a wildcard `allow * zygote unix_stream_socket` SELinux rule), `-O1` without unwind
@@ -575,8 +580,9 @@ removes or edits another module:
 
 - **Install** (`customize.sh`, not part of the installed size): stops when another implementation
   would run after the reboot (enabled, or installed and waiting for a reboot, or Magisk's own
-  Zygisk on). A provider is a known id (`rezygisk`, `yukizygisk`, `onyxzygisk`, `zygisknextsu` (ZNNext), `zygisksu` under
-  another directory) or a module shipping a Zygisk daemon, ptrace injector or `libzygisk.so`;
+  Zygisk on, or the one built into SukiSU Ultra or FolkPatch). A provider is a known id
+  (`rezygisk`, `yukizygisk`, `onyxzygisk`, `zygisknextsu` (ZNNext), `zygisksu` unless it is an
+  earlier KriZygisk) or a module shipping a Zygisk daemon, ptrace injector or `libzygisk.so`;
   Zygisk modules (`zygisk/*.so`) are not. A disabled one warns. YukiSU with its built-in
   YukiZygisk staged warns, since its ksud then disables other Zygisk modules. Leftovers - names
   with "zygisk" under `/data/adb`, its boot-script directories and `/data/system_de` that no
@@ -930,8 +936,8 @@ an update; `uninstall.sh` removes it too in case an install never ran. The rival
 `customize.sh` would otherwise take the old directory before the migration, so it is skipped there
 by name.
 
-What this does not change. The module id `zygisksu`, the module directory
-`/data/adb/modules/zygisksu` and the daemon's file name `bin/<abi>/zygiskd` stay, for the reason
+What this does not change. The module id (`zygisksu` then, see "Own module id"), the module
+directory and the daemon's file name `bin/<abi>/zygiskd` stay, for the reason
 rule 1 gives: a root manager reads them to show the Zygisk state, and renaming them breaks that
 integration for no detector gain (those paths are root-only). `zygisk-ptrace32/64` keeps its name
 for the same reason. A detector can of course learn `kzd` and `kzc-`; what this removes is the
@@ -1002,7 +1008,7 @@ this file had been holding those two names for compatibility; a tree search foun
 outside this repository reads them - every reader is one of our own scripts (`service.sh`,
 `post-fs-data.sh`, `late-load.sh`, `post-mount.sh`, `hotinstall.sh`, `emulated-soft-reboot.sh`,
 `diagnostics.sh`, `customize.sh`) or our own code (`zygote_abi.cpp`, `stage.cpp`). A root
-manager needs the module id `zygisksu` and the module directory, not the name of the monitor.
+manager needs the module id and the module directory, not the name of the monitor.
 
 From v4.7 the installed names are `bin/kzd64`/`kzd32` and `bin/kzmon64`/`kzmon32`, and the name
 inside the ZIP is `bin/<abi>/kzd`, because `--add-gnu-debuglink` writes that name into the
@@ -1037,7 +1043,7 @@ What was left alone. The companion `argv[0]` stays `kzc-<module>`, module name i
 leak the installed module list to a scan that can read the process list, but only a scan with
 root can read it at all, and root can read `/data/adb/modules` directly, so the name tells it
 nothing new - while the logs and the WebUI lose whose companion a line belongs to if it goes.
-The module id and directory stay `zygisksu` (rule 1): managers and modules do read those.
+The module id and directory stayed `zygisksu` then; they changed later (see "Own module id").
 
 Not verified here. Whether the two candidate lines disappear has to be read off a phone. What
 is verified is that the names are gone from the binaries, that nothing outside this repository
@@ -1366,3 +1372,42 @@ NyaZygisk through `f574b75`, YukiZygisk through `bc3c142`, YukiSU through `0b933
   `framework-sigs.yml`. `829dac9`: 16 KB pages are checked by `module/test/elf_pages`; Android 18's
   four Zygotes wait for a device or a published image.
 - YukiSU: its manager, ksud and kernel, and the same YukiZygisk commits. ZNNext: dependency bumps.
+
+Second pass (2026-12-24, through `d1ecf28`; ZNNext through `c6d4fcf`: dependency bumps only):
+
+- `d1ecf28`: a left-over `/data/adb/apd` is not taken for a second root solution. KriZygisk only ever
+  asked the `apd` on PATH; the fixed path is now asked as well, but only when APatch started the
+  chain, and several root solutions at once are named in the log.
+- `2a8bf8a` (13 WebUI languages): the idea, with files and texts of its own. The page keeps Russian and
+  English inside, so nothing waits for a request; one other language is one local script. CI checks
+  every key, placeholder and length, and the page is laid out in all 15 at two widths.
+- `9439b25` (hook dependencies): rv64hook `aabeea0` (no change in the binaries) and YukiPLT `8cec3e9`
+  (built without C++ exceptions, libzygisk.so 3.7 KB smaller on arm64). LSPlt stays at JingMatrix
+  `a89012e`: the fork's rewrite is two days old and has no field time.
+
+### Own module id
+
+Up to v4.8 the module id was `zygisksu`, on the assumption that managers and modules need it. Reading
+the public sources (24.12.2026) shows who really looks at it:
+
+- Nobody needs it. KernelSU, KernelSU-Next, APatch and Magisk treat all ids alike; no code reference in
+  PlayIntegrityFork, HMA-OSS, Vector, TEESimulator, Tricky Addon, Zygisk Assistant, zygisk-detach,
+  NoMount, TrickyStore, susfs4ksu-module or MMRL. ReSukiSU uses it for a label on its home screen.
+- It misleads. BRENE lists installed modules by id and marks `zygisksu` as "Zygisk Next, NeoZygisk,
+  NyaZygisk"; it reads neither name nor author. Integrity-Box says "ZygiskNext is installed", and the
+  installers of MeowZygisk and BreZygisk remove or switch off `zygisksu`.
+- Two managers rely on a list of ids that has `zygisksu` and not `krizygisk`: the Zygisk built into
+  SukiSU Ultra (`/data/adb/ksu/.builtin_zygisk`) and into FolkPatch (`/data/adb/ap/zygisk.json`) step
+  aside only for ids on it. The installer stops while either is on, and the boot guard sits the boot
+  out if one is switched on later.
+
+What the change costs: another `zygisksu` module is no longer replaced in place but has to be removed
+first, like any other Zygisk. An earlier KriZygisk is moved over by the installer. Its settings live
+in the work directory and stay; its `uninstall.sh`, which would wipe them, is taken out; the module is
+marked `remove` and `disable`, and the root manager deletes it at the next boot before any module
+script runs. If the removal is cancelled by hand, the old version stands down next to the new one and
+is switched off. A userspace restart instead of a reboot leaves the old monitor alive with its files
+gone: the first post-fs-data stage under the new id ends it (`stage.cpp`, `stop_monitor_of_old_id`).
+Tests: `module/test/providers/run.sh`, `module/test/diagnostics/run.sh`, scenario `old-id` of
+`loader/test/ptracer_host/run.sh`, and on Android in the emulator an update from the last release
+under the old id (`tools/test_modules/e2e.sh`, `KZ_PREV_ZIP`).

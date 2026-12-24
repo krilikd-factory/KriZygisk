@@ -392,7 +392,7 @@ static void b11_11_unrelated_files_ignored(void) {
     put(ws, "x=1\n");
     CHECK(rename(ws, wso) == 0);
     put(tmp, "exclude_apps=com.example.alpha\n");
-    put(mp, "id=zygisksu\n");
+    put(mp, "id=krizygisk\n");
     put(sp, "ro.debuggable=0\n");
     CHECK(unlink(mp) == 0);
     sleep_ms(600);

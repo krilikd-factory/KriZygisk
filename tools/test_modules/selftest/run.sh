@@ -7,10 +7,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/kz_e2e_self.XXXXXX")"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin" "$W/mods" "$W/st"
 cp "$HERE/adb" "$W/bin/adb"; chmod +x "$W/bin/adb"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/sleep"; chmod +x "$W/bin/sleep"  # the fake device is never late
 python3 - "$W" <<'PY'
 import sys, zipfile
 w = sys.argv[1]
-zipfile.ZipFile(w + '/kz.zip', 'w').writestr('module.prop', 'id=zygisksu\n')
+zipfile.ZipFile(w + '/kz.zip', 'w').writestr('module.prop', 'id=krizygisk\n')
 for m in ('zygisk', 'unload', 'zn'):
     zipfile.ZipFile('%s/mods/kz_test_%s.zip' % (w, m), 'w').writestr('module.prop', 'id=kz_test_%s\n' % m)
 z = zipfile.ZipFile(w + '/m.apk', 'w')
@@ -23,6 +24,15 @@ cd "$W"
 run() { PATH="$W/bin:$PATH" FAKE_ST="$W/st" bash "$HERE/../e2e.sh" kz.zip mods m.apk setup.sh "$1" > "$1.log" 2>&1; }
 run good || { cat good.log; echo "FAIL e2e.sh fails on a working device"; exit 1; }
 [ "$(grep -c '^ok ' good/result.txt)" = 27 ] || { cat good/result.txt; echo "FAIL expected 27 checks"; exit 1; }
+# The same device updated from the previous release: four more checks, and the old version's
+# monitor still running next to the new one fails the run.
+cp kz.zip prev.zip; rm -f st/*
+KZ_PREV_ZIP=prev.zip run update || { cat update.log; echo "FAIL the update run fails on a working device"; exit 1; }
+[ "$(grep -c '^ok ' update/result.txt)" = 31 ] || { cat update/result.txt; echo "FAIL expected 31 checks with an update"; exit 1; }
+rm -f st/*
+if FAKE_OLDMON=1 KZ_PREV_ZIP=prev.zip run oldmon; then echo "FAIL two monitors after an update went unnoticed"; exit 1; fi
+grep -q '^FAIL update: monitors running: ' oldmon/result.txt || { cat oldmon/result.txt; echo "FAIL oldmon run fails for the wrong reason"; exit 1; }
+rm -f st/*
 # A slow launch (median over the budget) and a Zygote denial on proc each fail the run.
 rm -f st/*
 if FAKE_MEDIAN=400000 run slow; then echo "FAIL a launch median over the budget went unnoticed"; exit 1; fi

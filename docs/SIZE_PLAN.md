@@ -47,7 +47,8 @@ Not done, and why:
   cases a tombstone stops at the first libzygisk frame (callers such as ART or a module are
   lost). Crash attribution itself (frame #00, or the first non-libc frame after abort) would still
   work, but the backtraces are the evidence users send, so the tables stay. Why `.eh_frame` covers
-  our functions at all: YukiPLT is built with `-fexceptions -g`, and in the single LTO module that
+  our functions at all: YukiPLT is built with `-g` (and, when this was measured, `-fexceptions`;
+  it is exception-free since the pin of 2026-12-24), and in the single LTO module that
   makes every function's debug CFI go to `.eh_frame`; `-g0` on our objects alone changes nothing,
   explicit `-funwind-tables` instead of that side effect measures the same (±64 B). No unwind
   table changes for the ptracer either (its `.eh_frame` + hdr is 7.2 KB). armeabi-v7a: our
@@ -62,7 +63,7 @@ Not done, and why:
   the tree helpers stay for LSPlt; a flat container needs a reference-stability audit), `ElfParser` `unordered_map` (its iteration order decides
   `findSymbolNameByPrefix`), `unordered_set` dedupe in `elf_util` (measured −352 B, not
   host-tested), ptracer `std::set<pid_t>` (no ptracer host tests). `std::system_error` and the
-  `__tree`/hash helpers stay anyway: YukiPLT (`-fexceptions`) instantiates its own copies
+  `__tree`/hash helpers stay anyway: YukiPLT (built with `-fexceptions` at the time) instantiates its own copies
   (abi tag `ne` vs our `nn`), and `std::mutex` brings `system_error` for both.
 - diagnostics.sh report formatting in native code: out of scope for stage 1 (see the scripts
   item above for what was done there).
@@ -158,8 +159,9 @@ Not done, and why (sizes are text bytes of the b2c6b9c arm64 build with symbols)
   that the daemon's `/proc/<pid>/exe` would become the monitor's file, which `stage.cpp`
   matches (`zygisk-ptrace` in the exe path) to find old monitors, plus new paths in
   customize.sh and the scripts.
-- Left as is: libc++abi/libunwind (≈25 K) are there for YukiPLT's exceptions (it rolls back
-  on `bad_alloc`); its `std::sort` instantiations (≈4 K) are vendored code. zygiskd could lose
+- Left as is: libc++abi/libunwind (≈25 K) were there for YukiPLT's exceptions (it rolled back
+  on `bad_alloc`; the YukiPLT pinned since 2026-12-24 is exception-free, so whether the C++
+  runtime can now leave libzygisk.so is an open measurement); its `std::sort` instantiations (≈4 K) are vendored code. zygiskd could lose
   ≈2 K on arm64 only (compiler-rt's CPU-feature constructor and outline-atomics helpers) with
   `-mno-outline-atomics` and no `__thread` error buffer (emutls uses those helpers): a
   refactor of the error path for 2 K, not done.
@@ -459,3 +461,22 @@ baseline:
 switches first in each settings group; the native libraries already differed from the baseline
 by small amounts in both directions. Not one ABI needs another 4 KiB block. `baseline.json`
 carries these figures (`KZ_SIZE_ALLOW_GROWTH=1`, a feature the owner asked for).
+
+### 15 WebUI languages, motion, own module id (2026-12-24, after release v4.8)
+
+Measured from the release ZIP built at this commit, installed bytes per ABI against the baseline
+above:
+
+| ABI | before | now | Δ | of it `webroot/locales` |
+|---|---:|---:|---:|---:|
+| arm64-v8a | 686407 | 768964 | +82557 | 80620 |
+| armeabi-v7a | 518055 | 601288 | +83233 | 80620 |
+| x86_64 | 733463 | 818012 | +84549 | 80620 |
+| riscv64 | 537671 | 623780 | +86109 | 80620 |
+
+The 13 language files are 98% of the arm64 growth. They cost storage only: the page loads the one
+that is chosen, Russian and English load none, and no process outside the open WebUI reads them. The
+rest is the page's motion (`style.css`), the language menu (`index.html`), the old-id and built-in
+Zygisk checks (`diagnostics.sh`, `libzygisk_ptrace.so`), set against YukiPLT built without C++
+exceptions (`libzygisk.so`). The release ZIP grows from 1154990 to 1191311 bytes. `baseline.json`
+carries these figures (`KZ_SIZE_ALLOW_GROWTH=1`, features the owner asked for).

@@ -103,7 +103,7 @@ Keep the previous module ZIP to roll back. Nothing here installs, reboots or swi
 by itself; the owner does each step.
 
 1. Identity: `getprop ro.build.version.release`, `ro.build.version.sdk`, `ro.build.version.incremental`
-   (class only), `getconf PAGE_SIZE`, `getprop ro.product.cpu.abi`, `cat /data/adb/modules/zygisksu/module.prop | grep version`.
+   (class only), `getconf PAGE_SIZE`, `getprop ro.product.cpu.abi`, `cat /data/adb/modules/krizygisk/module.prop | grep version`.
    Do not share serial, IMEI, accounts or network identifiers.
 2. After install and reboot: Action shows Monitor running, Zygote 64/32 injected. Open one
    regular app, one excluded app, an isolated-process app (e.g. a browser renderer); check

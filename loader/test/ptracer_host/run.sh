@@ -9,7 +9,8 @@
 #
 # Scenarios: normal start, a process that is not Zygote, Zygote restart, Zygote through an
 # intermediate process, a Zygote crash loop, releasing init after boot and taking it back, and
-# a rearm that races the spawn path's injection, the exec gate: accepted (protocol 1 and the older EINVAL gate), refused (other protocol, an
+# a rearm that races the spawn path's injection, the first start under KriZygisk's own module id
+# while the previous version's monitor still runs (old-id), the exec gate: accepted (protocol 1 and the older EINVAL gate), refused (other protocol, an
 # unknown error, arm refused, open refused) and switched off in config.prop, and a kernel whose
 # KRILIKD caps list EXECGATE without the gate node (no_node).
 #
@@ -23,7 +24,7 @@ SRC="$(cd "$HERE/../../src" && pwd)"
 CXX="${CXX:-clang++}"
 CC="${CC:-clang}"
 [ "$(id -u)" = 0 ] || { echo "ptracer_host: needs root (sudo)" >&2; exit 2; }
-for tool in unshare chroot mkfifo; do command -v "$tool" >/dev/null || { echo "missing $tool" >&2; exit 2; }; done
+for tool in unshare nsenter pgrep chroot mkfifo; do command -v "$tool" >/dev/null || { echo "missing $tool" >&2; exit 2; }; done
 
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/kz_ptracer_host.XXXXXX")"
 [ -n "${KEEP:-}" ] || trap 'rm -rf "$OUT"' EXIT
@@ -34,7 +35,7 @@ OUT="$(mktemp -d "${TMPDIR:-/tmp}/kz_ptracer_host.XXXXXX")"
 FLAGS=(-std=c++20 -O1 -g -Wall -Wno-unused-parameter -I"$HERE/shim" -I"$SRC/include" -I"$SRC/ptracer"
        -include "$HERE/shim/host_prelude.h" -DZKSU_VERSION=\"host-test\")
 mkdir -p "$OUT/obj"
-for f in event_loop main monitor_impl zygote_abi utils new_delete; do
+for f in event_loop main monitor_impl stage zygote_abi utils new_delete; do
     extra=()
     [ "$f" = main ] && extra=(-Dmain=kz_real_main)
     [ "$f" = monitor_impl ] && extra=(-Dopen=kzt_open -Dwrite=kzt_write)
@@ -63,7 +64,7 @@ setup() { # scenario [config.prop line]
     cp "$OUT/fakes" "$R/system/bin/stub_zygote"
     cp "$OUT/fakes" "$R/mod/bin/kzd64"
     cp "$OUT/kzmon64" "$R/mod/bin/kzmon64"
-    printf 'id=zygisksu\nname=KriZygisk\nversion=host\nversionCode=1\ndescription=host test\n' > "$R/mod/module.prop"
+    printf 'id=krizygisk\nname=KriZygisk\nversion=host\nversionCode=1\ndescription=host test\n' > "$R/mod/module.prop"
     : > "$R/dev/null"
     mkfifo "$R/ctl"
     if [ -n "${2:-}" ]; then printf '%s\n' "$2" > "$R$WORK/config.prop"; fi
@@ -326,6 +327,47 @@ gate_case() { # scenario, KZT_GATE, expected mode, expected fallback (or -), con
     fi
     end
 }
+
+# The update that gave KriZygisk its own module id, applied with a userspace restart: the old
+# version's monitor still runs from <modules>/zygisksu, which the root manager has deleted by the
+# time the new version's post-fs-data stage starts. The stage ends that monitor and the new one
+# takes init over; a second post-fs-data stage under the same id leaves the running one alone.
+if want old-id; then
+    begin old-id
+    setup old-id
+    M=/data/adb/modules
+    for id in zygisksu krizygisk; do
+        mkdir -p "$R$M/$id"
+        cp -r "$R/mod/." "$R$M/$id/"
+    done
+    traced_from() { # module directory, as /proc shows init's tracer
+        local pid
+        ctl tracer
+        wait_line init.log '^tracer [1-9]' 5 || return 1
+        pid=$(line init.log '^tracer ' | awk '{print $2}')
+        TRACER=$pid
+        # The test root's own /proc is mounted in the scenario's mount namespace only.
+        nsenter -t "$NS_INIT" -m readlink "$R/proc/$pid/exe" | grep -q "$M/$1/bin/kzmon64$"
+    }
+    start
+    NS_INIT=$(pgrep -P "$NS_PID" | head -n1)
+    ctl spawn oldmon $M/zygisksu/bin/kzmon64 monitor
+    check "the old version's monitor starts" wait_line init.log '^spawned oldmon ' 5
+    for _ in $(seq 100); do [ -S "$R$WORK/init_monitor" ] && break; sleep 0.05; done
+    check "... and traces init" tracer_is "$(pid_of oldmon)"
+    rm -rf "$R$M/zygisksu"
+    ctl spawn stage1 $M/krizygisk/bin/kzmon64 stage post-fs-data
+    check "the old monitor ends" wait_line init.log '^exited oldmon ' 10
+    check "the stage returns" wait_line init.log '^exited stage1 [0-9]+ code 0$' 10
+    sed -i '/^tracer /d' "$R/results/init.log"
+    check "init is traced by the new module's monitor" traced_from krizygisk
+    FIRST=${TRACER:-none}
+    check "Zygote is injected under the new monitor" zygote_injected zygote
+    ctl spawn stage2 $M/krizygisk/bin/kzmon64 stage post-fs-data
+    check "a second stage under the same id returns" wait_line init.log '^exited stage2 [0-9]+ code 0$' 10
+    check "... and leaves the running monitor alone" tracer_is "$FIRST"
+    end
+fi
 
 gate_case gate-new new exec_gate -
 gate_case gate-old old exec_gate -

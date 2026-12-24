@@ -37,6 +37,7 @@
 TOMBSTONES="${KZ_TOMBSTONES:-/data/tombstones}"
 PSTORE="${KZ_PSTORE:-/sys/fs/pstore}"
 MODULES_DIR="${KZ_MODULES_DIR:-/data/adb/modules}"
+ADB_DIR="${MODULES_DIR%/*}"
 DOWNLOAD_DIR="${KZ_DOWNLOAD_DIR:-/sdcard/Download}"
 PREV="$DIAG/prev_boot"
 MAX_PSTORE_BYTES=2097152
@@ -159,12 +160,21 @@ mark_safe() {
 # Another Zygisk implementation enabled next to this one (installed after KriZygisk, or one
 # that was off switched on again), or Magisk's own Zygisk: the same markers as customize.sh.
 # KriZygisk then sits this boot out and the other one runs alone; it is never touched.
+mine() {  # module.prop of KriZygisk itself (as krz_mine in customize.sh)
+  while IFS= read -r l || [ "$l" ]; do
+    case "$l" in name=KriZygisk*|name=-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸*|updateJson=*/KriZygisk/*) return 0 ;; esac
+  done < "$1"
+  return 1
+}
 rivals() {
   for d in "$MODULES_DIR"/*; do
     [ "$d" -ef "${0%/*}" ] || [ -e "$d/disable" ] || [ -e "$d/remove" ] && continue
     prop "$d/module.prop" id
     # As customize.sh reads it: CRLF and case do not hide a provider id (a process only then).
     case "$V" in *[!a-z0-9._-]*) V=$(printf '%s' "$V" | tr -d '\r' | tr '[:upper:]' '[:lower:]') ;; esac
+    # KriZygisk up to v4.8 had the id zygisksu. Left on next to this one (its removal cancelled
+    # in the manager) it stands down by itself, so it is no rival; it is switched off for good.
+    [ "$V" = zygisksu ] && mine "$d/module.prop" && { : > "$d/disable"; continue; }
     case "$V" in rezygisk|yukizygisk|onyxzygisk|zygisksu|zygisknextsu) ;; *)
       for f in "$d"/bin/zygiskd* "$d"/bin/*/zygiskd "$d"/bin/*/kzd "$d"/bin/zygisk-ptrace* "$d"/bin/kzd[0-9]* "$d"/bin/kzmon[0-9]* "$d"/lib*/libzygisk.so "$d"/lib*/*/libzygisk.so; do
         [ -e "$f" ] && break
@@ -173,6 +183,15 @@ rivals() {
     esac
     printf '%s ' "${d##*/}"
   done
+  # The built-in Zygisk of SukiSU Ultra and of FolkPatch (see customize.sh): a switch file, and
+  # the manager's own binary that would act on it.
+  if [ -e "$ADB_DIR/ksu/.builtin_zygisk" ]; then
+    for f in "$ADB_DIR/ksud" "$ADB_DIR/ksu/bin/ksud"; do
+      [ -f "$f" ] && { grep -qa -m 1 builtin_zygisk "$f" && printf 'sukisu-builtin '; break; }
+    done
+  fi
+  [ -f "$ADB_DIR/ap/zygisk.json" ] && grep -qE '"enabled" *: *true' "$ADB_DIR/ap/zygisk.json" \
+    && grep -qa -m 1 folkzygisk "$ADB_DIR/apd" 2>/dev/null && printf 'folkpatch-builtin '
   # Only where there is a magisk binary (KernelSU and APatch have none).
   command -v magisk >/dev/null 2>&1 || return 0
   case "$(magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null)" in *value=1*) printf magisk ;; esac

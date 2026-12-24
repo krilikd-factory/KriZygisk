@@ -8,15 +8,15 @@
 </p>
 
 <p align="center"><strong>One Zygisk for both module APIs — quiet when idle, honest about its state.</strong></p>
-<p align="center">🍃 <b>About 690 KB on the device</b> — with both module APIs, per-module crash protection and a WebUI inside.</p>
+<p align="center">🍃 <b>About 770 KB on the device</b> — with both module APIs, per-module crash protection and a WebUI inside.</p>
 <p align="center">A ptrace-based Zygisk for every root manager: KernelSU and its forks (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU…), APatch and FolkPatch, Magisk, Kitsune Mask and Magisk Alpha.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/ZYGISK_API-v5-16a34a?style=for-the-badge" alt="Zygisk API v5">
   <img src="https://img.shields.io/badge/ZYGISK_NEXT_API-v4-0f766e?style=for-the-badge" alt="Zygisk Next API v4">
-  <img src="https://img.shields.io/badge/INSTALLED-%E2%89%88690_KB_(arm64)-16a34a?style=for-the-badge" alt="About 690 KB installed on arm64">
+  <img src="https://img.shields.io/badge/INSTALLED-%E2%89%88770_KB_(arm64)-16a34a?style=for-the-badge" alt="About 770 KB installed on arm64">
   <img src="https://img.shields.io/badge/CONFIG-EVENT--DRIVEN-0ea5e9?style=for-the-badge" alt="Event-driven config">
-  <img src="https://img.shields.io/badge/WEBUI-RU_%2F_EN_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="WebUI in Russian and English: AMOLED, light, Liquid Glass">
+  <img src="https://img.shields.io/badge/WEBUI-15_LANGUAGES_%2F_AMOLED_%2F_GLASS-f59e0b?style=for-the-badge" alt="WebUI in 15 languages: AMOLED, light, Liquid Glass">
 </p>
 
 <p align="center">
@@ -48,7 +48,7 @@ What sets it apart:
 >
 > 🔎 **Transparent.** The WebUI shows whether every module loaded, why one is off and what it costs per app. The Action button prints one result and a short summary, a 10-second check gives one verdict, and a crash report takes one tap.
 >
-> 🍃 **Small and quiet, with nothing cut out.** About **690 KB installed** on arm64, measured in every build ([docs/SIZE_PLAN.md](docs/SIZE_PLAN.md)). Module code stays in memory that apps share, an app start does less work, and changes arrive through inotify, with no polling and no timers. No size or speed ranking against other providers is claimed until it is measured ([docs/perf](docs/perf/README.md)).
+> 🍃 **Small and quiet, with nothing cut out.** About **770 KB installed** on arm64, measured in every build ([docs/SIZE_PLAN.md](docs/SIZE_PLAN.md)). Module code stays in memory that apps share, an app start does less work, and changes arrive through inotify, with no polling and no timers. No size or speed ranking against other providers is claimed until it is measured ([docs/perf](docs/perf/README.md)).
 >
 > ⚡ **Follows your root manager at once.** Under KernelSU, APatch and Magisk a changed root grant or umount setting reaches the next app start, without a reboot.
 >
@@ -68,12 +68,12 @@ What sets it apart:
 | 🫥 **Hiding** | Mounts, memory map, linker, tracing, sockets and properties: KriZygisk cleans up its own traces and the modules' at every app start. What exactly, and which list to use: [Hiding](#-hiding). |
 | 🧷 **KernelSU + SUSFS** | The kernel unmounts; KriZygisk skips its duplicate Zygote unmount and namespace switch. **Kernel hiding** on the Device tab switches between Auto and Off. |
 | 🚫 **Exclusion and DenyList** | An app on the exclusion list never loads a module, with optional unmount. For the manager's DenyList: Ignore, No modules or With modules. Module mounts made after boot are detached in apps meant to be clean. |
-| 🪶 **Small on disk** | Installed: about 690 KB on arm64 (armeabi-v7a ≈520 KB, x86_64 ≈735 KB, riscv64 ≈540 KB); the release ZIP for all four ABIs is ≈1.2 MB. CI checks every build against a size budget; each step is listed in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); no feature removed. |
+| 🪶 **Small on disk** | Installed: about 770 KB on arm64 (armeabi-v7a ≈600 KB, x86_64 ≈820 KB, riscv64 ≈625 KB), 80 KB of it the WebUI's languages; the release ZIP for all four ABIs is ≈1.2 MB. CI checks every build against a size budget; each step is listed in [docs/SIZE_PLAN.md](docs/SIZE_PLAN.md); no feature removed. |
 | 🔄 **Updates without a full reboot** | On KernelSU and its forks an update over an earlier KriZygisk goes live through the manager's hot install; the WebUI offers **Apply** — a userspace restart of about 20 s instead of rebooting the kernel. Over another Zygisk, or elsewhere: reboot as usual. |
 | 🍃 **Light when idle** | Config and crash reports are watched through inotify, no timers. 1 of 16 workers stays when idle, freed memory goes back to the system, and the daemon starts no helper tools (on KernelSU, one SUSFS version check). An app that no module is scoped to starts without asking the daemon, and an app start reads its memory map twice however many modules it loads. A broken or half-written config keeps the last good list. |
 | 🧰 **Diagnostics** | Action button (with Boot and Kernel rows), 10-second check, a report in Downloads on tap (without the exclusion list), `events.log`, the console log of a previous boot that did not complete from pstore, optional logs to dmesg. |
 | 🧪 **Safe resetprop for OnePlus** | Automatic on a supported OnePlus, once per boot. Four allowlisted properties, a device gate and a boot gate; nothing on other devices. |
-| 🎨 **WebUI** | Four tabs, switched-on settings first in every group; dark AMOLED, light and **Liquid Glass** themes; Russian and English; no background refresh. |
+| 🎨 **WebUI** | Four tabs, switched-on settings first in every group; dark AMOLED, light and **Liquid Glass** themes; 15 languages, each read only when chosen; status lamps that breathe; no background refresh. |
 | 🤝 **ASB integration** | A documented read-only status interface for AutoSystemBoost's device page and `asbdiag`. |
 | 🛡 **Fail-safe install** | One Zygisk at a time: the installer stops, and changes nothing, when another implementation would run next to KriZygisk. Files that removed Zygisk implementations left behind are cleaned up. |
 | 📱 **Root managers** | KernelSU and its forks — KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU and others (including LKM late-load and emulated soft reboot) · APatch, FolkPatch · Magisk, Kitsune Mask, Magisk Alpha · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `riscv64` · Android 7.1+ · HyperOS `hyos_spawner`. |
@@ -112,7 +112,7 @@ Not covered yet: arm64 in CI, KernelSU, APatch and SUSFS outside a phone. A repo
 
 | Step | |
 |:---:|:---|
-| 0️⃣ | Remove any other Zygisk provider (ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk, ZNNext) in your root manager and reboot; on Magisk turn its built-in Zygisk off. Zygisk Next, NeoZygisk and other `zygisksu` modules are replaced in place. |
+| 0️⃣ | Remove any other Zygisk provider (Zygisk Next, NeoZygisk, ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk, ZNNext) in your root manager and reboot; turn a built-in Zygisk (Magisk, SukiSU Ultra, FolkPatch, YukiSU) off. |
 | 1️⃣ | Download the release ZIP from [Releases](https://github.com/krilikd-factory/KriZygisk/releases/latest) (or a fresh build from [CI artifacts](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster); use `release` for daily use and `debug` only to collect logs). Each ZIP has a `.sha256` file; a release ZIP also carries a GitHub build attestation: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` proves it was built by this repository's Release workflow (no key of ours is involved). |
 | 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). |
 | 3️⃣ | Reboot, then check the card: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
@@ -126,12 +126,12 @@ Not covered yet: arm64 in CI, KernelSU, APatch and SUSFS outside a phone. A repo
 | Magisk, Kitsune Mask, Magisk Alpha | 26402, built-in Zygisk disabled |
 
 > [!IMPORTANT]
-> **One Zygisk implementation at a time.** KriZygisk keeps the family id `zygisksu`, so it replaces an installed Zygisk Next, NeoZygisk or another `zygisksu` module. While another implementation is enabled — ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk, ZNNext, any module that ships a Zygisk daemon, ptrace injector or `libzygisk.so`, or Magisk's own Zygisk — the installer stops and changes nothing; one that is installed but disabled gets a warning. On YukiSU, switch its built-in YukiZygisk off, or YukiSU disables KriZygisk at the next boot. **Remove the other one in your root manager and reboot before installing KriZygisk.**
+> **One Zygisk implementation at a time.** While another implementation is enabled — Zygisk Next, NeoZygisk, ReZygisk, MeowZygisk, BreZygisk, YukiZygisk, OnyxZygisk, ZNNext, any module that ships a Zygisk daemon, ptrace injector or `libzygisk.so`, or the Zygisk built into Magisk, SukiSU Ultra or FolkPatch — the installer stops and changes nothing; one that is installed but disabled gets a warning. On YukiSU, switch its built-in YukiZygisk off, or YukiSU disables KriZygisk at the next boot. **Remove the other one in your root manager and reboot before installing KriZygisk.**
 
 At every install the installer also removes what removed Zygisk implementations left behind: entries named `*zygisk*` that no installed module owns, in `/data/adb`, its boot-script folders and `/data/system_de`. It prints each removed path; whatever it cannot remove is listed in `/data/adb/krizygisk/leftovers`.
 
-> [!WARNING]
-> **MeowZygisk removes KriZygisk.** MeowZygisk (module id `rezygisk`) marks the `zygisksu` module, that is KriZygisk, for removal each time it is installed or updated, without asking; its only message says "ZygiskNext will be removed on next reboot". Installing or updating MeowZygisk on a phone with KriZygisk therefore uninstalls KriZygisk at the next reboot. KriZygisk's installer names MeowZygisk and stops while it is enabled; it never disables or removes another module.
+> [!NOTE]
+> **Own module id.** KriZygisk is installed as `krizygisk`. Earlier versions used `zygisksu`, the id of Zygisk Next and its forks, and tools that go by the id listed KriZygisk as one of them. Updating such a version needs nothing extra: the settings stay, the old card disappears after the reboot, and the two never run together.
 
 ## 🎛 WebUI
 
@@ -139,7 +139,8 @@ At every install the installer also removes what removed Zygisk implementations 
 - **Settings.** PLT hook engine, DenyList mode, anonymous memory, custom linker, Release init after boot and crash protection.
 - **Device.** ROM, kernel, ABI, hiding mode and the ASB module (version and state, read only); log to dmesg; *Save report to Downloads* and the 10-second check; the median app start time and how many sampled starts skipped the daemon; the `config.prop` watcher.
 - **Apps.** The exclusion list (search and filter; apps sharing a UID are grouped, apps that need a restart are marked), **Zygisk only** (`zygisk_only=1`: no Zygisk Next module, hook or companion in processes started afterwards), **Trial run for new modules**, **Experimental** (ZN in native services and the init bridge, folded; it opens when one is on) and **Find the crashing module**. A *Restart app* mark follows the app's real processes: it goes away by itself once the app has restarted or stopped, and comes back if the app still runs on the old setting.
-- **Theme and language.** Dark (AMOLED), light or Liquid Glass, and Russian or English, from the header. Until you pick a theme the page follows the system.
+- **Theme and language.** Dark (AMOLED), light or Liquid Glass, and one of 15 languages, from the header: Russian, English, Ukrainian, German, Spanish, French, Italian, Portuguese, Turkish, Indonesian, Vietnamese, Japanese, Korean, Simplified and Traditional Chinese. Russian and English are built in; every other language is a file of its own that is read only when you choose it. Until you pick a theme the page follows the system.
+- **Motion.** The status lamps breathe, the badge sends out a ring, cards arrive one after another. It is opacity and transform only, stops with the system's reduced-motion setting, and costs nothing once the page is closed.
 
 Settings are stored in `/data/system_de/kzd/config.prop` and apply to apps started afterwards. Status is read when the page opens and when you tap Reload; nothing refreshes in the background, except that while a *Restart app* mark shows on the open Apps page, the app processes are read again every 2.5 s.
 
@@ -244,7 +245,7 @@ Every program, log tag and thread has KriZygisk's own name, so a log or a proces
 | Injector and monitor log tag | `kzcore64` |
 | Daemon thread names | `kzd-worker`, `kzd-crash-guard`, `kzd-cfgwatch` |
 
-The module id and directory stay `zygisksu`: root managers and Zygisk modules read them, and changing them would break both. The installer and the diagnostics look for the names of other Zygisk implementations only to find a second one next to KriZygisk.
+The module id and directory are KriZygisk's own too: `krizygisk`. The installer and the diagnostics look for the names of other Zygisk implementations only to find a second one next to KriZygisk.
 
 ## 🚪 KRILIKD exec gate
 
@@ -277,7 +278,7 @@ A small fixed profile, separate from the editable `spoof.prop` list ([Opt-in](#-
 
 KriZygisk is the Zygisk provider that [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost) recognises by name:
 
-- **Recognised exactly.** ASB's provider registry knows `zygisksu` + `KriZygisk`, so its Zygisk libraries are unparked for it without guessing.
+- **Recognised exactly.** ASB's provider registry knows KriZygisk by its id and name, so its Zygisk libraries are unparked for it without guessing.
 - **Real runtime state.** ASB's device page and `asbdiag` read KriZygisk's documented status files and `events.log`, and show running / partial / not running, the config watcher and safe resetprop. A file from a previous boot is reported as stale, not as current.
 - **Quiet launches.** Per-process hook and ZN-plan logs are debug-only in release builds; warnings and errors are kept. ASB's Zygisk part sleeps through `zygisk/dormant` while none of its Zygisk features is on.
 

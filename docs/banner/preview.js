@@ -29,7 +29,7 @@ const L = { en: ['Version', 'Author', 'ID', 'Version code', 'Update JSON'], ru: 
               <div class="t" style="font-size:${f(16)}px;font-weight:600;line-height:${f(16)}px">-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸</div>
               <div class="t" style="font-size:${f(12)}px;line-height:${f(16)}px">${L[c.lang][0]}: v2.7</div>
               <div class="t" style="font-size:${f(12)}px;line-height:${f(16)}px">${L[c.lang][1]}: 𝗗𝗶𝗺𝗮_𝗞𝗿𝘆𝗹𝗼𝘃 🌙</div>
-              ${c.dev ? `<div class="t" style="font-size:${f(12)}px;line-height:${f(16)}px">${L[c.lang][2]}: zygisksu</div>
+              ${c.dev ? `<div class="t" style="font-size:${f(12)}px;line-height:${f(16)}px">${L[c.lang][2]}: krizygisk</div>
               <div class="t" style="font-size:${f(12)}px;line-height:${f(16)}px">${L[c.lang][3]}: 444</div>
               <div class="t" style="font-size:${f(12)}px;line-height:${f(16)}px">${L[c.lang][4]}: https://raw.githubusercontent.com/…/update.json</div>` : ''}
             </div>

@@ -12,7 +12,7 @@ svg = subprocess.run([sys.executable, "-I", os.path.join(HERE, "build_svg.py"), 
 W, H = 1672, 941
 # Facts from the README feature table only.
 LEFT = ("🧩 <b>Zygisk API</b> v5 · ZN API v4", "👻 <b>Hiding</b> · mounts · maps · sockets",
-        "🛟 <b>Crash + boot guard</b>", "🎯 <b>Modules by app</b>", "🍃 <b>≈690 KB</b> on device",
+        "🛟 <b>Crash + boot guard</b>", "🎯 <b>Modules by app</b>", "🍃 <b>≈770 KB</b> on device",
         "💤 <b>inotify</b> · quiet when idle")
 RIGHT = ("📱 <b>KernelSU</b> · APatch · Magisk", "🚪 <b>Exec gate</b> KRILIKD", "⚡ <b>Root settings</b> at once",
          "🔄 <b>Apply</b> · no full reboot", "🔎 <b>Status</b> of every module", "🤝 <b>ASB</b> · one system")

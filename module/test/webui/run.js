@@ -614,7 +614,7 @@ async function open(browser, opt) {
       ok(before === 0, 'no report is built without a tap');
       await p.click('.tabbar button[data-tab="device"]'); await p.click('#btn-report'); await p.waitForTimeout(300);
       const r = await p.evaluate(() => ({ cmds: window.__cmds.filter((c) => /diagnostics/.test(c)), out: document.getElementById('v-report').textContent }));
-      ok(r.cmds.length === 1 && r.cmds[0] === 'sh /data/adb/modules/zygisksu/diagnostics.sh export' && r.out === '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz', 'report on tap ' + JSON.stringify(r));
+      ok(r.cmds.length === 1 && r.cmds[0] === 'sh /data/adb/modules/krizygisk/diagnostics.sh export' && r.out === '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz', 'report on tap ' + JSON.stringify(r));
       await ctx.close();
     }
     for (const [name, report] of [['failed', { code: 1, stdout: '' }], ['odd path', { code: 0, stdout: '<b>x</b>; rm -rf /\n' }]]) {
@@ -681,7 +681,7 @@ async function open(browser, opt) {
     // Output returned at once as a string (exec(cmd, opts, cb) answering synchronously).
     const s = await open(browser, { bridge: 'string', storage: { 'krizygisk.lang': 'en' }, wait: 400 });
     r = await s.p.evaluate(async () => ({ hero: document.getElementById('hero-title').textContent, n: document.getElementById('v-modules-count').textContent,
-      direct: await window.NeoZygiskWebUi.exec('sh /data/adb/modules/zygisksu/diagnostics.sh status') }));
+      direct: await window.NeoZygiskWebUi.exec('sh /data/adb/modules/krizygisk/diagnostics.sh status') }));
     st = await calls(s.p, /---PROP---/);
     ok(r.hero === 'All systems working' && r.n === '2' && r.direct.code === 0 && /^KriZygisk v2\.7/.test(r.direct.stdout) && st.join() === '3' && !(await left(s.p)),
       'synchronous string: read as the output, sent once ' + JSON.stringify(r) + ' ' + st);
@@ -750,7 +750,7 @@ async function open(browser, opt) {
     ok(rom === 'ro.build.version.sdk=36\nro.product.cpu.abi=arm64-v8a\nro.build.version.oplusrom.display=ColorOS 16.0\nro.build.version.oneui=80000\nuname_r=6.6.66-android15-8-gabcdef\n',
       'ROM: one getprop, exact keys only, empty values dropped, kernel added ' + JSON.stringify(rom));
     // ksud starts only when an update waits for a restart.
-    const T = fs.mkdtempSync('/tmp/kzap.'), ap = block('AP').split('/data/adb/modules/zygisksu').join(T);
+    const T = fs.mkdtempSync('/tmp/kzap.'), ap = block('AP').split('/data/adb/modules/krizygisk').join(T);
     const ksud = `ksud() { echo x >> ${T}/ksud.calls; echo "  soft-reboot  Soft reboot"; }`;
     const idle = sh(ksud, ap), idleCalls = fs.existsSync(T + '/ksud.calls');
     fs.writeFileSync(T + '/.apply_pending', '');
@@ -813,7 +813,7 @@ async function open(browser, opt) {
       await c.ctx.close(); return r;
     };
     let r = await tap({ clip: 'ok', statusText: { code: 0, stdout: STATUS_TEXT } });
-    ok(r.cmds.join() === 'sh /data/adb/modules/zygisksu/diagnostics.sh status' && r.clip.length === 1 && r.clip[0] === STATUS_TEXT.trim() && r.toast === 'Copied' && !r.err && !r.busy && r.label === 'Copy',
+    ok(r.cmds.join() === 'sh /data/adb/modules/krizygisk/diagnostics.sh status' && r.clip.length === 1 && r.clip[0] === STATUS_TEXT.trim() && r.toast === 'Copied' && !r.err && !r.busy && r.label === 'Copy',
       'Copy information: one status call, its text in the clipboard ' + JSON.stringify(r));
     // The Action text never carries the exclusion list (diagnostics.sh status reads no config.prop;
     // tested in module/test/diagnostics): the copy adds nothing of its own.
@@ -1060,7 +1060,7 @@ async function open(browser, opt) {
   // integrity, self-test. The module rows read scope.prop/scope.auto and modules.status; every
   // write goes through diagnostics.sh (atomic, merged).
   {
-    const D = 'sh /data/adb/modules/zygisksu/diagnostics.sh ';
+    const D = 'sh /data/adb/modules/krizygisk/diagnostics.sh ';
     const off = MODULES.replace('author=someone\n', 'author=someone\n\nkzabi=\nkzoff=1\n');
     const sc = 'scope.prop:lsposed=+10123\nscope.auto:znmod=+0,-1000\nscope.auto:bad id=+1\nscope.prop:x=+1;rm\n';
     const ms = 'schema=1\nreporter=system_server\nmodule=lsposed|loaded\nmodule=znmod|skipped\ncost.lsposed=1234\ncost.znmod=x\nmem.lsposed=56\nmem.znmod=-1\n';

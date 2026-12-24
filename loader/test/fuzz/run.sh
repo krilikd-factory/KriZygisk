@@ -74,8 +74,8 @@ ln -s mod/bin/fuzz_module_prop "$OUT/fuzz_module_prop"
 # --- seeds --------------------------------------------------------------------------------
 mkdir -p "$OUT/seed_daemon" "$OUT/seed_elf" "$OUT/seed_config_prop" "$OUT/seed_module_prop"
 cp "$HERE/../../../module/src/module.prop" "$OUT/seed_module_prop/installed" 2>/dev/null ||
-    printf 'id=zygisksu\nname=KriZygisk\nversion=v1\nversionCode=1\ndescription=x\n' > "$OUT/seed_module_prop/installed"
-printf 'id=zygisksu\nversionCode=7\ndescription=[Monitor: x] [\xf0\x9f\x9f\xa2 Monitor ok]== d managedFeatures=kernel_umount\r\nupdateJson=u\nmonitor_mode=ptrace\n' \
+    printf 'id=krizygisk\nname=KriZygisk\nversion=v1\nversionCode=1\ndescription=x\n' > "$OUT/seed_module_prop/installed"
+printf 'id=krizygisk\nversionCode=7\ndescription=[Monitor: x] [\xf0\x9f\x9f\xa2 Monitor ok]== d managedFeatures=kernel_umount\r\nupdateJson=u\nmonitor_mode=ptrace\n' \
     > "$OUT/seed_module_prop/status"
 printf '\000denylist_mode=1\nzygisk_only=1\r\ndmesg_log=on\n' > "$OUT/seed_daemon/cfg"
 { printf '\001'; head -c 4000 /proc/self/mountinfo; } > "$OUT/seed_daemon/mountinfo"

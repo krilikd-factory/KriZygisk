@@ -73,16 +73,23 @@ else
     "Устанавливай из приложения root-менеджера (KernelSU и форки, APatch, Magisk)."
 fi
 
-# Exactly one Zygisk implementation may run. KriZygisk shares the family id (zygisksu), so it
-# replaces an installed Zygisk Next/NeoZygisk/NyaZygisk in place. Anything else that injects
-# Zygote would run next to it. This installer never disables, removes or edits another
-# module: it stops for what would run next to KriZygisk after the reboot, warns about what is
-# installed but off, and lists files a removed implementation left behind (kept as they are).
+# Exactly one Zygisk implementation may run, and anything else that injects Zygote would run next
+# to KriZygisk. This installer never disables, removes or edits another project's module: it
+# stops for what would run next to KriZygisk after the reboot, warns about what is installed but
+# off, and removes files an implementation that is gone left behind.
+#
+# KriZygisk's id is its own (krizygisk). Up to v4.8 it was installed under zygisksu, the id
+# Zygisk Next and its forks use, so tools that go by the id took it for one of them. An earlier
+# KriZygisk found under that id is the same module: it is retired at the end (krz_retire below)
+# and its settings, which live outside the module directory, stay in use.
 #
 # A provider is a module other than this one whose id is a known provider id, or that ships a
 # provider's own files (a Zygisk daemon, ptrace injector or libzygisk.so). Zygisk modules
 # (zygisk/*.so: LSPosed, Shamiko, ...) are not providers and are never matched.
 krz_low() { tr -d '\r' | tr '[:upper:]' '[:lower:]'; }
+# KriZygisk itself, by its name (plain, or in the bold letters it has had since v4.0) or its
+# update URL.
+krz_mine() { grep -qE '^(name=(KriZygisk|-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸)|updateJson=.*/KriZygisk/)' "$1/module.prop" 2>/dev/null; }
 krz_provider() {  # module dir -> prints a short label when it is a provider
   krz_i=$(sed -n 's/^id=//p' "$1/module.prop" 2>/dev/null | head -n 1 | krz_low | tr -cd 'a-z0-9._-')
   case "$krz_i" in
@@ -100,10 +107,11 @@ krz_provider() {  # module dir -> prints a short label when it is a provider
 }
 krz_sec "🧭" "Zygisk providers" "Zygisk-провайдеры"
 krz_said=0
-krz_conflicts=""; krz_off=""; krz_ids=" "; krz_meow=0
+krz_conflicts=""; krz_off=""; krz_ids=" "; krz_old=0
 for krz_d in /data/adb/modules/* /data/adb/modules_update/*; do
   [ -d "$krz_d" ] || continue
   krz_b=${krz_d##*/}
+  if [ "$krz_b" != "$MODID" ] && [ "$krz_b" = zygisksu ] && krz_mine "$krz_d"; then krz_old=1; continue; fi
   # A module marked for removal owns nothing: its data goes with the leftovers below.
   case "$krz_d" in /data/adb/modules/*) [ -e "$krz_d/remove" ] && [ ! -d "/data/adb/modules_update/$krz_b" ] && krz_b="" ;; esac
   [ -n "$krz_b" ] && krz_ids="$krz_ids$(printf '%s' "$krz_b" | krz_low) $(sed -n 's/^id=//p' "$krz_d/module.prop" 2>/dev/null | head -n 1 | krz_low | tr -cd 'a-z0-9._-') "
@@ -111,7 +119,6 @@ for krz_d in /data/adb/modules/* /data/adb/modules_update/*; do
   [ "$krz_b" = "$MODID" ] && continue
   krz_l=$(krz_provider "$krz_d") || continue
   krz_m="/data/adb/modules/$krz_b"
-  case "$krz_l" in MeowZygisk*) [ -e "$krz_m/remove" ] || krz_meow=1 ;; esac
   if [ -e "$krz_m/remove" ]; then
     krz_note "$krz_l: removal pending, gone after the reboot" "$krz_l: ждёт удаления, исчезнет после перезагрузки"; krz_said=1
   elif [ -e "$krz_m/disable" ]; then
@@ -128,33 +135,33 @@ if [ "$MAGISK_VER_CODE" ] && magisk --sqlite "SELECT value FROM settings WHERE k
   krz_conflicts="$krz_conflicts
          $(krz_t "Magisk's built-in Zygisk (Magisk app > Settings > Zygisk)" "встроенный Zygisk Magisk (Magisk > Настройки > Zygisk)")"
 fi
-# MeowZygisk (id rezygisk, v4) marks the zygisksu module, KriZygisk, for removal (touch remove
-# disable) every time it is installed or updated, without asking; its only message calls it
-# "ZygiskNext". Said plainly here; KriZygisk changes nothing in MeowZygisk either way.
-krz_rival_stop() {
-  krz_stop "Another Zygisk would run next to KriZygisk:$krz_conflicts" "Рядом с KriZygisk запустился бы другой Zygisk:$krz_conflicts" \
-    "Two Zygisk implementations must not run at the same time." "Два Zygisk не должны работать одновременно." "$@" \
-    "Remove it in your root manager (or turn Magisk's Zygisk off)," "Удали его в root-менеджере (или выключи Zygisk в Magisk)" \
-    "then install KriZygisk again. Nothing was changed." "и установи KriZygisk снова. Ничего не изменено."
-}
+# Two root managers can inject Zygote themselves. They step aside only for the module ids on their
+# own list, which KriZygisk's is not on, so with the switch on both would run. The switch is a
+# file; it means something only while that manager is the one installed.
+krz_ksud=""; for krz_k in /data/adb/ksud /data/adb/ksu/bin/ksud; do [ -f "$krz_k" ] && { krz_ksud="$krz_k"; break; }; done
+if [ -e /data/adb/ksu/.builtin_zygisk ] && [ -n "$krz_ksud" ] && grep -qa -m 1 'builtin_zygisk' "$krz_ksud" 2>/dev/null; then
+  krz_conflicts="$krz_conflicts
+         $(krz_t "SukiSU Ultra's built-in Zygisk (switch it off in the SukiSU app)" "встроенный Zygisk SukiSU Ultra (выключи его в приложении SukiSU)")"
+fi
+if grep -qE '"enabled" *: *true' /data/adb/ap/zygisk.json 2>/dev/null && grep -qa -m 1 'folkzygisk' /data/adb/apd 2>/dev/null; then
+  krz_conflicts="$krz_conflicts
+         $(krz_t "FolkPatch's built-in Zygisk (switch it off in the FolkPatch app)" "встроенный Zygisk FolkPatch (выключи его в приложении FolkPatch)")"
+fi
 if [ -n "$krz_conflicts" ]; then
-  [ "$krz_meow" = 1 ] && krz_rival_stop \
-    "MeowZygisk removes KriZygisk: each time MeowZygisk is" "MeowZygisk удаляет KriZygisk: при каждой установке" \
-    "installed or updated it marks KriZygisk (zygisksu) for" "или обновлении MeowZygisk помечает KriZygisk (zygisksu)" \
-    "removal at the next reboot, without asking." "на удаление при перезагрузке, не спрашивая."
-  krz_rival_stop
+  krz_stop "Another Zygisk would run next to KriZygisk:$krz_conflicts" "Рядом с KriZygisk запустился бы другой Zygisk:$krz_conflicts" \
+    "Two Zygisk implementations must not run at the same time." "Два Zygisk не должны работать одновременно." \
+    "Remove it in your root manager (a built-in one: switch it" "Удали его в root-менеджере (встроенный — выключи)," \
+    "off), reboot, then install KriZygisk again." "перезагрузись и установи KriZygisk снова." \
+    "Nothing was changed." "Ничего не изменено."
 fi
 if [ -n "$krz_off" ]; then
   krz_warn "Installed but disabled Zygisk implementation:$krz_off" "Установлен, но выключен другой Zygisk:$krz_off"
   krz_more "Left as it is. Remove it in your root manager: if it is" "Оставлен как есть. Удали его в root-менеджере: если его"
   krz_more "enabled again, KriZygisk does not start next to it." "снова включить, KriZygisk рядом с ним не запустится."
-  [ "$krz_meow" = 1 ] && krz_more "MeowZygisk removes KriZygisk at the next reboot whenever" "MeowZygisk удаляет KriZygisk при перезагрузке после каждой" \
-    && krz_more "MeowZygisk is installed or updated, without asking." "своей установки или обновления, не спрашивая."
   krz_said=1
 fi
 # YukiSU stages its built-in YukiZygisk in its own directory, and with it switched on its ksud
 # disables other Zygisk modules, this one included. Its on/off state is not readable here.
-krz_ksud=""; for krz_k in /data/adb/ksud /data/adb/ksu/bin/ksud; do [ -f "$krz_k" ] && { krz_ksud="$krz_k"; break; }; done
 krz_yuki=0; [ -n "$krz_ksud" ] && grep -qa -m 1 'yukizygisk' "$krz_ksud" 2>/dev/null && krz_yuki=1
 if [ "$krz_yuki" = 1 ] && { [ -d /data/adb/ksu/lib/yukizygisk ] || [ -d /data/adb/ksu/yukizygisk ]; }; then
   krz_warn "YukiSU: switch its built-in YukiZygisk off in the YukiSU" "YukiSU: выключи встроенный YukiZygisk в приложении YukiSU,"
@@ -163,8 +170,8 @@ if [ "$krz_yuki" = 1 ] && { [ -d /data/adb/ksu/lib/yukizygisk ] || [ -d /data/ad
 fi
 # Files a removed implementation left behind: a name with "zygisk" that no installed module
 # (in any state, by directory or id) owns, in the places providers keep data and boot scripts.
-# A provider replaced in place by KriZygisk (same id) never ran its own uninstall.sh, so its
-# data stays; a boot script left in service.d still runs at every boot. They are removed at
+# A provider that an earlier KriZygisk replaced in place never ran its own uninstall.sh, so its
+# data stayed; a boot script left in service.d still runs at every boot. They are removed at
 # every install without asking (owner 04.12: KriZygisk keeps the device clean), and so are the
 # folders earlier versions moved them into (leftovers.d). Only paths under /data/adb and
 # /data/system_de are touched; whatever cannot be removed stays listed in leftovers.
@@ -205,19 +212,7 @@ if [ -n "$krz_left" ]; then
     fi
   done
 fi
-krz_self=0
-if [ -f "/data/adb/modules/$MODID/module.prop" ]; then
-  krz_prev=$(sed -n 's/^name=//p' "/data/adb/modules/$MODID/module.prop" | head -n 1 | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)
-  # The name is styled (bold Unicode letters since v4.0, nothing left after tr): the update URL
-  # tells an earlier KriZygisk apart from Zygisk Next/NeoZygisk, which share the id.
-  case "$krz_prev" in KriZygisk*) krz_self=1 ;; esac
-  grep -q '^updateJson=.*/KriZygisk/' "/data/adb/modules/$MODID/module.prop" && krz_self=1
-  case "$krz_self" in
-    1) ;;
-    *) krz_note "replaces the installed ${krz_prev:-Zygisk module} ($MODID) after the reboot" \
-         "заменит установленный ${krz_prev:-Zygisk-модуль} ($MODID) после перезагрузки"; krz_said=1 ;;
-  esac
-fi
+krz_self=0; krz_mine "/data/adb/modules/$MODID" && krz_self=1
 [ "$krz_said" = 1 ] || krz_ok "no other Zygisk implementation" "других Zygisk нет"
 
 # check android and architecture
@@ -319,7 +314,7 @@ chown system:system "$WORK_DIR"
 #                                                                    from the template placed below.
 # The DenyList itself (which apps) lives in the root manager, not here, so it is never shipped: each
 # user picks their own apps. An update or a reinstall over saved settings keeps config.prop untouched.
-if [ ! -f "$WORK_DIR/config.prop" ] && [ ! -f "/data/adb/modules/$MODID/module.prop" ]; then
+if [ ! -f "$WORK_DIR/config.prop" ] && [ ! -f "/data/adb/modules/$MODID/module.prop" ] && [ "$krz_old" = 0 ]; then
   krz_note "first install: default settings" "первая установка: настройки по умолчанию"
   printf 'anonymous_memory=0\ncustom_linker=1\ndetach_init_after_boot=1\ncrash_protection=1\nplt_engine=yukiplt\ndenylist_mode=2\nexclude_unmount=1\nspoof_props=1\n' > "$WORK_DIR/config.prop"
 fi
@@ -407,12 +402,31 @@ if [ "$HUAWEI_MAPLE_ENABLED" = "1" ]; then
   echo "ro.maple.enable=0" >>"$MODPATH/system.prop"
 fi
 
+# An earlier KriZygisk under its old id (zygisksu) goes at the next boot, and never runs next to
+# this one: "remove" has the root manager delete it before module scripts start, and "disable"
+# keeps it off if that removal is cancelled. Its uninstall.sh is taken out first, because that
+# script wipes the settings and the diagnostics, which now belong to this module. Last step on
+# purpose: an install that stopped earlier has changed nothing. An update of the old id that
+# still waits for its reboot is retired the same way.
+krz_retire() {  # module dir
+  [ -d "$1" ] && krz_mine "$1" || return 0
+  rm -f "$1/uninstall.sh"
+  touch "$1/disable"
+  [ -e "$1/uninstall.sh" ] || touch "$1/remove"
+}
+if [ "$krz_old" = 1 ]; then
+  krz_retire /data/adb/modules/zygisksu
+  krz_retire /data/adb/modules_update/zygisksu
+  krz_note "module id is now $MODID; settings are kept" "id модуля теперь $MODID; настройки сохранены"
+  krz_more "The old KriZygisk card (zygisksu) goes after the reboot." "Старая карточка KriZygisk (zygisksu) исчезнет после перезагрузки."
+fi
+
 krz_done=""
 # Only hot-install on a temp-root (KSU_LATE_LOAD=1) fresh install where no previous
-# KriZygisk/NyaZygisk session is running and no system.prop needs a boot stage. Any in-place
+# KriZygisk session is running and no system.prop needs a boot stage. Any in-place
 # upgrade or persistent-root install requires a reboot so a fresh zygote maps the new
 # libzygisk.so cleanly alongside the new monitor and daemon.
-if [ "$KSU" ] && [ "$KSU_LATE_LOAD" = "1" ] && [ ! -d "/data/adb/modules/$MODID" ] && [ ! -f "$MODPATH/system.prop" ]; then
+if [ "$KSU" ] && [ "$KSU_LATE_LOAD" = "1" ] && [ ! -d "/data/adb/modules/$MODID" ] && [ "$krz_old" = 0 ] && [ ! -f "$MODPATH/system.prop" ]; then
   krz_done="⚡  $(krz_t "Temp root: applied now, no reboot needed" "Временный root: применено сразу, без перезагрузки")"
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=hotinstall.sh

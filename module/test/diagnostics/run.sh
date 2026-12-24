@@ -69,7 +69,7 @@ ok "clean boot leaves evidence as it was" '[ "$(ls "$D/prev_boot" | sort | tr "\
 st() { out=$(run status) && rc=0 || rc=$?; }
 cw() { local LC_ALL=C.UTF-8 m=0 l; while IFS= read -r l; do [ "${#l}" -gt "$m" ] && m=${#l}; done <<<"$1"; echo "$m"; }   # widest line, in characters
 flat() { tr -s '\n ' '  ' <<<"$1"; }   # the text with the presentation's line breaks undone
-mprop() { printf 'id=zygisksu\nversion=%s\n' "$1" > "$T/mp0/module.prop"; }
+mprop() { printf 'id=krizygisk\nversion=%s\n' "$1" > "$T/mp0/module.prop"; }
 mkdir -p "$T/mp0"; mprop v9.9-test; export KZ_MODULE_PROP="$T/mp0/module.prop"
 rt() { printf 'description=x\nmonitor_status=%s\n' "$1" > "$T/work/module.prop"; shift; for l in "$@"; do echo "$l" >> "$T/work/module.prop"; done; }
 healthy() {
@@ -236,7 +236,7 @@ ok "sigs: no dexdump on the device is said, not guessed" '[ "$($SH "$T/m/diagnos
 
 # Boot guard: two KriZygisk boots in a row that never complete put the next boot in safe mode.
 rm -rf "$T/kz"; mkdir -p "$T/mp"
-printf 'id=zygisksu\nname=KriZygisk\nversion=v2.7\ndescription=[🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote 64-bit ✅]\n' > "$T/mp/module.prop"
+printf 'id=krizygisk\nname=KriZygisk\nversion=v2.7\ndescription=[🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote 64-bit ✅]\n' > "$T/mp/module.prop"
 printf 'description=x\nmonitor_status=tracing\nzygote_64_status=injected\ndaemon_64_status=running\n' > "$T/work/module.prop"
 printf 'anonymous_memory=1\n' > "$T/work/config.prop"
 export KZ_MODULE_PROP="$T/mp/module.prop"
@@ -291,6 +291,24 @@ rm -rf "$T/mods/crlf"; mkdir -p "$T/mods/odd2/lib/arm64-v8a"; echo id=whatever >
 ok "KZB-03 a module with lib/<abi>/libzygisk.so is a provider" '[ "$(boot r3c)" = safe ] && grep -qx "rival=odd2" "$T/work/boot_guard.status"'
 rm -rf "$T/mods/odd2"
 ok "rival gone: normal again" '[ "$(boot r3d)" = normal ]'
+run boot-completed
+# KriZygisk up to v4.8 had the id zygisksu. If its removal is cancelled in the manager it is no
+# rival, only switched off; Zygisk Next under the same id is one, and is not touched.
+mkdir -p "$T/mods/zygisksu/bin"; printf 'id=zygisksu\nname=-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸\n' > "$T/mods/zygisksu/module.prop"; : > "$T/mods/zygisksu/bin/kzd64"
+ok "an earlier KriZygisk under the old id is no rival, and goes off" '[ "$(boot r3e)" = normal ] && [ -e "$T/mods/zygisksu/disable" ]'
+rm -f "$T/mods/zygisksu/disable"; printf 'id=zygisksu\nname=Zygisk Next\n' > "$T/mods/zygisksu/module.prop"; run boot-completed
+ok "Zygisk Next is a rival, untouched" '[ "$(boot r3f)" = safe ] && grep -qx "rival=zygisksu" "$T/work/boot_guard.status" && [ ! -e "$T/mods/zygisksu/disable" ]'
+rm -rf "$T/mods/zygisksu"; mkdir -p "$T/ksu"; : > "$T/ksu/.builtin_zygisk"; echo 'x builtin_zygisk x' > "$T/ksud"
+ok "SukiSU Ultra's built-in Zygisk is a rival" '[ "$(boot r3g)" = safe ] && grep -qx "rival=sukisu-builtin" "$T/work/boot_guard.status"'
+echo 'KernelSU Next' > "$T/ksud"
+ok "... its switch left under another KernelSU is not" '[ "$(boot r3h)" = normal ]'
+run boot-completed
+rm -rf "$T/ksu" "$T/ksud"; mkdir -p "$T/ap"; echo '{"enabled":true}' > "$T/ap/zygisk.json"; echo 'x folkzygisk x' > "$T/apd"
+ok "FolkPatch's built-in Zygisk is a rival" '[ "$(boot r3i)" = safe ] && grep -qx "rival=folkpatch-builtin" "$T/work/boot_guard.status"'
+echo '{"enabled":false}' > "$T/ap/zygisk.json"
+ok "... switched off it is not" '[ "$(boot r3j)" = normal ]'
+run boot-completed
+rm -rf "$T/ap" "$T/apd"
 run boot-completed
 printf '#!/bin/sh\necho value=1\n' > "$T/bin/magisk"; chmod +x "$T/bin/magisk"
 ok "Magisk built-in Zygisk is a rival" '[ "$(boot r4)" = safe ] && grep -qx "rival=magisk" "$T/work/boot_guard.status"'

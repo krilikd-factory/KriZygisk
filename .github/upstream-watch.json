@@ -14,7 +14,7 @@
   },
   "NyaZygisk": {
     "repo": "HSSkyBoy/NyaZygisk",
-    "reviewed": "f574b75",
+    "reviewed": "d1ecf28",
     "reviewed_on": "2026-12-24",
     "why": "Direct parent of KriZygisk. v2.7 and the init bridge rewrite reviewed (UPSTREAM.md); ZN native service injection (b0e1477) is the open gap."
   },
@@ -39,7 +39,7 @@
   },
   "ZNNext": {
     "repo": "VeryBaaad/ZNNext",
-    "reviewed": "8165b5e",
+    "reviewed": "c6d4fcf",
     "reviewed_on": "2026-12-24",
     "why": "Zygisk Next-compatible loader (id zygisknextsu) that loads ZN modules itself; hook API fixes (pltHook alignment, inlineUnhook ownership) ported in v3.8; its custom linker backends (3d3ea73) not needed; the no-memfd fallback (65fbc29) taken as an idea in v4.0."
   }

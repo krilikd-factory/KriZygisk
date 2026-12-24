@@ -25,6 +25,10 @@
 #   - zygisk_only=1 (K21): after a Zygote restart no ZN module runs, a Zygisk module still does
 # Any missing or FAIL line fails the run.
 #
+# KZ_PREV_ZIP=<KriZygisk ZIP with the module id zygisksu, v4.8 or earlier> installs and starts that
+# version first, so every check above runs on a device updated from it, and adds: the old module is
+# gone, its settings are kept, and only the new module's monitor runs.
+#
 # KZ_E2E_BREAK=1 empties libzygisk.so after installation, so nothing can be injected: the run
 # must fail (ci.yml: Run workflow with "e2e_break"). That is how to see the test catch a
 # broken injection.
@@ -54,18 +58,18 @@ WORK=/data/system_de/kzd
 # KriZygisk, before any check clears the log.
 save_logs() {
   adb logcat -d -b main,system,crash > "$OUT/logcat.txt" 2>&1
-  sh_ cat /data/adb/modules/zygisksu/module.prop > "$OUT/zygisksu-module.prop" 2>&1
+  sh_ cat /data/adb/modules/krizygisk/module.prop > "$OUT/krizygisk-module.prop" 2>&1
   sh_ "for f in $WORK/* $WORK/*/*; do [ -f \"\$f\" ] && { echo \"--- \$f\"; cat \"\$f\"; }; done" > "$OUT/workdir.txt" 2>&1
   sh_ dmesg > "$OUT/dmesg.txt" 2>&1
   {
-    echo "--- diagnostics.sh status"; sh_ sh /data/adb/modules/zygisksu/diagnostics.sh status
+    echo "--- diagnostics.sh status"; sh_ sh /data/adb/modules/krizygisk/diagnostics.sh status
     echo "--- processes"; sh_ "ps -A -o PID,PPID,LABEL,NAME | grep -iE 'zygisk|zygote|magisk|ptrace|init$'"
     echo "--- init"; sh_ "grep -E 'TracerPid|State' /proc/1/status"
     echo "--- SELinux"; sh_ getenforce
     echo "--- native bridge"; sh_ getprop ro.dalvik.vm.native.bridge
     echo "--- Magisk settings"; sh_ "magisk --sqlite 'SELECT key, value FROM settings'"
     echo "--- Magisk denylist"; sh_ "magisk --sqlite 'SELECT * FROM denylist'"
-    echo "--- modules"; sh_ "ls -laZ /data/adb/modules /data/adb/modules/zygisksu /data/adb/modules/zygisksu/bin /data/adb/modules/zygisksu/lib64 $WORK"
+    echo "--- modules"; sh_ "ls -laZ /data/adb/modules /data/adb/modules/krizygisk /data/adb/modules/krizygisk/bin /data/adb/modules/krizygisk/lib64 $WORK"
     echo "--- KriZygisk and module lines in logcat-boot.txt"; grep -iE 'zygisk|ptrace|KZTest|avc' "$OUT/logcat-boot.txt" 2>/dev/null | tail -n 200
   } > "$OUT/state.txt" 2>&1
 }
@@ -104,9 +108,9 @@ cp "$APK" "$W/magisk.apk"
 # A real boot loads module SELinux rules in magiskinit. The live setup reloads the stock policy
 # each run and adds module rules only where it finds a preinit partition (not on Android 9), so
 # KriZygisk's rules are applied right after that reload, before Zygote starts.
-sed '/^# Boot up/i for r in /data/adb/modules_update/zygisksu/sepolicy.rule /data/adb/modules/zygisksu/sepolicy.rule; do [ -f "$r" ] \&\& ./magiskpolicy --live --apply "$r" 2>\&1; done' \
+sed '/^# Boot up/i for r in /data/adb/modules_update/krizygisk/sepolicy.rule /data/adb/modules/krizygisk/sepolicy.rule /data/adb/modules_update/zygisksu/sepolicy.rule; do [ -f "$r" ] \&\& ./magiskpolicy --live --apply "$r" 2>\&1; done' \
   "$SETUP" > "$W/avd_setup.sh"
-grep -q 'zygisksu/sepolicy.rule' "$W/avd_setup.sh" || bad "Magisk's avd_setup.sh changed: no '# Boot up' line to add KriZygisk's SELinux rules before"
+grep -q 'krizygisk/sepolicy.rule' "$W/avd_setup.sh" || bad "Magisk's avd_setup.sh changed: no '# Boot up' line to add KriZygisk's SELinux rules before"
 adb push "$W"/* "$T/" >/dev/null
 sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-1.txt" 2>&1
 boot_wait || { bad "no boot after the Magisk live setup"; save_logs; exit 1; }
@@ -134,6 +138,21 @@ for p in com.android.documentsui com.android.contacts com.android.deskclock com.
 done
 [ -n "$APP" ] && good "test app $ACT (uid $uid)" || { bad "no stock app with its own uid and a launcher activity"; save_logs; exit 1; }
 
+if [ -n "${KZ_PREV_ZIP:-}" ]; then
+  say "The previous release (module id zygisksu) first"
+  adb push "$KZ_PREV_ZIP" "$T/kz_prev.zip" >/dev/null
+  sh_ "magisk --install-module $T/kz_prev.zip" > "$OUT/install-previous.txt" 2>&1 || bad "previous KriZygisk install failed"
+  sh_ "echo kz_e2e_kept=1 >> $WORK/config.prop"
+  sh_ "sh $T/avd_setup.sh" > "$OUT/avd_setup-prev.txt" 2>&1
+  boot_wait || { bad "no boot with the previous KriZygisk"; save_logs; exit 1; }
+  sleep 5
+  if sh_ cat "$WORK/module.prop" | tr -d '\r' | grep -qx 'zygote_64_status=injected' && [ "$(sh_ "ls -d /data/adb/modules/zygisksu/bin/kzmon64" | tr -d '\r')" = /data/adb/modules/zygisksu/bin/kzmon64 ]; then
+    good "previous KriZygisk runs under the old id"
+  else
+    bad "the previous KriZygisk did not start: the update is not tested"
+  fi
+fi
+
 say "Install KriZygisk and the test modules"
 adb push "$KZ_ZIP" "$T/kz.zip" >/dev/null
 for m in zygisk unload zn; do adb push "$MODS/kz_test_$m.zip" "$T/" >/dev/null; done
@@ -142,7 +161,7 @@ for m in zygisk unload zn; do sh_ "magisk --install-module $T/kz_test_$m.zip" >>
 for m in zygisk unload; do sh_ "echo $APP > /data/adb/modules_update/kz_test_$m/target"; done
 if [ "${KZ_E2E_BREAK:-0}" = 1 ]; then
   say "KZ_E2E_BREAK=1: emptying libzygisk.so, this run must fail"
-  sh_ ': > /data/adb/modules_update/zygisksu/lib64/libzygisk.so'
+  sh_ ': > /data/adb/modules_update/krizygisk/lib64/libzygisk.so'
 fi
 
 say "Live setup again: modules load, Zygote restarts under KriZygisk"
@@ -156,6 +175,13 @@ prop=$(sh_ cat "$WORK/module.prop" | tr -d '\r')
 nb=$(sh_ getprop ro.dalvik.vm.native.bridge | tr -d '\r')
 case "$nb" in *zygisk*) bad "Magisk's Zygisk is Zygote's native bridge ($nb): KriZygisk stands down next to it" ;; *) good "no Magisk Zygisk in Zygote (native bridge: ${nb:-none})" ;; esac
 echo "$prop" | grep -E '_status=|monitor_' || true
+if [ -n "${KZ_PREV_ZIP:-}" ]; then
+  mods=$(sh_ "ls -d /data/adb/modules/zygisksu /data/adb/modules/krizygisk 2>/dev/null" | tr -d '\r' | tr '\n' ' ')
+  [ "$mods" = "/data/adb/modules/krizygisk " ] && good "update: only the new module id is left" || bad "update: modules after the restart: $mods"
+  sh_ "grep -x kz_e2e_kept=1 $WORK/config.prop" | grep -q kept && good "update: settings kept" || bad "update: config.prop was not kept"
+  mons=$(sh_ "for p in /proc/[0-9]*; do e=\$(readlink \$p/exe 2>/dev/null); case \"\$e\" in */bin/kzmon64*) echo \"\$e\" ;; esac; done" | tr -d '\r' | sort -u | tr '\n' ' ')
+  [ "$mons" = "/data/adb/modules/krizygisk/bin/kzmon64 " ] && good "update: only the new monitor runs" || bad "update: monitors running: ${mons:-none}"
+fi
 grep -qx 'zygote_64_status=injected' <<<"$prop" && good "Zygote 64 injected" || bad "zygote_64_status is not injected"
 grep -qx 'daemon_64_status=running' <<<"$prop" && good "daemon 64 running" || bad "daemon_64_status is not running"
 # Every Zygote entry point found its row in the JNI table (hook.cpp logs the ones that did not).
@@ -221,7 +247,7 @@ if [ -z "$LINES" ]; then good "excluded app gets no module (exclude_unmount=0)";
 sh_ "if [ -f $T/config.prop.bak ]; then cat $T/config.prop.bak > $C; else grep -vE '^(exclude_apps|exclude_unmount|denylist_mode)=' $C > $T/c; cat $T/c > $C; fi"
 
 say "status.json (K22): one JSON document of the status files"
-sh_ sh /data/adb/modules/zygisksu/diagnostics.sh json | tr -d '\r' > "$OUT/status.json"
+sh_ sh /data/adb/modules/krizygisk/diagnostics.sh json | tr -d '\r' > "$OUT/status.json"
 if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema"] == 1 and d["files"]["module.prop"]["zygote_64_status"] == "injected"' "$OUT/status.json" 2>/dev/null; then
   good "diagnostics.sh json: schema 1, Zygote 64 injected"
 else
