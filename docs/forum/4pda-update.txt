@@ -13,8 +13,8 @@
 
 [b]Главное в {{VERSION}}:[/b]
 [list]{{NEWS_TOP}}[/list]
-[spoiler=[b][color=teal]Что нового — полный список[/color][/b]]
-[list]{{NEWS}}[/list]
+[spoiler=[b][color=teal]Ещё в этой версии[/color][/b]]
+[list]{{NEWS_REST}}[/list]
 [url="{{RELEASE_URL}}"]Описание релиза на GitHub (EN/RU)[/url]
 [/spoiler]
 @>=4.9 [b]Обновление:[/b] поверх прежней версии, затем одна перезагрузка. Настройки сохраняются, старая карточка модуля исчезнет сама.
