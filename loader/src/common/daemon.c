@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "logging.hpp"
@@ -132,7 +133,14 @@ int zkd_connect(uint8_t retry) {
     secure_wipe(dir, dir_len);
     socklen_t socklen = sizeof(addr);
 
-    while (retry--) {
+    // The budget is what it always was, one second for each attempt after the first, but it is
+    // spent in growing steps (10, 20, 40, 80, 160 ms, then 250 ms): a daemon forked a moment ago
+    // listens within milliseconds, and a whole second of sleep kept Zygote, or the monitor's
+    // only thread, waiting for a socket that was already there.
+    if (retry == 0) return -1;
+    const long budget_ms = (long) (retry - 1) * 1000;
+    long waited_ms = 0, step_ms = 10;
+    for (;;) {
         int fd = socket(PF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (fd < 0) {
             return -1;
@@ -143,10 +151,18 @@ int zkd_connect(uint8_t retry) {
             return fd;
         }
         close_keep_errno(fd);
-        if (retry) {
-            LOGW("retrying to connect to the daemon, sleep 1s");
-            sleep(1);
+        if (waited_ms >= budget_ms) break;
+        int saved = errno;
+        long ms = step_ms < budget_ms - waited_ms ? step_ms : budget_ms - waited_ms;
+        // One line for each second of waiting, as before, not one for each attempt.
+        if (waited_ms == 0 || waited_ms / 1000 != (waited_ms + ms) / 1000) {
+            LOGW("retrying to connect to the daemon");
         }
+        struct timespec ts = {.tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000L};
+        nanosleep(&ts, NULL);
+        waited_ms += ms;
+        if (step_ms < 250) step_ms = step_ms * 2 > 250 ? 250 : step_ms * 2;
+        errno = saved;
     }
 
     return -1;

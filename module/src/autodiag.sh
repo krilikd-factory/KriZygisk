@@ -238,7 +238,7 @@ session_end() {
     echo "on_screen_ticks=$S_FG screencap_failed=$S_SHOTFAIL"
     dumpsys package "$S_PKG" 2>/dev/null | grep -m2 -E 'versionName|versionCode'; } > "$S_DIR/info.txt" 2>&1
   pack "$S_NAME"; prune; bundle
-  echo "$S_SEEN" >> "$ST/done"
+  done_l="$done_l${S_SEEN# }"
   log "session end $S_NAME ${e}s shots=$S_SHOTS"
   parts=$(ls "$DL"/KriZygisk_autodiag_[0-9]*.tar 2>/dev/null | wc -l)
   notify "Лог собран: $S_PKG ($e с, режим $MODE). Отправь файлы KriZygisk_autodiag_*.tar из Download (частей: $parts)."
@@ -253,7 +253,7 @@ daemon() {
   fi
   echo $$ > "$ST/pid"
   MODE=A; [ -f "$ST/noinject" ] && MODE=B
-  echo "$MODE" > "$ST/boot_mode"; : > "$ST/done"; : > "$ST/skipped"
+  echo "$MODE" > "$ST/boot_mode"; rm -f "$ST/done"; done_l=' '; : > "$ST/skipped"
   : > "$ST/autodiag.log"; log "daemon $$ mode $MODE"
   until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done
   # The shared storage exists once the user has unlocked the phone.
@@ -268,18 +268,24 @@ daemon() {
       session_tick "$list"; sleep 0.5 2>/dev/null || sleep 1
       continue
     fi
-    done_l=" $(tr '\n' ' ' < "$ST/done") "
+    live=' '
     while read -r p u n; do
       [ -n "$p" ] || continue
       case "$n" in *:*) continue ;; esac
-      case "$done_l" in *" $p "*) continue ;; esac
+      case "$done_l" in *" $p "*) live="$live$p "; continue ;; esac
       k=$(pkg_of "$n")
-      if is_target "$k"; then session_start "$k"; break; fi
+      if is_target "$k"; then session_start "$k"; live=; break; fi
       grep -qx "$k" "$ST/skipped" 2>/dev/null || echo "$k" >> "$ST/skipped"
-      done_l="$done_l$p "; echo "$p" >> "$ST/done"
+      done_l="$done_l$p "; live="$live$p "
     done <<EOF
 $list
 EOF
+    # Forget the pids that are gone: the list stays short, and a pid that comes back belongs to
+    # another app. A pid that one listing misses while its process lives is kept.
+    if [ -n "$live" ] && [ -n "$list" ] && [ ${#live} -ne ${#done_l} ]; then
+      for q in $done_l; do case "$live" in *" $q "*) ;; *) [ -d "/proc/$q" ] && live="$live$q " ;; esac; done
+      done_l=$live
+    fi
     [ -n "$S_PKG" ] && session_tick "$list"
     sleep 1
   done

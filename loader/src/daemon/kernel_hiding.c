@@ -85,11 +85,15 @@ static char *run_with_timeout(const char *bin, size_t *len) {
     pid_t pid = zd_spawn(&sp, &fd);
     if (pid < 0) return NULL;
     uint64_t start = mono_ns();
+    // The tool answers in about a millisecond, and the first look comes before it has even
+    // exec'd: wait 1, 2, 4, 8, 16 ms and only then in 20 ms steps. The deadline is unchanged.
+    int step_ms = 1;
     for (;;) {
         pid_t r = waitpid(pid, NULL, WNOHANG);
         if (r == pid) break;
         if (r == 0 && mono_ns() - start < (uint64_t) PROBE_TIMEOUT_MS * 1000000) {
-            sleep_ms(20);
+            sleep_ms(step_ms);
+            step_ms = step_ms < 16 ? step_ms * 2 : 20;
             continue;
         }
         if (r < 0 && errno == EINTR) continue;

@@ -183,8 +183,11 @@ void AppMonitor::try_auto_detach_init() {
         return;
     }
     if (agent_mode_) return;  // init is not traced: nothing to release
-    if (tracing_state_ != TRACING || !is_detach_init_enabled()) return;
+    if (tracing_state_ != TRACING) return;
     if (!zygote_.get_status().zygote_injected || !system_server_started_) return;
+    // Last: this one opens and reads config.prop, and the function runs at every exec of a
+    // process init forked, with that process held in its ptrace stop.
+    if (!is_detach_init_enabled()) return;
     if (zn_services_active()) {
         if (!zn_keep_logged_) LOGI("detach_init_after_boot: init stays traced for ZN native services");
         zn_keep_logged_ = true;
@@ -547,6 +550,22 @@ void AppMonitor::update_status() {
     }
 
     if (should_write_installed_prop) {
+        // The card's text changes only when the monitor or Zygote mark flips, while this
+        // function also runs for every change of the work-directory file (milestones, the
+        // daemon's section). Writing the same bytes again was a temporary file, an fsync and
+        // a rename on /data each time, on the monitor's only thread. Compared with the file,
+        // not with a remembered text, so a card that something else rewrote is still restored.
+        std::string on_disk;
+        if (int fd = ::open(module_prop.c_str(), O_RDONLY | O_CLOEXEC); fd >= 0) {
+            char buf[1024];
+            ssize_t r;
+            while (on_disk.size() <= runtime_status.size() &&
+                   (r = TEMP_FAILURE_RETRY(::read(fd, buf, sizeof(buf)))) > 0) {
+                on_disk.append(buf, static_cast<size_t>(r));
+            }
+            ::close(fd);
+        }
+        if (on_disk == runtime_status) return;
         if (!atomic_write_file(module_prop, runtime_status)) {
             LOGE("Failed to write installed module.prop: %s", module_prop.c_str());
         }

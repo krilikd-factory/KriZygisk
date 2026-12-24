@@ -80,8 +80,9 @@ size_t zkd_tmp_path_copy(char *out, size_t cap);
 /// Length of the work directory set by zkd_init, without decoding it (0 before zkd_init).
 size_t zkd_tmp_path_len(void);
 
-/// Connects to the daemon's socket, trying `retry` times one second apart. Returns a CLOEXEC
-/// socket with 3 s I/O timeouts, or -1.
+/// Connects to the daemon's socket. `retry` 1 tries once; a higher value waits for a daemon that
+/// has not bound yet, up to `retry` - 1 seconds in steps that grow from 10 to 250 ms. Returns a
+/// CLOEXEC socket with 3 s I/O timeouts, or -1.
 int zkd_connect(uint8_t retry);
 
 bool zkd_ping_heartbeat(void);

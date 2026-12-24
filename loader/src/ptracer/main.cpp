@@ -307,13 +307,18 @@ int main(int argc, char **argv) {
  * @brief Polls until the monitor has bound its control socket.
  */
 bool wait_for_monitor() {
-    constexpr int kRetries = 150;
+    // Three seconds in all, as before: 100 probes 2 ms apart, then 140 probes 20 ms apart. The
+    // monitor binds within milliseconds of its fork, and the blocking post-fs-data stage waits
+    // here, so the first steps are fine ones instead of a flat 20 ms.
+    constexpr int kFineRetries = 100;
+    constexpr int kRetries = kFineRetries + 140;
+    constexpr useconds_t kFineDelayUs = 2 * 1000;
     constexpr useconds_t kRetryDelayUs = 20 * 1000;
     for (int attempt = 0; attempt < kRetries; ++attempt) {
         if (monitor_is_running()) {
             return true;
         }
-        usleep(kRetryDelayUs);
+        usleep(attempt < kFineRetries ? kFineDelayUs : kRetryDelayUs);
     }
     return false;
 }
@@ -433,7 +438,7 @@ static int handle_trace(int argc, char **argv) {
 
     // Note on the heartbeat race: the tracee may reach zygiskd::PingHeartbeat() before the
     // monitor's zygiskd has bound the control socket. This is covered by the retry budget
-    // in zygiskd::Connect() -- PingHeartbeat uses Connect(5), i.e. four one-second retries
+    // in zygiskd::Connect() -- PingHeartbeat uses Connect(5), i.e. four seconds of retries
     // -- which comfortably outlasts a fork+exec of zygiskd. The retries run inside the
     // ptrace-stopped tracee, so the only cost of losing the race is a short stall.
     // Every app start waits on this call, so its cost is the module's cost in app launch

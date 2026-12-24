@@ -75,6 +75,18 @@ ok "KriZygisk state" '[ -s "$X/kz/events.log" ] && [ -f "$X/kz/module.prop.insta
 ok "session info" 'grep -q "^package=com.chunqiunativecheck" "$X/info.txt" && grep -q "^mode_this_boot=A" "$X/info.txt"'
 ok "the other app is not collected, only listed as skipped" '! ls "$O" | grep -q notes && grep -qx org.example.notes "$T/kz/autodiag/skipped"'
 ok "one part to send" '[ -f "$T/dl/KriZygisk_autodiag_1.tar" ] && tar tf "$T/dl/KriZygisk_autodiag_1.tar" | grep -q "$S"'
+# The daemon keeps its list of known pids as short as the process list, and right.
+sessions() { ls "$O" | grep -c '_A_com.chunqiunativecheck'; }
+spawn; PM=$SP; echo "$PM" > "$T/main_pid"; mkdir -p "$T/oom/$PM"; echo 0 > "$T/oom/$PM/oom_score_adj"
+kill "$PX" 2>/dev/null; wait "$PX" 2>/dev/null  # an app the daemon has seen ends ...
+grep -v "^$PX " "$T/ps.txt" > "$T/ps.new"; mv "$T/ps.new" "$T/ps.txt"; sleep 2.5
+echo "$PX 10741 com.chunqiunativecheck" >> "$T/ps.txt"  # ... and its pid comes back as the detector
+for i in $(seq 1 24); do [ "$(sessions)" = 2 ] && break; sleep 0.25; done
+ok "a pid that comes back for the detector starts a session" '[ "$(sessions)" = 2 ]'
+grep -v "^$PX " "$T/ps.txt" > "$T/ps.new"; mv "$T/ps.new" "$T/ps.txt"
+for i in $(seq 1 60); do [ "$(grep -c 'Лог собран' "$T/notify")" = 2 ] && break; sleep 0.25; done
+ok "... and it ends like any other" '[ "$(grep -c "Лог собран" "$T/notify")" = 2 ]'
+
 ok "only one daemon" '$SH "$M/autodiag.sh" daemon; [ "$(cat "$T/kz/autodiag/pid")" = "$D" ]'
 kill "$D" 2>/dev/null; pkill -P "$D" 2>/dev/null
 

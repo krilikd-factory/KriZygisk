@@ -151,7 +151,7 @@ void ZygoteAbiManager::refresh_snapshot_if_stale(bool just_started) {
     }
     if (daemon_snapshot_refreshed_) return;
     // The daemon has been up since post-fs-data, so its socket is long bound and this is one
-    // round trip, not the one-second retries a just-forked daemon would cost.
+    // round trip, not the connect retries a just-forked daemon would cost.
     if (zygiskd::RefreshModules()) {
         LOGI("daemon%s: module snapshot refreshed before the first injection", abi_name_);
         daemon_snapshot_refreshed_ = true;
@@ -252,7 +252,7 @@ bool ZygoteAbiManager::handle_daemon_exit_if_match(int pid, int process_status) 
         }
         // Replace it now. Waiting for the next zygote exec, as every version before this
         // one did, leaves the socket unbound for as long as the system keeps running, and
-        // every app started in that time pays Connect()'s four one-second retries inside
+        // every app started in that time pays Connect()'s four seconds of retries inside
         // its own ptrace stop -- which is what "all apps open slowly" looks like from the
         // outside. The budget keeps a daemon that cannot stay up from being forked in a
         // loop; past it the old behaviour stands and the next zygote tries again.
@@ -323,8 +323,8 @@ RearmResult ZygoteAbiManager::rearm() {
     // A daemon that outlived a module refresh still holds the previous snapshot, so have it
     // rescan before anything is injected against it. One just forked above needs none: it
     // loads the current set at startup. Asking it anyway would also cost the whole monitor,
-    // since this runs on its only thread and RefreshModules waits inside Connect()'s
-    // one-second retries until the daemon has bound its socket -- and while that thread is
+    // since this runs on its only thread and RefreshModules waits inside zkd_connect()'s
+    // retries until the daemon has bound its socket -- and while that thread is
     // blocked, every process init forks sits in a ptrace stop nobody is reaping.
     if (!daemon_started && !zygiskd::RefreshModules()) {
         LOGW("rearm: daemon%s could not refresh its module snapshot", abi_name_);
