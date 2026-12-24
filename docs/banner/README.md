@@ -58,7 +58,7 @@ not changed by either.
 ## Telegram release banner
 
 `sh docs/banner/render_post.sh` writes `docs/assets/banner-post.png`: the GitHub layout (`build_svg.py
---post`, helix and icon raised) with five Liquid Glass feature pills a side (`build_post.py`, facts
+--post`, helix and icon raised) with six Liquid Glass feature pills a side (`build_post.py`, facts
 from the README feature table), like the ASB and KRILIKD post banners. The group release post
 (AutoSystemBoost `build-test.yml`, `krizygisk_group`), the README cover and the top of every GitHub
 release (`release.yml`, "Tag and notes") use it; `/banner.png` is the module card
