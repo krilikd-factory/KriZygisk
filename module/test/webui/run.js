@@ -376,10 +376,19 @@ async function open(browser, opt) {
     // Owner 04.12: ASB's Liquid Glass material on ASB's black canvas (rgba(12, 18, 15, 0.52)).
     r.bodyBg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor);
     ok(r.cardBg === 'rgba(12, 18, 15, 0.52)' && r.body === 'none' && r.bodyBg === 'rgb(0, 0, 0)', 'glass cards use ASB glass surfaces over a black canvas ' + JSON.stringify(r));
-    // Chromium hands localStorage to its browser process a moment later; a reload right away may lose it.
-    await p.waitForTimeout(500);
-    await p.reload(); await p.waitForTimeout(300);
-    ok(await p.evaluate(() => document.documentElement.dataset.theme === 'glass'), 'glass survives reload');
+    // Chromium hands localStorage to its browser process a moment later; a reload right away may lose
+    // it, and on a busy CI runner half a second was not always enough (the run on main of the v4.9
+    // commit). A lost write is the browser's, not the page's: the choice is made again with a longer
+    // wait, and the check still is that a stored choice comes back after a reload.
+    let kept = false;
+    for (const wait of [500, 1500, 4000]) {
+      await p.waitForTimeout(wait);
+      await p.reload(); await p.waitForTimeout(300);
+      kept = await p.evaluate(() => document.documentElement.dataset.theme === 'glass');
+      if (kept) break;
+      await p.click('#theme-toggle [data-theme-choice="glass"]');
+    }
+    ok(kept, 'glass survives reload');
     await p.focus('#theme-toggle [data-theme-choice="glass"]');
     await p.keyboard.press('ArrowRight');
     r = await p.evaluate(() => ({ theme: document.documentElement.dataset.theme, focus: document.activeElement.dataset.themeChoice }));
