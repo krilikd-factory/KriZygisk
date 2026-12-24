@@ -10,7 +10,7 @@
 # Scenarios: normal start, a process that is not Zygote, Zygote restart, Zygote through an
 # intermediate process, a Zygote crash loop, releasing init after boot and taking it back, and
 # a rearm that races the spawn path's injection, the first start under KriZygisk's own module id
-# while the previous version's monitor still runs (old-id), the exec gate: accepted (protocol 1 and the older EINVAL gate), refused (other protocol, an
+# while the previous version's monitor still runs (old-id, old-id-trash), the exec gate: accepted (protocol 1 and the older EINVAL gate), refused (other protocol, an
 # unknown error, arm refused, open refused) and switched off in config.prop, and a kernel whose
 # KRILIKD caps list EXECGATE without the gate node (no_node).
 #
@@ -332,9 +332,11 @@ gate_case() { # scenario, KZT_GATE, expected mode, expected fallback (or -), con
 # version's monitor still runs from <modules>/zygisksu, which the root manager has deleted by the
 # time the new version's post-fs-data stage starts. The stage ends that monitor and the new one
 # takes init over; a second post-fs-data stage under the same id leaves the running one alone.
-if want old-id; then
-    begin old-id
-    setup old-id
+# old-id-trash: before that, a hot update of the old version had already moved the running
+# monitor's directory to ksud's trash.
+old_id_case() { # name
+    begin "$1"
+    setup "$1"
     M=/data/adb/modules
     for id in zygisksu krizygisk; do
         mkdir -p "$R$M/$id"
@@ -355,7 +357,12 @@ if want old-id; then
     check "the old version's monitor starts" wait_line init.log '^spawned oldmon ' 5
     for _ in $(seq 100); do [ -S "$R$WORK/init_monitor" ] && break; sleep 0.05; done
     check "... and traces init" tracer_is "$(pid_of oldmon)"
-    rm -rf "$R$M/zygisksu"
+    if [ "$1" = old-id-trash ]; then
+        mkdir -p "$R/data/adb/ksu/hot_install_trash.old"
+        mv "$R$M/zygisksu" "$R/data/adb/ksu/hot_install_trash.old/zygisksu.1"
+    else
+        rm -rf "$R$M/zygisksu"
+    fi
     ctl spawn stage1 $M/krizygisk/bin/kzmon64 stage post-fs-data
     check "the old monitor ends" wait_line init.log '^exited oldmon ' 10
     check "the stage returns" wait_line init.log '^exited stage1 [0-9]+ code 0$' 10
@@ -367,7 +374,9 @@ if want old-id; then
     check "a second stage under the same id returns" wait_line init.log '^exited stage2 [0-9]+ code 0$' 10
     check "... and leaves the running monitor alone" tracer_is "$FIRST"
     end
-fi
+}
+if want old-id; then old_id_case old-id; fi
+if want old-id-trash; then old_id_case old-id-trash; fi
 
 gate_case gate-new new exec_gate -
 gate_case gate-old old exec_gate -

@@ -181,6 +181,27 @@ ok "the old id installed but never booted goes too" "grep -q 'old=1' <<<\"\$out\
 # A stop for another provider comes before anything is touched.
 fresh; oldkz modules id=zygisksu name=KriZygisk; mod rezygisk rezygisk ReZygisk; inst
 ok "a stop leaves the earlier KriZygisk as it was" 'grep -q ABORTED <<<"$out" && [ ! -e "$T/adb/modules/zygisksu/remove" ] && [ ! -e "$T/adb/modules/zygisksu/disable" ] && [ -e "$T/adb/modules/zygisksu/uninstall.sh" ]'
+# Flashed again before the reboot, and that install stops: the root manager has dropped the first
+# one, so the earlier version runs again. Marks the user set stay.
+fresh; oldkz modules id=zygisksu name=KriZygisk; inst; mod rezygisk rezygisk ReZygisk; inst
+ok "a second install that stops gives the earlier KriZygisk back" 'grep -q ABORTED <<<"$out" && [ -d "$T/adb/modules/zygisksu" ] && [ ! -e "$T/adb/modules/zygisksu/remove" ] && [ ! -e "$T/adb/modules/zygisksu/disable" ]'
+rm -rf "$T/adb/modules/rezygisk"; inst; reboot
+ok "... and a third one that works retires it" "grep -q 'old=1' <<<\"\$out\" && [ ! -e '$T/adb/modules/zygisksu' ] && $kept"
+fresh; oldkz modules id=zygisksu name=KriZygisk; : > "$T/adb/modules/zygisksu/disable"; inst; mod rezygisk rezygisk ReZygisk; inst
+ok "... but an earlier one the user had switched off stays off" 'grep -q ABORTED <<<"$out" && [ -e "$T/adb/modules/zygisksu/disable" ] && [ ! -e "$T/adb/modules/zygisksu/remove" ]'
+fresh; oldkz modules id=zygisksu name=KriZygisk; inst; : > "$T/adb/modules/krizygisk/post-fs-data.sh"; mod rezygisk rezygisk ReZygisk; inst
+ok "... and nothing is given back next to a KriZygisk that is in place" 'grep -q ABORTED <<<"$out" && [ -e "$T/adb/modules/zygisksu/remove" ]'
+# uninstall.sh of this module: the shared settings go only when no earlier KriZygisk stays.
+uninst() { sed -e "s#/data/adb#$T/adb#g" -e "s#/data/system_de#$T/sde#g" -e "s#@WORK_DIRECTORY@#$T/sde/kzd#g" "$HERE/../../src/uninstall.sh" > "$T/uninstall.sh"; $SH "$T/uninstall.sh"; }
+gone='[ ! -e "$T/sde/kzd" ] && [ ! -e "$T/adb/krizygisk" ]'
+fresh; oldkz modules id=zygisksu "updateJson=$KJ"; uninst
+ok "going back to an earlier KriZygisk keeps its settings" "$kept"
+fresh; oldkz modules_update id=zygisksu name=KriZygisk; uninst
+ok "... also when that one still waits for its reboot" "$kept"
+fresh; oldkz modules id=zygisksu name=KriZygisk; : > "$T/adb/modules/zygisksu/remove"; uninst
+ok "both removed: the settings go" "$gone"
+fresh; oldkz modules id=zygisksu "name=Zygisk Next"; uninst
+ok "another project under that id does not keep them" "$gone"
 # uninstall.sh that cannot be taken out: switched off, never removed (that would run it).
 fresh; oldkz modules id=zygisksu name=KriZygisk; printf '#!/bin/sh\ncase "$2" in */uninstall.sh) exit 1;; esac\nexec busybox rm "$@"\n' > "$T/bin/rm"; chmod +x "$T/bin/rm"; inst
 ok "with an unremovable uninstall.sh the old one is only switched off" '[ -e "$T/adb/modules/zygisksu/disable" ] && [ ! -e "$T/adb/modules/zygisksu/remove" ]'

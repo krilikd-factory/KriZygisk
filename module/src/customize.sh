@@ -25,6 +25,21 @@ krz_stop() {
   while [ $# -ge 2 ]; do ui_print "      $(krz_t "$1" "$2")"; shift 2; done
   abort "$KRZ_SEP"
 }
+# KriZygisk itself, by its name (plain, or in the bold letters it has had since v4.0) or its
+# update URL.
+krz_mine() { grep -qE '^(name=(KriZygisk|-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸)|updateJson=.*/KriZygisk/)' "$1/module.prop" 2>/dev/null; }
+# This is not the first install since the last reboot, and the one before it retired the earlier
+# KriZygisk (krz_retire at the end; its marks are not empty). The root manager has already dropped
+# that install, so the marks are taken back first: if this install stops, the earlier version
+# keeps running. Not when this module is in place already, from an earlier boot.
+if [ ! -f "/data/adb/modules/$MODID/post-fs-data.sh" ]; then
+  for krz_d in /data/adb/modules/zygisksu /data/adb/modules_update/zygisksu; do
+    krz_mine "$krz_d" || continue
+    for krz_f in "$krz_d/remove" "$krz_d/disable"; do
+      [ -s "$krz_f" ] && grep -qx krizygisk "$krz_f" && rm -f "$krz_f"
+    done
+  done
+fi
 # End of the installer output helpers.
 
 VERSION=$(grep_prop version "${TMPDIR}/module.prop")
@@ -87,9 +102,6 @@ fi
 # provider's own files (a Zygisk daemon, ptrace injector or libzygisk.so). Zygisk modules
 # (zygisk/*.so: LSPosed, Shamiko, ...) are not providers and are never matched.
 krz_low() { tr -d '\r' | tr '[:upper:]' '[:lower:]'; }
-# KriZygisk itself, by its name (plain, or in the bold letters it has had since v4.0) or its
-# update URL.
-krz_mine() { grep -qE '^(name=(KriZygisk|-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸)|updateJson=.*/KriZygisk/)' "$1/module.prop" 2>/dev/null; }
 krz_provider() {  # module dir -> prints a short label when it is a provider
   krz_i=$(sed -n 's/^id=//p' "$1/module.prop" 2>/dev/null | head -n 1 | krz_low | tr -cd 'a-z0-9._-')
   case "$krz_i" in
@@ -259,7 +271,9 @@ extract "$ZIPFILE" 'boot-completed.sh'         "$MODPATH"
 extract "$ZIPFILE" 'action.sh'                 "$MODPATH"
 # Debug builds only: the automatic detector log collector (module/src/autodiag.sh).
 [ "$DEBUG" = true ] && extract "$ZIPFILE" 'autodiag.sh' "$MODPATH"  # @debug
-unzip -o "$ZIPFILE" "webroot/*" -x "*.sha256" -d "$MODPATH" >&2
+unzip -o "$ZIPFILE" "webroot/*" -x "*.sha256" -d "$MODPATH" >&2 ||
+  krz_stop "The WebUI could not be unpacked: the ZIP is damaged" "WebUI не распаковался: ZIP повреждён" \
+    "Download KriZygisk again. Nothing was changed." "Скачай KriZygisk заново. Ничего не изменено."
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
 krz_ok "module scripts and WebUI" "скрипты модуля и WebUI"
 
@@ -411,8 +425,9 @@ fi
 krz_retire() {  # module dir
   [ -d "$1" ] && krz_mine "$1" || return 0
   rm -f "$1/uninstall.sh"
-  touch "$1/disable"
-  [ -e "$1/uninstall.sh" ] || touch "$1/remove"
+  # Written only where there is no mark yet: one the user set stays the user's.
+  [ -e "$1/disable" ] || echo krizygisk > "$1/disable"
+  [ -e "$1/uninstall.sh" ] || [ -e "$1/remove" ] || echo krizygisk > "$1/remove"
 }
 if [ "$krz_old" = 1 ]; then
   krz_retire /data/adb/modules/zygisksu

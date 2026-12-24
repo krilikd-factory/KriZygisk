@@ -211,6 +211,8 @@ guard() {
     if [ ! -f "$SAFE" ]; then
       if [ "$C_guard_off" ] || [ "$failed" -lt "$GUARD_LIMIT" ]; then
         guard_status armed "$failed"
+        # A userspace restart after safe mode was cleared: this boot runs KriZygisk after all.
+        [ "$S_active" = 0 ] && write_state "$BID" "$S_completed" "$failed" 1
         lkm
         modscan
         return 1

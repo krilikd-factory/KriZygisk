@@ -296,6 +296,10 @@ run boot-completed
 # rival, only switched off; Zygisk Next under the same id is one, and is not touched.
 mkdir -p "$T/mods/zygisksu/bin"; printf 'id=zygisksu\nname=-𝗞𝗿𝗶𝗭𝘆𝗴𝗶𝘀𝗸\n' > "$T/mods/zygisksu/module.prop"; : > "$T/mods/zygisksu/bin/kzd64"
 ok "an earlier KriZygisk under the old id is no rival, and goes off" '[ "$(boot r3e)" = normal ] && [ -e "$T/mods/zygisksu/disable" ]'
+# Its guard, run in the same boot, stands down and writes that verdict into the shared state.
+printf 'boot_id=r3e\ncompleted=0\nfailed=0\nactive=0\n' > "$D/boot.state"
+ok "its verdict does not stop this one's later stages" '! run safe-now'
+ok "... nor when it came first" '! run guard && ! run safe-now'
 rm -f "$T/mods/zygisksu/disable"; printf 'id=zygisksu\nname=Zygisk Next\n' > "$T/mods/zygisksu/module.prop"; run boot-completed
 ok "Zygisk Next is a rival, untouched" '[ "$(boot r3f)" = safe ] && grep -qx "rival=zygisksu" "$T/work/boot_guard.status" && [ ! -e "$T/mods/zygisksu/disable" ]'
 rm -rf "$T/mods/zygisksu"; mkdir -p "$T/ksu"; : > "$T/ksu/.builtin_zygisk"; echo 'x builtin_zygisk x' > "$T/ksud"
@@ -598,7 +602,7 @@ for s in "busybox ash" mksh dash; do
 done
 # Safe mode is still seen: post-mount stops before the monitor binary, a normal boot reaches it.
 mkdir -p "$M/bin"; printf '#!/bin/sh\necho "$*" > "%s/lb_calls"\n' "$T" > "$M/bin/kzmon64"; chmod +x "$M/bin/kzmon64"
-printf 'boot_id=lb\ncompleted=0\nfailed=2\nactive=0\n' > "$D/boot.state"; rm -f "$T/lb_calls"; $SH "$M/post-mount.sh"
+printf 'boot_id=lb\ncompleted=0\nfailed=2\nactive=0\nowner=krizygisk\n' > "$D/boot.state"; rm -f "$T/lb_calls"; $SH "$M/post-mount.sh"
 ok "LB safe mode: post-mount does not start the monitor" '[ ! -e "$T/lb_calls" ]'
 printf 'boot_id=lb\ncompleted=0\nfailed=0\nactive=1\n' > "$D/boot.state"; $SH "$M/post-mount.sh" x
 ok "LB normal boot: post-mount runs the stage" '[ "$(cat "$T/lb_calls")" = "stage post-mount x" ]'

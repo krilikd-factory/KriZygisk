@@ -388,8 +388,9 @@ std::string old_id_bin_prefix(const std::string &moddir) {
     return dir == moddir ? "" : dir + "/bin/";
 }
 
-// old_id_only leaves out this directory's own monitor (stop_monitor_of_old_id).
-std::vector<pid_t> find_other_tracers(const std::string &moddir, bool old_id_only = false) {
+// Every KriZygisk monitor but this process; own_only: only those whose file is in this module's
+// bin/ now (stop_monitor_of_other_files).
+std::vector<pid_t> find_other_tracers(const std::string &moddir, bool own_only = false) {
     std::vector<pid_t> found;
     pid_t self_pid = getpid();
     std::string mod_bin_prefix = moddir + "/bin/";
@@ -423,14 +424,13 @@ std::vector<pid_t> find_other_tracers(const std::string &moddir, bool old_id_onl
             slash == std::string_view::npos ? exe : exe.substr(slash + 1);
         const bool names_a_monitor = base.starts_with(ZKD_MONITOR_BIN_BASE) ||
                                      base.find(ZKD_LEGACY_MONITOR_BIN_MARK) != std::string_view::npos;
+        const bool own = names_a_monitor && exe.starts_with(mod_bin_prefix);
+        // ksud renames hot_install_trash to hot_install_trash.old before the module scripts run.
+        const bool stashed = names_a_monitor && exe.find("/bin/") != std::string_view::npos &&
+                             (exe.find("/hot_install_trash/") != std::string_view::npos ||
+                              exe.find("/hot_install_trash.old/") != std::string_view::npos);
         const bool old_id = !old_monitor_prefix.empty() && exe.starts_with(old_monitor_prefix);
-        bool is_ours =
-            old_id ||
-            (!old_id_only && names_a_monitor &&
-             (exe.starts_with(mod_bin_prefix) ||
-              (exe.find("/hot_install_trash/") != std::string_view::npos &&
-               exe.find("/bin/") != std::string_view::npos)));
-        if (is_ours) {
+        if (own_only ? own && !exe.ends_with(" (deleted)") : own || stashed || old_id) {
             found.push_back(pid);
         }
     }
@@ -472,18 +472,19 @@ void stop_monitor(const std::string &moddir, int max_wait_ms) {
 }
 
 // The update that gave KriZygisk its own module id left the previous version's monitor running
-// from the old module directory. A reboot ends it, but a userspace restart does not: the root
-// manager asks only enabled modules to stop first (emulated-soft-reboot.sh), and the old one is
-// already marked for removal. It would keep init and the control socket while its files are
-// gone, so the first start under the new id stops it.
-void stop_monitor_of_old_id(const std::string &moddir) {
-    if (!monitor_is_running() || find_other_tracers(moddir, /*old_id_only=*/true).empty()) return;
-    LOGI("post-fs-data: stopping the monitor of the previous module id");
+// from the old module directory, or from the trash a hot install had moved that directory to. A
+// reboot ends it, but a userspace restart does not: the root manager asks only enabled modules
+// to stop first (emulated-soft-reboot.sh), and the old one is already marked for removal. It
+// would keep init and the control socket while its files are gone, so the first start stops it.
+// The socket decides, not the path: only a KriZygisk monitor binds it.
+void stop_monitor_of_other_files(const std::string &moddir) {
+    if (!monitor_is_running() || !find_other_tracers(moddir, /*own_only=*/true).empty()) return;
+    LOGI("post-fs-data: stopping a monitor that runs from other files");
     stop_monitor(moddir, 4000);
 }
 
 int stage_post_fs_data(const std::string &moddir) {
-    stop_monitor_of_old_id(moddir);
+    stop_monitor_of_other_files(moddir);
     if (!bootstrap_monitor(moddir)) return EXIT_FAILURE;
 
     if (!caller_fans_out() && on_path("magisk")) {

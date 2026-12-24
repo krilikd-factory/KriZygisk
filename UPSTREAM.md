@@ -1406,8 +1406,13 @@ first, like any other Zygisk. An earlier KriZygisk is moved over by the installe
 in the work directory and stay; its `uninstall.sh`, which would wipe them, is taken out; the module is
 marked `remove` and `disable`, and the root manager deletes it at the next boot before any module
 script runs. If the removal is cancelled by hand, the old version stands down next to the new one and
-is switched off. A userspace restart instead of a reboot leaves the old monitor alive with its files
-gone: the first post-fs-data stage under the new id ends it (`stage.cpp`, `stop_monitor_of_old_id`).
-Tests: `module/test/providers/run.sh`, `module/test/diagnostics/run.sh`, scenario `old-id` of
+is switched off; the verdict it writes into the shared `boot.state` is not taken for the new one's
+(`owner=krizygisk`, `bootlib.sh`). A userspace restart instead of a reboot leaves the old monitor alive
+with its files gone, or moved to ksud's trash by an earlier hot update: the first post-fs-data stage
+under the new id ends whatever monitor holds the control socket and is not its own (`stage.cpp`,
+`stop_monitor_of_other_files`). An install repeated before the reboot first takes the marks of the one
+before it back, so a stop leaves the earlier version running. `uninstall.sh` keeps the settings while an
+earlier KriZygisk stays installed. Tests: `module/test/providers/run.sh`,
+`module/test/diagnostics/run.sh`, scenarios `old-id` and `old-id-trash` of
 `loader/test/ptracer_host/run.sh`, and on Android in the emulator an update from the last release
 under the old id (`tools/test_modules/e2e.sh`, `KZ_PREV_ZIP`).

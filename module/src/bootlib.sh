@@ -18,16 +18,22 @@ tl() {
   { echo "$1=$up" >> "$WD/boot_timeline.status"; } 2>/dev/null
 }
 # boot.state into S_boot_id, S_completed, S_failed, S_active (write_state keeps them current).
+# active=0 counts only with owner=krizygisk: KriZygisk up to v4.8 (id zygisksu), on next to this
+# one for a boot, writes it for itself, and it must not stop this one's later stages.
 load_state() {
-  S_boot_id= S_completed= S_failed= S_active=
+  S_boot_id= S_completed= S_failed= S_active= S_owner=
   [ -f "$STATE" ] || return 0
   while IFS== read -r k v; do
-    case "$k" in boot_id) S_boot_id=$v ;; completed) S_completed=$v ;; failed) S_failed=$v ;; active) S_active=$v ;; esac
+    case "$k" in boot_id) S_boot_id=$v ;; completed) S_completed=$v ;; failed) S_failed=$v ;; active) S_active=$v ;; owner) S_owner=$v ;; esac
   done < "$STATE"
+  [ "$S_active" = 0 ] && [ "$S_owner" != krizygisk ] && S_active=1
+  return 0
 }
 write_state() {
   S_boot_id=$1 S_completed=$2 S_failed=$3 S_active=$4
-  printf 'boot_id=%s\ncompleted=%s\nfailed=%s\nactive=%s\n' "$@" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+  case "$4" in 0) set -- "$@" 'owner=krizygisk
+' ;; *) set -- "$@" '' ;; esac
+  printf 'boot_id=%s\ncompleted=%s\nfailed=%s\nactive=%s\n%s' "$@" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
 prepare() {
   [ -d "$DIAG" ] && return 0
