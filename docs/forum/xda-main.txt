@@ -11,10 +11,10 @@ KriZygisk is a standalone, ptrace-based Zygisk for any root manager. It loads Ma
 [TABLE]
 [TR][TH]What you get[/TH][TH]How[/TH][/TR]
 [TR][TD]🧩 [B]Two APIs, one module[/B][/TD][TD]Magisk Zygisk API v5 and Zygisk Next API v4 side by side, plus HyperOS Runtime API v1[/TD][/TR]
-[TR][TD]🛟 [B]A bad module does not take the phone down[/B][/TD][TD]Only the module that crashed Zygote or system_server is switched off, until the next reboot. After two boots in a row that did not complete, the next one runs without Zygisk[/TD][/TR]
+[TR][TD]🛟 [B]A net for crashing modules[/B][/TD][TD]Only the module that crashed Zygote or system_server is switched off, until the next reboot. After two boots in a row that did not complete, the next one runs without Zygisk[/TD][/TR]
 [TR][TD]🎯 [B]Modules per app[/B][/TD][TD]Everywhere, only in chosen apps, or everywhere except chosen apps; no reboot[/TD][/TR]
 [TR][TD]⚡ [B]Root settings act at once[/B][/TD][TD]A changed root grant or umount setting reaches the very next app start[/TD][/TR]
-[TR][TD]🫥 [B]Cleans up after itself[/B][/TD][TD]Its own traces and those of modules are removed at every app start, with nothing running in the background for it[/TD][/TR]
+[TR][TD]👻 [B]Cleans up after itself[/B][/TD][TD]Its own traces and those of modules are removed at every app start, with nothing running in the background for it[/TD][/TR]
 @<4.9 [TR][TD]🍃 [B]Small and quiet[/B][/TD][TD]About 690 KB on the device (arm64), inotify instead of polling, 1 of 16 daemon threads left when idle[/TD][/TR]
 @>=4.9 [TR][TD]🍃 [B]Small and quiet[/B][/TD][TD]About 770 KB on the device (arm64) with 15 languages, inotify instead of polling, 1 of 16 daemon threads left when idle[/TD][/TR]
 [TR][TD]🔎 [B]Honest status[/B][/TD][TD]Every module says whether it loaded, why it did not, and what it costs in each app start[/TD][/TR]
@@ -38,7 +38,7 @@ KriZygisk is a standalone, ptrace-based Zygisk for any root manager. It loads Ma
 [*]A C++ exception leaving a module no longer kills the app; hung companions are ended
 [/LIST]
 [/SPOILER]
-[SPOILER="🫥 Hiding of its own traces"]
+[SPOILER="👻 Hiding of its own traces"]
 [LIST]
 [*]Root and module mounts are removed in apps that should be clean
 [*]The library unloads as soon as nothing needs it; modules are loaded by KriZygisk's own loader and never enter the system linker's list
