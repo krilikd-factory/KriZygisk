@@ -204,7 +204,7 @@ A changed list applies when the app starts next. Force-stop the app so that no o
 
 ### 🧷 Kernel-level hiding (KernelSU + SUSFS)
 
-On a KernelSU kernel with SUSFS (KRILIKD, for example) the kernel already unmounts module traces in every app on the manager's "Umount modules" list, at the moment the app gets its UID. KriZygisk then keeps `kernel_umount` on and skips its own Zygote scan, unmount and clean-namespace switch for those apps; what the kernel does not cover (its own exclusion list with unmounting, `webview_zygote`, `FORCE_DENYLIST_UNMOUNT`, linker and Zygote memory cleanup) stays on.
+On a KernelSU kernel with SUSFS (KRILIKD, for example) the kernel already unmounts module traces in every app on the manager's "Umount modules" list, at the moment the app gets its UID. KriZygisk then keeps `kernel_umount` on and skips its own Zygote scan, unmount and clean-namespace switch for those apps; what the kernel does not cover (its own exclusion list with unmounting, `webview_zygote`, `FORCE_DENYLIST_UNMOUNT`, linker and Zygote memory cleanup) stays on. The kernel unmounts only the paths on its umount list, so once per boot, after the boot has completed, KriZygisk puts the mount points of all modules there (`umount_list.status`): a metamodule or a module that mounts by itself may not do it.
 
 The daemon decides once per boot and writes `kernel_hiding.status`; the WebUI shows **Hiding: Kernel · SUSFS v…** or **KriZygisk**. The key in `config.prop`:
 

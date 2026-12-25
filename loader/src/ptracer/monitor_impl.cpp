@@ -870,12 +870,12 @@ void AppMonitor::write_monitor_mode(const char *mode) {
     if (mode == nullptr) mode = gate_mode_ ? "exec_gate" : agent_mode_ ? "init_agent" : "ptrace_init";
     std::string path = zygiskd::GetTmpPath() + "/monitor_mode";
     std::string tmp = path + ".tmp";
-    if (auto fp = xopen_file(tmp.c_str(), "we")) {
-        fchmod(fileno(fp.get()), 0644);  // fopen creates 0666 and init leaves umask 0
-        fprintf(fp.get(), "%s\n", mode);
-        fp.reset();
-        rename(tmp.c_str(), path.c_str());
-    }
+    // Not fopen: that creates 0666, and init leaves umask 0.
+    int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    dprintf(fd, "%s\n", mode);
+    close(fd);
+    rename(tmp.c_str(), path.c_str());
 }
 
 // --- ExecGateHandler Method Implementations ---
