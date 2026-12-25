@@ -102,7 +102,6 @@ write_status() {
     printf '%s' "$KEYS"
   } > "$tmp" 2>/dev/null && mv -f "$tmp" "$STATUS" 2>/dev/null
   rm -f "$tmp" 2>/dev/null
-  chmod 0644 "$STATUS" 2>/dev/null
   return 0
 }
 
