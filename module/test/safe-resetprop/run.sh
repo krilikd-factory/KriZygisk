@@ -9,6 +9,7 @@ SCRIPT="$HERE/../../src/safe-resetprop.sh"
 SHELL_UNDER_TEST="${1:-sh}"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+umask 0 # what the root manager starts boot scripts with; case 13 checks the files they leave
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "PASS $*"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL $*"; }
@@ -301,6 +302,11 @@ printf 'ro.boot.vbmeta.size=4096\nro.boot.vbmeta.avb_version=1.2\nro.boot.vbmeta
   && ok "12 spoof-props: vbmeta fallback fills an existing zero, keeps the ROM's avb_version, creates no hash_alg" || bad "12 t12d $(grep '^WRITE' "$C/log" | tr '\n' ' ')"
 grep -q 'sh "$MODDIR/spoof-props.sh" boot' "$SRC/boot-completed.sh" && grep -q 'safe-resetprop.sh" boot && sh "$MODDIR/spoof-props.sh" boot' "$SRC/service.sh" \
   && ok "12 spoof-props: wired into the boot-completed and Magisk stages" || bad "12 stage wiring"
+
+# 13. With umask 0 the once-per-boot marks and the status are still writable by root only.
+n=$(find "$T" -path '*/work/*' \( -name 'safe-resetprop.boot' -o -name 'spoof-props.boot' \) | wc -l)
+w=$(find "$T" -path '*/work/*' \( -name 'safe-resetprop.*' -o -name 'spoof-props.*' \) -perm /022 | wc -l)
+[ "$n" -ge 2 ] && [ "$w" = 0 ] && ok "13 marks and status are not writable by others" || bad "13 marks=$n writable=$w"
 
 echo "safe-resetprop ($SHELL_UNDER_TEST): $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -33,6 +33,8 @@ WORK_DIR="${SRP_WORK_DIR:-@WORK_DIRECTORY@}"
 CONFIG="$WORK_DIR/config.prop"
 STATUS="$WORK_DIR/safe-resetprop.status"
 BOOT_MARK="$WORK_DIR/safe-resetprop.boot"
+# The root manager starts boot scripts with umask 0: without this every file here would be 0666.
+umask 022
 LOCK="$WORK_DIR/safe-resetprop.lock"
 BOOT_ID_FILE="${SRP_PROC:-/proc}/sys/kernel/random/boot_id"
 SAFE_MARK="${SRP_SAFE_MARK:-/data/adb/krizygisk/safe_mode}"

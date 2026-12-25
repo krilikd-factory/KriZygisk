@@ -235,6 +235,7 @@ static int raw_connect(struct world *w) {
 
 static void startup_reports_and_status_files(void) {
     struct world w = world();
+    umask(0); // what init leaves the daemon with
     start(&w);
     char buf[8192];
     ssize_t n = recv_dgram(w.monitor, buf, sizeof(buf), 3000);
@@ -275,6 +276,9 @@ static void startup_reports_and_status_files(void) {
     struct stat st;
     char *sock = join(w.work, "cp64.sock");
     CHECK(stat(sock, &st) == 0 && (st.st_mode & 0777) == 0777, "socket mode %o", st.st_mode & 0777);
+    const char *status[] = {kh, cg, ms, ws};
+    for (size_t i = 0; i < sizeof(status) / sizeof(*status); i++)
+        CHECK(stat(status[i], &st) == 0 && (st.st_mode & 0777) == 0644, "%s mode %o", status[i], st.st_mode & 0777);
     free(kh), free(cg), free(ms), free(ws), free(sock);
     stop(&w);
 }

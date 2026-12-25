@@ -620,5 +620,18 @@ echo failed_boots=2 > "$T/kz/safe_mode"
 ok "ST2 safe mode: fail with the reason" 'o=$(run selftest en); grep -qx verdict=fail <<<"$o" && grep -q "^reason=Safe mode" <<<"$o"'
 rm -f "$T/kz/safe_mode"
 
+# Modes: the root manager runs the boot scripts with umask 0; nothing may become group or world
+# writable. customize.sh repairs the files of earlier versions (its own loop is run here).
+PM="$T/pm"; mkdir -p "$PM/work" "$PM/src" "$PM/old"
+cp "$HERE/../../src/bootlib.sh" "$HERE/../../src/diagnostics.sh" "$PM/src/"
+(umask 0; export KZ_WORK_DIR="$PM/work" KZ_DIAG_ROOT="$PM/kz"; $SH "$PM/src/diagnostics.sh" boot; $SH "$PM/src/diagnostics.sh" ev test) >/dev/null 2>&1 || true
+ok "PM1 the boot stage writes its files" '[ -f "$PM/work/boot_timeline.status" ] && [ -f "$PM/work/events.log" ]'
+ok "PM2 none of them is writable by others" '[ -z "$(find "$PM/work" "$PM/kz" -type f -perm /022)" ]'
+echo a > "$PM/old/module_hashes"; echo b > "$PM/old/spoof.prop"; echo c > "$PM/target"; ln -s "$PM/target" "$PM/old/link"
+chmod 666 "$PM/old/module_hashes" "$PM/target"; chmod 600 "$PM/old/spoof.prop"
+awk '/^for krz_f in "\$WORK_DIR"\/\*; do/{p=1} p{print} p&&/^done/{exit}' "$HERE/../../src/customize.sh" > "$PM/fix.sh"
+WORK_DIR="$PM/old" $SH "$PM/fix.sh"
+ok "PM3 the installer repairs old files, keeps 0600 and follows no link" '[ "$(cd "$PM/old" && stat -c %a module_hashes spoof.prop | tr "\n" " ")" = "644 600 " ] && [ "$(stat -c %a "$PM/target")" = 666 ]'
+
 echo "diagnostics: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

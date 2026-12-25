@@ -34,6 +34,8 @@
 # WD, DIAG_ROOT, DIAG, STATE, BID and the boot-state helpers: bootlib.sh (the late boot stages
 # source it alone).
 . "${0%/*}/bootlib.sh"
+# The root manager starts boot scripts with umask 0: without this every file here would be 0666.
+umask 022
 TOMBSTONES="${KZ_TOMBSTONES:-/data/tombstones}"
 PSTORE="${KZ_PSTORE:-/sys/fs/pstore}"
 MODULES_DIR="${KZ_MODULES_DIR:-/data/adb/modules}"

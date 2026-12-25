@@ -377,7 +377,7 @@ char *read_text(const char *path, size_t *len) {
 }
 
 bool write_file(const char *path, const char *data, size_t len) {
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return false;
     size_t off = 0;
     while (off < len) {

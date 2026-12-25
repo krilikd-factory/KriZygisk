@@ -21,6 +21,8 @@ BOOT_MARK="$TMP_PATH/spoof-props.boot"
 SAFE_MARK="${SRP_SAFE_MARK:-/data/adb/krizygisk/safe_mode}"
 BOOT_ID_FILE="${SRP_PROC:-/proc}/sys/kernel/random/boot_id"
 STAGE="${1:-boot}"
+# The root manager starts boot scripts with umask 0: without this every file here would be 0666.
+umask 022
 
 [ "$STAGE" = boot ] || { echo "usage: $0 boot" >&2; exit 2; }
 [ -f "$SPOOF_FILE" ] || exit 0

@@ -1,4 +1,5 @@
 #!/system/bin/sh
+umask 022
 # KriZygisk autodiag: automatic detector diagnostics. Debug builds only (a release ZIP does
 # not carry this file, and diagnostics.sh ignores the B flag without it).
 #

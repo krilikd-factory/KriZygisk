@@ -300,6 +300,10 @@ mkdir -p "$WORK_DIR"
 chmod 0550 "$WORK_DIR"
 chcon u:object_r:system_file:s0 "$WORK_DIR"
 chown system:system "$WORK_DIR"
+# Files that earlier versions left writable for everyone (the boot scripts run with umask 0).
+for krz_f in "$WORK_DIR"/*; do
+  [ -f "$krz_f" ] && [ ! -L "$krz_f" ] && chmod go-w "$krz_f"
+done
 
 # First install only (no earlier KriZygisk and no saved settings): every concealment switch is
 # written out rather than left implicit, so the WebUI shows the full set and the shipped default

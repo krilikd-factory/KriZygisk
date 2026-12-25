@@ -137,7 +137,7 @@ void sb_add_debug_list(struct sb *b, char *const *v, size_t n);
 char *read_file(const char *path, size_t *len, size_t limit, bool *too_large);
 /// `fs::read_to_string`: NULL on error or invalid UTF-8.
 char *read_text(const char *path, size_t *len);
-/// `fs::write`: create/truncate (0666 & ~umask) and write everything.
+/// `fs::write`: create/truncate (0644: init leaves umask 0) and write everything.
 bool write_file(const char *path, const char *data, size_t len);
 /// `fs::write(dir/name.tmp)` then rename to dir/name; on a failed write the rename is skipped.
 bool write_replace(const char *dir, const char *name, const char *data, size_t len);
