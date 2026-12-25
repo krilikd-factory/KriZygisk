@@ -7,6 +7,16 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.9.1
+
+**A small maintenance release: the module's own service files are writable by root only, also those an earlier version left behind. Nothing else in its work changes.**
+
+- 🔐 Service files
+- 📖 Documentation
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.9.1.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.9.1)
+
 ## 🧬 KriZygisk v4.9
 
 **KriZygisk gets its own module id, so tools that go by the id stop taking it for another Zygisk; the "one Zygisk only" rule is checked more closely, the WebUI speaks 15 languages and moves a little, and the module does less work at boot.**

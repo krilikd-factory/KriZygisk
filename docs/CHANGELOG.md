@@ -1,5 +1,16 @@
 # KriZygisk
 
+## v4.9.1
+
+- 🔐 The module's service files are writable by root only: the daemon, the monitor and the scripts create them that way, and the installer corrects those an earlier version left.
+- 📖 README: how "Umount modules" looks with SUSFS 2.x, and why root still sees the mounts.
+
+---
+
+- 🔐 Служебные файлы модуля доступны для записи только root: так их создают демон, монитор и скрипты, а установщик исправляет оставшиеся от прежней версии.
+- 📖 README: как «Размонтировать модули» выглядит с SUSFS 2.x и почему root по-прежнему видит монтирования.
+
+---
 ## v4.9
 
 - 🪪 Its own module id, `krizygisk` instead of `zygisksu`: tools that go by the id no longer take KriZygisk for another Zygisk. Settings are kept, and the old card goes by itself after the reboot.
