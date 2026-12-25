@@ -621,12 +621,12 @@ jobs:
         run: |
           set -euo pipefail
           (cd release-artifact && zip -q -r -X "$RUNNER_TEMP/KriZygisk.zip" .)
-          curl -fsSL -o "$RUNNER_TEMP/magisk.apk" "https://github.com/topjohnwu/Magisk/releases/download/$MAGISK_VERSION/Magisk-$MAGISK_VERSION.apk"
-          curl -fsSL -o "$RUNNER_TEMP/avd_setup.sh" "https://raw.githubusercontent.com/topjohnwu/Magisk/$MAGISK_VERSION/scripts/avd_setup.sh"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/magisk.apk" "https://github.com/topjohnwu/Magisk/releases/download/$MAGISK_VERSION/Magisk-$MAGISK_VERSION.apk"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/avd_setup.sh" "https://raw.githubusercontent.com/topjohnwu/Magisk/$MAGISK_VERSION/scripts/avd_setup.sh"
           echo "$MAGISK_APK_SHA256  $RUNNER_TEMP/magisk.apk" | sha256sum -c -
           echo "$AVD_SETUP_SHA256  $RUNNER_TEMP/avd_setup.sh" | sha256sum -c -
           if [ "${{ matrix.api }}" = 34 ]; then
-            curl -fsSL -o "$RUNNER_TEMP/kz_prev.zip" "$PREV_ZIP_URL"
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/kz_prev.zip" "$PREV_ZIP_URL"
             echo "$PREV_ZIP_SHA256  $RUNNER_TEMP/kz_prev.zip" | sha256sum -c -
             echo "KZ_PREV_ZIP=$RUNNER_TEMP/kz_prev.zip" >> "$GITHUB_ENV"
           fi
