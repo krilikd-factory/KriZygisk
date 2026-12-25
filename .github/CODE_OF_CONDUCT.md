@@ -12,7 +12,6 @@ FACTORY на GitHub и в [группе Telegram](https://t.me/KRILIKD).
 | Back up before flashing; test builds are at your own risk. | Перед прошивкой — бэкап; тестовые сборки — на свой риск. |
 | Never share IMEI, serial numbers, account data or other personal data, yours or anyone's. | Не публикуйте IMEI, серийные номера, данные аккаунтов и другие личные данные — свои и чужие. |
 | Logs go to the bot privately, not into public issues. | Логи — боту в личку, а не в открытые задачи. |
-| No help with hiding root from specific apps or detectors; the documented features of the projects are fine to discuss. | Без помощи в скрытии root от конкретных приложений и детекторов; описанные в документации возможности проектов обсуждать можно. |
 
 The maintainer may hide or delete messages, comments and issues that break these rules and may
 block repeat offenders. To report a problem: on GitHub, **Report content** in the comment's `…`
