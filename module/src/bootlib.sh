@@ -55,27 +55,3 @@ boot_completed() {
   tl boot_completed
   write_state "$BID" 1 0 "$S_active"
 }
-# KernelSU's kernel unmounts, in an app with "Umount modules", only the paths on its umount list,
-# and only after someone reported that modules are mounted. The root manager's own mount code used
-# to do both; a metamodule or a module that mounts by itself may do neither, and then the setting
-# does nothing. When the kernel owns unmounting, put every module mount point of init's
-# namespace on that list. $1: seconds before the second pass (modules that mount late).
-umount_list() {
-  k="${KZ_KSUD:-/data/adb/ksud}" seen=' ' n=0 bad=0
-  [ "$KSU" = true ] && grep -qx unmount_owner=kernel "$WD/kernel_hiding.status" || return 0
-  umount_pass
-  [ "$1" = 0 ] || { sleep "$1"; umount_pass; }
-}
-umount_pass() {
-  new=0
-  while read -r _ _ _ r at o; do
-    # Skipped: what no app sees, and an escaped name (a space, \040).
-    case "$r $o" in /adb/*|*' KSU '*) ;; *) continue ;; esac
-    case "$at$seen" in /data/adb/*|*\\*|*" $at "*) continue ;; esac
-    seen="$seen$at "
-    # 2 = MNT_DETACH. The newest entry is unmounted first, so nested mounts go before their parent.
-    "$k" kernel umount add "$at" --flags 2 && n=$((n+1)) new=1 || bad=$((bad+1))
-  done < "${KZ_MOUNTINFO:-/proc/1/mountinfo}"
-  [ $new = 0 ] || "$k" kernel notify-module-mounted
-  (umask 022; printf 'schema=1\npaths=%s\nfailed=%s\n' $n $bad > "$WD/umount_list.status")
-}

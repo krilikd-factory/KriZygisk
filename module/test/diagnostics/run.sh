@@ -633,25 +633,5 @@ awk '/^for krz_f in "\$WORK_DIR"\/\*; do/{p=1} p{print} p&&/^done/{exit}' "$HERE
 WORK_DIR="$PM/old" $SH "$PM/fix.sh"
 ok "PM3 the installer repairs old files, keeps 0600 and follows no link" '[ "$(cd "$PM/old" && stat -c %a module_hashes spoof.prop | tr "\n" " ")" = "644 600 " ] && [ "$(stat -c %a "$PM/target")" = 666 ]'
 
-# UL: with the kernel as the owner every module mount goes onto KernelSU's umount list, once.
-U="$T/ul"; mkdir -p "$U/work"
-printf '#!/bin/sh\necho "$*" >> "%s/calls"\ncase "$*" in *refused*) exit 1 ;; esac\n' "$U" > "$U/ksud"; chmod +x "$U/ksud"
-printf '%s\n' '10 1 254:1 /adb/modules/a/x /my_product/etc/x rw - f2fs /dev/block/dm-1 rw' \
-  '11 1 254:1 /adb/asb/y /odm/etc/y rw - f2fs /dev/block/dm-1 rw' '12 1 254:1 /adb/modules/b/x /my_product/etc/x rw - f2fs /dev/block/dm-1 rw' \
-  '13 1 0:40 / /system/etc rw - overlay KSU rw' '14 1 254:1 /adb/modules /data/adb/modules rw - f2fs /dev/block/dm-1 rw' \
-  '15 1 0:5 / /proc rw - proc proc rw' '16 1 254:1 /adb/a/z /odm/a\\040b rw - f2fs /dev/block/dm-1 rw' \
-  '17 1 254:1 /adb/a/r /odm/refused rw - f2fs /dev/block/dm-1 rw' '18 1 254:1 /media /storage/x rw - f2fs /dev/block/dm-1 rw' > "$U/mi"
-ul() { : > "$U/calls"; rm -f "$U/work/umount_list.status"; KSU=$1 KZ_WORK_DIR="$U/work" KZ_KSUD="$U/ksud" KZ_MOUNTINFO="$U/mi" $SH -c '. "$1"; umount_list "$2"' x "${SCRIPT%/*}/bootlib.sh" "$2"; }
-echo unmount_owner=krizygisk > "$U/work/kernel_hiding.status"; ul true 0
-ok "UL1 KriZygisk owns unmounting: the list is left alone" '[ ! -s "$U/calls" ] && [ ! -e "$U/work/umount_list.status" ]'
-echo unmount_owner=kernel > "$U/work/kernel_hiding.status"; ul "" 0
-ok "UL2 not KernelSU: nothing" '[ ! -s "$U/calls" ]'
-ul true 0
-ok "UL3 module mounts only, each once, then the report" '[ "$(cat "$U/calls")" = "$(printf "kernel umount add %s --flags 2\\n" /my_product/etc/x /odm/etc/y /system/etc /odm/refused; echo kernel notify-module-mounted)" ]'
-ok "UL4 the status counts" '[ "$(cat "$U/work/umount_list.status")" = "$(printf "schema=1\npaths=3\nfailed=1")" ]'
-( sleep 0.5; echo '19 1 254:1 /adb/modules/late/q /my_stock/etc/q rw - f2fs /dev/block/dm-1 rw' >> "$U/mi" ) & ul true 1; wait
-ok "UL5 the second pass adds only what is new" '[ "$(grep -c "umount add" "$U/calls")" = 5 ] && [ "$(tail -n 2 "$U/calls" | head -n 1)" = "kernel umount add /my_stock/etc/q --flags 2" ]'
-ok "UL6 the boot-completed stage calls it, not in Safe mode" 'grep -q "safe_now || umount_list" "${SCRIPT%/*}/boot-completed.sh"'
-
 echo "diagnostics: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

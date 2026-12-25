@@ -2,8 +2,8 @@
  "arm64-v8a": {
   "action.sh": 75,
   "bin/arm64-v8a/kzd": 89320,
-  "boot-completed.sh": 267,
-  "bootlib.sh": 2163,
+  "boot-completed.sh": 219,
+  "bootlib.sh": 1495,
   "diagnostics.sh": 26904,
   "emulated-soft-reboot.sh": 220,
   "hotinstall.sh": 328,
@@ -41,8 +41,8 @@
  "armeabi-v7a": {
   "action.sh": 75,
   "bin/armeabi-v7a/kzd": 72016,
-  "boot-completed.sh": 267,
-  "bootlib.sh": 2163,
+  "boot-completed.sh": 219,
+  "bootlib.sh": 1495,
   "diagnostics.sh": 26904,
   "emulated-soft-reboot.sh": 220,
   "hotinstall.sh": 328,
@@ -80,8 +80,8 @@
  "riscv64": {
   "action.sh": 75,
   "bin/riscv64/kzd": 78880,
-  "boot-completed.sh": 267,
-  "bootlib.sh": 2163,
+  "boot-completed.sh": 219,
+  "bootlib.sh": 1495,
   "diagnostics.sh": 26904,
   "emulated-soft-reboot.sh": 220,
   "hotinstall.sh": 328,
@@ -119,8 +119,8 @@
  "x86_64": {
   "action.sh": 75,
   "bin/x86_64/kzd": 90392,
-  "boot-completed.sh": 267,
-  "bootlib.sh": 2163,
+  "boot-completed.sh": 219,
+  "bootlib.sh": 1495,
   "diagnostics.sh": 26904,
   "emulated-soft-reboot.sh": 220,
   "hotinstall.sh": 328,
