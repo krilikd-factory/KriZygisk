@@ -24,13 +24,15 @@ on:
         description: 'Forum topic id (optional, groups only)'
         required: false
         default: ''
-  # Delivery from any branch (incl. a dev branch not yet on default): push a tag `tg-<name>`,
-  # e.g. `tg-v4.9.2`. A tag push runs the workflow from the tag's own tree, so this file does
-  # not need to be on the default branch for it. The tag only triggers delivery; it is not a
-  # release tag (releases are cut by release.yml on workflow_dispatch) and can be deleted after.
+  # Delivery from a dev branch (this file need not be on the default branch): edit the marker
+  # .github/deliver.txt (e.g. write the version) and push. Only a push that touches that marker
+  # triggers a build+send, so ordinary dev commits do not re-deliver. A push run uses the
+  # workflow from the pushed branch itself.
   push:
-    tags:
-      - 'tg-*'
+    branches:
+      - 'claude/**'
+    paths:
+      - '.github/deliver.txt'
 
 permissions:
   contents: read
