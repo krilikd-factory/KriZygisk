@@ -171,15 +171,7 @@ svg {
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex: 0 0 auto;
-}
-
-.logo svg {
-  width: 22px;
-  height: 22px;
 }
 
 .brand-text {
@@ -1141,9 +1133,8 @@ html[data-theme="glass"] {
 }
 
 .logo {
-  /* The cover icon's own gradient and glyph colour, in every theme. */
-  background: linear-gradient(135deg, #3EE6B0, #0FBF8C);
-  color: #02130E;
+  /* The module's mark, in every theme: enlarged, so the hexagon fills the tile. */
+  background: url(icon.png) center / 134%;
   box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 

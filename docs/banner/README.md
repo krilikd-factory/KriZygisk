@@ -1,7 +1,19 @@
+# The mark
+
+`python3 docs/banner/build_icon.py` writes `module/src/webroot/icon.svg` and `icon.png`: square and compasses
+with a double helix where the letter G stands, in the emerald hexagon with a gold rim that KRINTEGRITY and
+KriSUFS carry too. Every other picture takes the mark from there: the covers below (`build_svg.py`), the WebUI
+header (`icon.png`, enlarged so the hexagon fills the tile), and AutoSystemBoost's brand kit
+(`docs/assets/brand/build_icons.py` copies `icon.svg`). `icon.png` is in the module ZIP (2.4 KB, one 4K block, as
+before); `icon.svg` is not. The WebUI pictures of the README (`docs/assets/webui-*.jpg`) show the mark as well.
+
+`palette.py` turns each render into a 256-colour PNG and counts the mark again when it picks the colours:
+picked by area alone, the gold turns grey.
+
 # banner.png (module card cover)
 
 `build_svg.py` writes `banner.svg`; `sh docs/banner/render.sh` rebuilds `/banner.png` from it
-(Chromium render, 256-colour palette, Floyd-Steinberg dithering, no metadata). The module card
+(Chromium render, then `palette.py`). The module card
 fetches it through the `banner=` URL in module.prop (raw GitHub, `main`), so it is not part of
 the module ZIP and a change shows up on cards only after it reaches `main`.
 
@@ -12,11 +24,11 @@ for that on 26.12.2026, with a screenshot of the card (405 dp wide, developer li
 | | place on the 1672x941 cover | what is around it on the card |
 |---|---|---|
 | name and "for every root" | x 676-1236, y 108-348 | the author line on the left, the switch on the right, the update URL below |
-| icon | 208 px at x 1290, y 316 | the switch above, the update URL on the left, the description below |
+| mark | hexagon 200x226 px, centred at x 1394, y 420 | the switch above, the update URL on the left, the description below |
 | double helix | centre line y 775 | under the description, behind the labels and the buttons |
 
 At alpha 0.18 only broad, light shapes are left of the picture. So the letters are half again as tall as
-wide (`NAME_STRETCH`) and near white, the icon's tile is bright with a lit aura and rays behind it, and the
+wide (`NAME_STRETCH`) and near white, the mark stands in a lit aura with rays behind it, and the
 helix is heavier than on the GitHub banner, with coloured base pairs in the colours of the lights of ASB's
 saucer. KRINTEGRITY, KriSUFS and AutoSystemBoost place their name and emblem in the same two spots.
 
@@ -33,8 +45,8 @@ mock (folded, then open), not a device screenshot.
 The README does not show the module card cover. `python3 docs/banner/build_svg.py --github >
 docs/banner/github.svg` writes a separate, symmetric banner in the layout of the ASB and KRILIKD
 banners (name and subtitle centred at the top, the icon in the middle of the helix);
-`node docs/banner/render.js docs/banner/github.svg docs/assets/banner-github.png` renders it (then one
-Pillow step, `quantize(colors=192, method=MEDIANCUT, dither=FLOYDSTEINBERG)`). Since 07.12.2026 the README cover is the Telegram release banner
+`node docs/banner/render.js docs/banner/github.svg docs/assets/banner-github.png` renders it, then
+`python3 -I docs/banner/palette.py docs/assets/banner-github.png docs/assets/banner-github.png 712,546,256,288`. Since 07.12.2026 the README cover is the Telegram release banner
 below, so GitHub and the group show the same picture: the animated `docs/assets/readme-cover.svg` (with
 the strip `readme-stack-1..5.svg`) is built from `docs/assets/banner-post.png` by AutoSystemBoost
 `docs/assets/brand/build_covers.py`, with the "one system" strip shared by the five projects: KRILIKD
