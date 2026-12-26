@@ -56,6 +56,8 @@ What sets it apart:
 >
 > 🤝 **Built for ASB.** AutoSystemBoost recognises KriZygisk exactly and reads its real state.
 
+KriZygisk is the Zygote layer of [five projects](https://github.com/krilikd-factory) that work as one system by one rule: one owner per surface. [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL) carries SUSFS and the exec gate, [KriSUFS](https://github.com/krilikd-factory/KriSUFS) drives SUSFS to hide mounts and paths and owns `uname`, KriZygisk runs Zygisk, [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) owns the attestation properties, and [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost) tunes performance, power, thermals and the network. Each also works on its own where its requirements are met.
+
 ## ✨ Highlights
 
 | Area | What you get |
@@ -118,6 +120,8 @@ Not covered yet: arm64 in CI, KernelSU, APatch and SUSFS outside a phone. A repo
 | 1️⃣ | Download the release ZIP from [Releases](https://github.com/krilikd-factory/KriZygisk/releases/latest) (or a fresh build from [CI artifacts](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster); use `release` for daily use and `debug` only to collect logs). Each ZIP has a `.sha256` file; a release ZIP also carries a GitHub build attestation: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` proves it was built by this repository's Release workflow (no key of ours is involved). |
 | 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). |
 | 3️⃣ | Reboot, then check the card: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
+
+Installing the whole stack? The order is [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL) (boot once), KriZygisk, [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost), [KriSUFS](https://github.com/krilikd-factory/KriSUFS) and [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) last, then a reboot.
 
 | Requirement | Minimum |
 |:---|:---|
@@ -257,7 +261,7 @@ On a KRILIKD kernel built with the opt-in **exec gate** (`CONFIG_KRILIKD_EXEC_GA
 
 - Used automatically when `/dev/krilikd_exec_gate` exists; `exec_gate=off` in config.prop keeps init tracing.
 - Fail-safe: a held task continues after 3 s on its own, and on any failure (including the kernel's own safe mode) the monitor falls back to tracing init. The status says why (`monitor_gate_fallback`).
-- **Stock GKI kernel** (android13-5.15 to android16-6.12): the same gate as a kernel module that you copy yourself to `/data/adb/krizygisk/exec_gate/`; it is never in this ZIP and never downloaded. After a boot that loaded it and did not complete, it is not loaded again until you delete `exec_gate/blocked`. Not yet tested on a phone; see KRILIKD-kernel `docs/EXEC_GATE_LKM.md`.
+- **Stock GKI kernel** (android13-5.15 to android16-6.12): the same gate as a kernel module that you copy yourself to `/data/adb/krizygisk/exec_gate/`; it is never in this ZIP and never downloaded. After a boot that loaded it and did not complete, it is not loaded again until you delete `exec_gate/blocked`. Not yet tested on a phone; see [EXEC_GATE_LKM.md](https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/EXEC_GATE_LKM.md) of KRILIKD Kernel.
 - The Action button shows `exec_gate` or `ptrace_init` in its *Zygote caught by* row. Every other kernel keeps working as before.
 
 ## 🪝 PLT hooks for ZN modules

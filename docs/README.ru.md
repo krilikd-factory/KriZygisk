@@ -56,6 +56,8 @@ KriZygisk внедряется в Zygote через `ptrace`. Он загруж�
 >
 > 🤝 **Сделан для ASB.** AutoSystemBoost точно распознаёт KriZygisk и видит его реальное состояние.
 
+KriZygisk — слой Zygote в системе из [пяти проектов](https://github.com/krilikd-factory) с одним правилом: один владелец на поверхность. [Ядро KRILIKD](https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/README.ru.md) несёт SUSFS и шлюз exec, [KriSUFS](https://github.com/krilikd-factory/KriSUFS) через SUSFS скрывает монтирования и пути и владеет `uname`, KriZygisk отвечает за Zygisk, [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) владеет свойствами аттестации, а [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.ru.md) настраивает производительность, энергопотребление, нагрев и сеть. Каждый работает и отдельно, если выполнены его требования.
+
 ## ✨ Возможности
 
 | Область | Что вы получаете |
@@ -118,6 +120,8 @@ MeowZygisk (прочитан исходный код, на телефоне не
 | 1️⃣ | Скачайте ZIP со страницы [релизов](https://github.com/krilikd-factory/KriZygisk/releases/latest) (или свежую сборку из [артефактов CI](https://github.com/krilikd-factory/KriZygisk/actions/workflows/ci.yml?query=branch%3Amaster): `release` — для повседневного использования, `debug` — только для сбора логов). У каждого ZIP есть файл `.sha256`; у релизного ZIP есть ещё аттестация сборки GitHub: `gh attestation verify <zip> --repo krilikd-factory/KriZygisk` подтверждает, что его собрал Release-workflow этого репозитория (свои ключи не нужны). |
 | 2️⃣ | Установите из своего root-менеджера: KernelSU или любой его форк (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch или Magisk/Kitsune Mask/Magisk Alpha (в Magisk встроенный Zygisk должен быть **выключен**). |
 | 3️⃣ | Перезагрузитесь и проверьте карточку: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
+
+Ставите весь стек? Порядок: [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/README.ru.md) (один раз загрузиться), KriZygisk, [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.ru.md), [KriSUFS](https://github.com/krilikd-factory/KriSUFS) и последним — [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY), затем перезагрузка.
 
 | Требование | Минимум |
 |:---|:---|
@@ -257,7 +261,7 @@ Id модуля и его каталог тоже свои: `krizygisk`. Име�
 
 - Включается сам, если есть `/dev/krilikd_exec_gate`; `exec_gate=off` в config.prop оставляет трассировку init.
 - Защита от сбоев: удержанный процесс через 3 с продолжает сам, а при любой ошибке (в том числе в безопасном режиме самого ядра) монитор возвращается к трассировке init. Причину пишет статус (`monitor_gate_fallback`).
-- **Стоковое ядро GKI** (от android13-5.15 до android16-6.12): тот же шлюз в виде модуля ядра, который вы сами копируете в `/data/adb/krizygisk/exec_gate/`; его нет в этом ZIP, и KriZygisk его не скачивает. После загрузки, в которой он загрузился, а сама загрузка не завершилась, он не грузится снова, пока вы не удалите `exec_gate/blocked`. На телефоне ещё не проверено; подробности в KRILIKD-kernel `docs/EXEC_GATE_LKM.md`.
+- **Стоковое ядро GKI** (от android13-5.15 до android16-6.12): тот же шлюз в виде модуля ядра, который вы сами копируете в `/data/adb/krizygisk/exec_gate/`; его нет в этом ZIP, и KriZygisk его не скачивает. После загрузки, в которой он загрузился, а сама загрузка не завершилась, он не грузится снова, пока вы не удалите `exec_gate/blocked`. На телефоне ещё не проверено; подробности в [EXEC_GATE_LKM.md](https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/EXEC_GATE_LKM.md) KRILIKD Kernel.
 - «Действие» показывает `exec_gate` или `ptrace_init` в строке «Перехват Zygote». На любых других ядрах всё работает как раньше.
 
 ## 🪝 PLT-хуки для ZN-модулей
