@@ -1,0 +1,112 @@
+name: Telegram deliver
+
+# On-demand: build the flashable release zip from the chosen branch/tag and send it to a
+# Telegram chat, without cutting a GitHub release. Run it from the Actions tab
+# ("Run workflow" lets you pick the branch/tag).
+#
+# Target resolution for the "chat" field:
+#   - filled in  -> that chat (@group, numeric id, or -100… channel)
+#   - left blank -> your DM via the TELEGRAM_PRIVATE_CHAT secret, if set,
+#                   otherwise the group (TELEGRAM_CHAT_ID).
+#
+# Token comes from the org secret TELEGRAM_BOT_TOKEN. To receive a DM, send the
+# bot /start once first.
+
+on:
+  # Manual run (available once this file is on the default branch).
+  workflow_dispatch:
+    inputs:
+      chat:
+        description: 'Target chat (blank = your DM via TELEGRAM_PRIVATE_CHAT, else the group)'
+        required: false
+        default: ''
+      topic:
+        description: 'Forum topic id (optional, groups only)'
+        required: false
+        default: ''
+  # Delivery from any branch (incl. a dev branch not yet on default): push a tag `tg-<name>`,
+  # e.g. `tg-v4.9.2`. A tag push runs the workflow from the tag's own tree, so this file does
+  # not need to be on the default branch for it. The tag only triggers delivery; it is not a
+  # release tag (releases are cut by release.yml on workflow_dispatch) and can be deleted after.
+  push:
+    tags:
+      - 'tg-*'
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    env:
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TG_CHAT: ${{ github.event.inputs.chat != '' && github.event.inputs.chat || (secrets.TELEGRAM_PRIVATE_CHAT != '' && secrets.TELEGRAM_PRIVATE_CHAT || secrets.TELEGRAM_CHAT_ID) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # versionCode counts git history
+
+      # A runner now and then cannot reach github.com for a second, and checkout fails the job on
+      # the first submodule it cannot clone. Cloning them in a step of our own lets it be retried.
+      - name: Submodules (retried)
+        run: |
+          for attempt in 1 2 3 4; do
+            if git submodule update --init --recursive --jobs 4; then exit 0; fi
+            echo "submodule checkout failed (attempt $attempt of 4); retrying"
+            git submodule deinit -f --all || true
+            sleep $((attempt * 15))
+          done
+          echo "::error::submodule checkout failed after 4 attempts"
+          exit 1
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          cmdline-tools-version: 14742923
+          packages: ''
+
+      - name: Accept licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Install SDK 37 & NDK
+        run: |
+          sdkmanager "platforms;android-37.0"
+          sdkmanager "build-tools;37.0.0"
+          sdkmanager "ndk;27.2.12479018"
+
+      - name: Read version
+        id: v
+        run: echo "ver=$(sed -n 's/^val verName by extra("\(v[^"]*\)").*/\1/p' build.gradle.kts | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Build release zip
+        run: ./gradlew zipRelease -Porg.gradle.parallel=true -Porg.gradle.vfs.watch=true -Dorg.gradle.jvmargs=-Xmx2048m
+
+      - name: Locate zip
+        id: zip
+        run: |
+          z=$(find module/build/outputs/release -type f -name 'KriZygisk-v*-release.zip' | head -1)
+          [ -n "$z" ] || { echo "::error::release zip not found"; exit 1; }
+          echo "path=$z" >> "$GITHUB_OUTPUT"
+
+      - name: Send to Telegram
+        if: ${{ env.TG_TOKEN != '' && env.TG_CHAT != '' }}
+        env:
+          TG_TOPIC: ${{ github.event.inputs.topic }}
+        run: python3 .github/scripts/tg_send.py "${{ steps.zip.outputs.path }}" "${{ steps.v.outputs.ver }}"
+
+      - name: Nothing to send
+        if: ${{ env.TG_TOKEN == '' || env.TG_CHAT == '' }}
+        run: echo "::warning::Nothing sent — missing TELEGRAM_BOT_TOKEN, or no chat (set TELEGRAM_PRIVATE_CHAT / TELEGRAM_CHAT_ID or fill the chat field)"
