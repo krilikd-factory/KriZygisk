@@ -3,8 +3,8 @@
 `python3 docs/banner/build_icon.py` writes `module/src/webroot/icon.svg` and `icon.png`: square and compasses
 with a double helix where the letter G stands, in the emerald hexagon with a gold rim that KRINTEGRITY and
 KriSUSFS carry too. Every other picture takes the mark from there: the covers below (`build_svg.py`), the WebUI
-header (`icon.png`, enlarged so the hexagon fills the tile), and AutoSystemBoost's brand kit
-(`docs/assets/brand/build_icons.py` copies `icon.svg`). `icon.png` is in the module ZIP (2.4 KB, one 4K block, as
+header (`icon.png`, slightly enlarged so the hexagon fills the tile), and AutoSystemBoost's brand kit
+(`docs/assets/brand/build_icons.py` copies `icon.svg`). `icon.png` is in the module ZIP (3 KB, one 4K block, as
 before); `icon.svg` is not. The WebUI pictures of the README (`docs/assets/webui-*.jpg`) show the mark as well.
 
 `palette.py` turns each render into a 256-colour PNG and counts the mark again when it picks the colours:

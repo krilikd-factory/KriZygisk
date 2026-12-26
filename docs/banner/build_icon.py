@@ -22,7 +22,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 WEBROOT = HERE.parents[1] / "module" / "src" / "webroot"
-PNG_SIZE, PNG_QUALITY = 144, 72
+PNG_SIZE, PNG_QUALITY, PNG_ZOOM = 144, 72, 1.2  # the mark is drawn larger than in the SVG: lists show it at 40-50 dp
 
 FRAME = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <defs>
@@ -186,9 +186,9 @@ def place(cx, cy, height):
 SHOT = r"""
 const { chromium } = require('playwright'); const fs = require('fs');
 (async () => {
-  const [svg, out, size] = process.argv.slice(1); const b = await chromium.launch();
+  const [svg, out, size, zoom] = process.argv.slice(1); const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: +size, height: +size }, deviceScaleFactor: 1 });
-  await p.setContent(`<body style="margin:0;background:#03130e"><img src="data:image/svg+xml;base64,${fs.readFileSync(svg).toString('base64')}" style="display:block;width:${size}px;height:${size}px"></body>`);
+  await p.setContent(`<body style="margin:0;background:#03130e;overflow:hidden"><img src="data:image/svg+xml;base64,${fs.readFileSync(svg).toString('base64')}" style="display:block;width:${size}px;height:${size}px;transform:scale(${zoom})"></body>`);
   await p.waitForTimeout(200); await p.screenshot({ path: out }); await b.close();
 })();"""
 
@@ -199,7 +199,7 @@ def main():
     svg.write_text(icon(), encoding="utf-8")
     with tempfile.TemporaryDirectory() as tmp:
         shot = pathlib.Path(tmp) / "icon.png"
-        subprocess.run(["node", "-e", SHOT, str(svg), str(shot), str(PNG_SIZE)], check=True)
+        subprocess.run(["node", "-e", SHOT, str(svg), str(shot), str(PNG_SIZE), str(PNG_ZOOM)], check=True)
         out = io.BytesIO()
         Image.open(shot).convert("RGB").save(out, "WEBP", quality=PNG_QUALITY, method=6)
     png.write_bytes(out.getvalue())

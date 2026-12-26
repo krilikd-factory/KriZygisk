@@ -1134,7 +1134,7 @@ html[data-theme="glass"] {
 
 .logo {
   /* The module's mark, in every theme: enlarged, so the hexagon fills the tile. */
-  background: url(icon.png) center / 134%;
+  background: url(icon.png) center / 112%;
   box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
