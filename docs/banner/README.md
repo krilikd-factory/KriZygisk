@@ -50,10 +50,17 @@ banners (name and subtitle centred at the top, the icon in the middle of the hel
 `node docs/banner/render.js docs/banner/github.svg docs/assets/banner-github.png` renders it (then the
 same 192-colour step as `render.sh`). Since 07.12.2026 the README cover is the Telegram release banner
 below, so GitHub and the group show the same picture: the animated `docs/assets/readme-cover.svg` (with
-the strip `readme-link-1..3.svg`) is built from `docs/assets/banner-post.png` by AutoSystemBoost
-`docs/assets/brand/build_covers.py`, with the "one system" strip shared by the three projects. The
-new file name keeps GitHub's image proxy from serving the old cover. `banner.png` (the card cover) is
-not changed by either.
+the strip `readme-stack-1..5.svg`) is built from `docs/assets/banner-post.png` by AutoSystemBoost
+`docs/assets/brand/build_covers.py`, with the "one system" strip shared by the five projects: KRILIKD
+Kernel, KriSUFS, KriZygisk, KRINTEGRITY and AutoSystemBoost, in the order of the layers on the phone,
+each card a link to its repository (five tiles, 20% wide each, in `README.md` and `docs/README.ru.md`).
+Rebuild the cover after every change of `banner-post.png`, or it keeps showing the old picture. The
+new file name keeps GitHub's image proxy from serving the old cover; the three-card strip was
+`readme-link-1..3.svg`. `banner.png` (the card cover) is not changed by either.
+
+The KriSUFS and KRINTEGRITY badges of the README carry the modules' own marks (AutoSystemBoost
+`docs/assets/brand/icon_krisufs.svg`, `icon_krintegrity.svg`) cropped to the hexagon, 64x64 with 64
+colours, as a URL-encoded data URI in the badge's `logo=` - the form of the two older badges.
 
 ## Telegram release banner
 
