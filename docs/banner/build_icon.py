@@ -8,7 +8,7 @@ of AutoSystemBoost read it) and icon.png next to it (what the managers and the W
 a WebP under a .png name: decoders go by the content, and it is a third of the size of a PNG.
 
 The frame - dark square, halo, emerald hexagon with a gold rim - is the one of the marks of KRINTEGRITY and
-KriSUFS, so the three read as one family. The helix is computed, not drawn by hand: two round strands half a
+KriSUSFS, so the three read as one family. The helix is computed, not drawn by hand: two round strands half a
 turn apart, a gold and a pearl one, seen a little from above. Each strand is a row of short pieces, every piece
 shaded by its depth and by how it faces the light from the upper left; the far halves are painted first, then
 the base pairs, then the near halves.

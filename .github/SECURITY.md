@@ -31,7 +31,7 @@ fixed first, then described in the release notes, with credit if you want it.
 
 The other KRILIKD projects have their own Security tabs:
 [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security) ·
-[KriSUFS](https://github.com/krilikd-factory/KriSUFS/security) ·
+[KriSUSFS](https://github.com/krilikd-factory/KriSUSFS/security) ·
 [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY/security) ·
 [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/security).
 
@@ -63,6 +63,6 @@ WebUI), или через которую утекают личные данны�
 
 У остальных проектов KRILIKD свои вкладки Security:
 [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security) ·
-[KriSUFS](https://github.com/krilikd-factory/KriSUFS/security) ·
+[KriSUSFS](https://github.com/krilikd-factory/KriSUSFS/security) ·
 [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY/security) ·
 [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/security).

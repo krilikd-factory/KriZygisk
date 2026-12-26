@@ -2,7 +2,7 @@
 
 `python3 docs/banner/build_icon.py` writes `module/src/webroot/icon.svg` and `icon.png`: square and compasses
 with a double helix where the letter G stands, in the emerald hexagon with a gold rim that KRINTEGRITY and
-KriSUFS carry too. Every other picture takes the mark from there: the covers below (`build_svg.py`), the WebUI
+KriSUSFS carry too. Every other picture takes the mark from there: the covers below (`build_svg.py`), the WebUI
 header (`icon.png`, enlarged so the hexagon fills the tile), and AutoSystemBoost's brand kit
 (`docs/assets/brand/build_icons.py` copies `icon.svg`). `icon.png` is in the module ZIP (2.4 KB, one 4K block, as
 before); `icon.svg` is not. The WebUI pictures of the README (`docs/assets/webui-*.jpg`) show the mark as well.
@@ -30,7 +30,7 @@ for that on 26.12.2026, with a screenshot of the card (405 dp wide, developer li
 At alpha 0.18 only broad, light shapes are left of the picture. So the letters are half again as tall as
 wide (`NAME_STRETCH`) and near white, the mark stands in a lit aura with rays behind it, and the
 helix is heavier than on the GitHub banner, with coloured base pairs in the colours of the lights of ASB's
-saucer. KRINTEGRITY, KriSUFS and AutoSystemBoost place their name and emblem in the same two spots.
+saucer. KRINTEGRITY, KriSUSFS and AutoSystemBoost place their name and emblem in the same two spots.
 
 `node docs/banner/preview.js banner.png <dir>` draws a mock of the card in every shape (folded and open
 with its buttons, developer lines on and off, three widths and font sizes) and lists each overlap of the
@@ -50,7 +50,7 @@ banners (name and subtitle centred at the top, the icon in the middle of the hel
 below, so GitHub and the group show the same picture: the animated `docs/assets/readme-cover.svg` (with
 the strip `readme-stack-1..5.svg`) is built from `docs/assets/banner-post.png` by AutoSystemBoost
 `docs/assets/brand/build_covers.py`, with the "one system" strip shared by the five projects: KRILIKD
-Kernel, KriSUFS, KriZygisk, KRINTEGRITY and AutoSystemBoost, in the order of the layers on the phone,
+Kernel, KriSUSFS, KriZygisk, KRINTEGRITY and AutoSystemBoost, in the order of the layers on the phone,
 each card a link to its repository (five tiles, 20% wide each, in `README.md` and `docs/README.ru.md`).
 Rebuild the cover after every change of `banner-post.png`, or it keeps showing the old picture. The
 new file name keeps GitHub's image proxy from serving the old cover; the three-card strip was
