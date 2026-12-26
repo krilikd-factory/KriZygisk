@@ -33,8 +33,8 @@ mock (folded, then open), not a device screenshot.
 The README does not show the module card cover. `python3 docs/banner/build_svg.py --github >
 docs/banner/github.svg` writes a separate, symmetric banner in the layout of the ASB and KRILIKD
 banners (name and subtitle centred at the top, the icon in the middle of the helix);
-`node docs/banner/render.js docs/banner/github.svg docs/assets/banner-github.png` renders it (then the
-same 192-colour step as `render.sh`). Since 07.12.2026 the README cover is the Telegram release banner
+`node docs/banner/render.js docs/banner/github.svg docs/assets/banner-github.png` renders it (then one
+Pillow step, `quantize(colors=192, method=MEDIANCUT, dither=FLOYDSTEINBERG)`). Since 07.12.2026 the README cover is the Telegram release banner
 below, so GitHub and the group show the same picture: the animated `docs/assets/readme-cover.svg` (with
 the strip `readme-stack-1..5.svg`) is built from `docs/assets/banner-post.png` by AutoSystemBoost
 `docs/assets/brand/build_covers.py`, with the "one system" strip shared by the five projects: KRILIKD
