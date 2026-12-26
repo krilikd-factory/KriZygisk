@@ -1,5 +1,14 @@
 # KriZygisk
 
+## v4.9.2
+
+- 🔐 The init-agent bridge library is installed readable by root only: it is loaded only inside init (PID 1), so no system or app context reads it, unlike `libzygisk.so`. The init-agent path is off by default, so the default build is unaffected.
+
+---
+
+- 🔐 Библиотека init-моста ставится доступной для чтения только root: её открывают лишь внутри init (PID 1), поэтому ни системный, ни прикладной контекст её не читает, в отличие от `libzygisk.so`. Путь init-моста по умолчанию выключен, так что обычная сборка не затронута.
+
+---
 ## v4.9.1
 
 - 🔐 The module's service files are writable by root only: the daemon, the monitor and the scripts create them that way, and the installer corrects those an earlier version left.

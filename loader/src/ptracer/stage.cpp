@@ -195,7 +195,15 @@ bool copy_file(const std::string &src, const std::string &dst, mode_t mode) {
 // Writing in place would either fail with ETXTBSY or mutate a mapped file; renaming over it
 // publishes the new inode and leaves existing mappings on the old one, which is released
 // when the last of those processes exits.
-bool install_lib(const std::string &src, const std::string &dst) {
+// Default install is 0644 system:system: a late-injected system_server dlopens libzygisk.so
+// by its path in its own uid-1000 context, a DAC read check no SELinux rule relaxes, so it
+// must stay system-readable. The init-agent bridge lib is installed root:root 0600 instead
+// (see the call sites): it is opened only from init/root, never from a system or app context,
+// so nothing outside root needs to read it and nothing outside root should be able to -- one
+// less world/group-readable module file for anything scanning the work directory to find. The
+// SELinux label is left as system_file in both cases; only the DAC owner and mode tighten.
+bool install_lib(const std::string &src, const std::string &dst,
+                 mode_t mode = 0644, uid_t owner = kAidSystem, gid_t group = kGidSystem) {
     if (!is_regular_file(src)) return true;
 
     auto slash = dst.rfind('/');
@@ -203,14 +211,15 @@ bool install_lib(const std::string &src, const std::string &dst) {
     if (!create_sys_perm(dst.substr(0, slash))) return false;
 
     std::string tmp = dst + ".new";
-    if (!copy_file(src, tmp, 0644)) return false;
+    if (!copy_file(src, tmp, mode)) return false;
 
-    if (chmod(tmp.c_str(), 0644) == -1) {
-        LOGW("stage: chmod 0644 %s failed: %s (%d)", tmp.c_str(), strerror(errno), errno);
+    if (chmod(tmp.c_str(), mode) == -1) {
+        LOGW("stage: chmod %o %s failed: %s (%d)", (unsigned) mode, tmp.c_str(), strerror(errno), errno);
     }
     set_selinux_context(tmp, kSystemFileContext);
-    if (chown(tmp.c_str(), kAidSystem, kGidSystem) == -1) {
-        LOGW("stage: chown system:system %s failed: %s (%d)", tmp.c_str(), strerror(errno), errno);
+    if (chown(tmp.c_str(), owner, group) == -1) {
+        LOGW("stage: chown %u:%u %s failed: %s (%d)", (unsigned) owner, (unsigned) group,
+             tmp.c_str(), strerror(errno), errno);
     }
     if (rename(tmp.c_str(), dst.c_str()) == -1) {
         PLOGE("stage: rename %s -> %s", tmp.c_str(), dst.c_str());
@@ -323,8 +332,10 @@ bool bootstrap_monitor(const std::string &moddir) {
     install_lib(moddir + "/lib64/libzygisk.so", work_dir + "/lib64/libzygisk.so");
     install_lib(moddir + "/lib/libzygisk.so", work_dir + "/lib/libzygisk.so");
     // The init lifecycle bridge (init_agent=1); installed always, loaded only when switched on.
-    install_lib(moddir + "/lib64/libsys_bridge.so", work_dir + "/lib64/libsys_bridge.so");
-    install_lib(moddir + "/lib/libsys_bridge.so", work_dir + "/lib/libsys_bridge.so");
+    // It is dlopened solely inside init (PID 1, root), so it is installed root:root 0600 -- a
+    // system or app context never reads it and now cannot, unlike libzygisk.so above.
+    install_lib(moddir + "/lib64/libsys_bridge.so", work_dir + "/lib64/libsys_bridge.so", 0600, kAidRoot, kGidRoot);
+    install_lib(moddir + "/lib/libsys_bridge.so", work_dir + "/lib/libsys_bridge.so", 0600, kAidRoot, kGidRoot);
 
     std::string self_exe = resolve_self_exe();
     if (self_exe.empty()) return false;

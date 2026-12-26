@@ -1416,3 +1416,36 @@ earlier KriZygisk stays installed. Tests: `module/test/providers/run.sh`,
 `module/test/diagnostics/run.sh`, scenarios `old-id` and `old-id-trash` of
 `loader/test/ptracer_host/run.sh`, and on Android in the emulator an update from the last release
 under the old id (`tools/test_modules/e2e.sh`, `KZ_PREV_ZIP`).
+
+## Upstream review of 2026-12-26
+
+Two commits on the direct parent (the provenance table above) since the 2026-12-24 pass,
+`d1ecf28..2c369a0`; both are covered here. The other forks are not re-checked in this pass.
+
+- `e4198c0` "restore system_server access on late load" (#115), the bridge half taken for
+  v4.9.2. Upstream staged its whole work directory and every library root-only (directory
+  `0700`, libraries `0600 root:root`), which broke a late-injected `system_server`: it
+  dlopens `libzygisk.so` by path in its own `uid 1000` context, a DAC read no SELinux rule
+  relaxes. The commit opens the directory for traversal (`0710 root:system`) and
+  `libzygisk.so` to `0640 root:system`, and keeps the init bridge and the config root-only.
+  KriZygisk already had that readable half and more: the work directory is `0550 system:system`
+  and `libzygisk.so` `0644 system:system`, so `system_server` has always been able to open it
+  (`create_sys_perm` and `install_lib` in `loader/src/ptracer/stage.cpp`). The half KriZygisk
+  had not done was keeping the bridge root-only — `libsys_bridge.so` was staged
+  `0644 system:system`, the same as `libzygisk.so`. It is now `0600 root:root`: `install_lib`
+  takes the mode and owner, `libzygisk.so` keeps the `system:system` default, and the bridge
+  is dlopened only inside init (PID 1, root) on the opt-in `init_agent` path, so no system or
+  app context has any reason to read it. DAC only — the `system_file` SELinux label is
+  unchanged — and `init_agent` is off by default, so the library is never loaded on a default
+  build and only its on-disk permissions tighten.
+- `2c369a0` "support isolated vendor HAL injection via `system_lib_file` and shared
+  namespace", left out. It widens the opt-in ZN_OTHER path to inject isolated vendor-HAL
+  processes: it relabels the staged `libzygisk.so`, `zn_libs/*.so` and the memfd fallbacks to
+  `u:object_r:system_lib_file:s0` (with a `system_file` fallback) so vendor-HAL SELinux domains
+  accept the library FD, and retries `android_dlopen_ext` in a shared non-isolated namespace
+  cloned through `__loader_android_create_namespace` when the target's default namespace is
+  isolated (`ptracer.cpp` +115, `stage.rs` +84, `zygiskd.rs`, `constants.rs`). KriZygisk keeps
+  ZN_OTHER narrow and does not broaden the SELinux surface of the work directory (rule 26:
+  nothing that costs the device's own security, no blanket relabel to a type vendor domains can
+  map). The DAC-only bridge hardening above is the part that is a clear win without the
+  vendor-HAL reach or the relabel.
