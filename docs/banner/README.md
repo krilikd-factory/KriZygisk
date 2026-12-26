@@ -56,9 +56,8 @@ Rebuild the cover after every change of `banner-post.png`, or it keeps showing t
 new file name keeps GitHub's image proxy from serving the old cover; the three-card strip was
 `readme-link-1..3.svg`. `banner.png` (the card cover) is not changed by either.
 
-The KriSUFS and KRINTEGRITY badges of the README carry the modules' own marks (AutoSystemBoost
-`docs/assets/brand/icon_krisufs.svg`, `icon_krintegrity.svg`) cropped to the hexagon, 64x64 with 64
-colours, as a URL-encoded data URI in the badge's `logo=` - the form of the two older badges.
+The badges of the other projects in the README carry their marks, cropped to the hexagon, as a URL-encoded
+64x64 PNG in the badge's `logo=`; AutoSystemBoost `docs/assets/brand/build_badges.py` writes them.
 
 ## Telegram release banner
 
