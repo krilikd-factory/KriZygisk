@@ -23,14 +23,16 @@ for that on 26.12.2026, with a screenshot of the card (405 dp wide, developer li
 
 | | place on the 1672x941 cover | what is around it on the card |
 |---|---|---|
-| name and "for every root" | x 676-1236, y 108-348 | the author line on the left, the switch on the right, the update URL below |
-| mark | hexagon 200x226 px, centred at x 1394, y 420 | the switch above, the update URL on the left, the description below |
-| double helix | centre line y 775 | under the description, behind the labels and the buttons |
+| name and "for every root" | x 676-1236, y 108-358; baselines at y 254 and 346 | the author line on the left, the switch on the right, the update URL below |
+| mark | hexagon 190x214 px, centred at x 1378, y 411 | the switch above, the update URL on the left, the description below |
+| double helix | centre line y 780 | under the description, behind the labels and the buttons |
 
 At alpha 0.18 only broad, light shapes are left of the picture. So the letters are half again as tall as
 wide (`NAME_STRETCH`) and near white, the mark stands in a lit aura with rays behind it, and the
 helix is heavier than on the GitHub banner, with coloured base pairs in the colours of the lights of ASB's
-saucer. KRINTEGRITY, KriSUSFS and AutoSystemBoost place their name and emblem in the same two spots.
+saucer. The cards of KRINTEGRITY, KriSUSFS and AutoSystemBoost follow the same grid: the two baselines, the
+size of the line under the name, the centre and height of the mark, the line of the drawing. It is set twice, here
+in `build_svg.py` and in AutoSystemBoost `docs/assets/brand/build_module_covers.py` (`CARD_*`): change both.
 
 `node docs/banner/preview.js banner.png <dir>` draws a mock of the card in every shape (folded and open
 with its buttons, developer lines on and off, three widths and font sizes) and lists each overlap of the

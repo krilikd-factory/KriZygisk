@@ -21,13 +21,13 @@ GITHUB = "--github" in sys.argv or "--post" in sys.argv
 POST = "--post" in sys.argv     # Telegram release banner: the GitHub layout, helix and icon raised for the pills
 W, H = 1672, 941
 NAME_STRETCH = 1.5                                         # vertical only, around the baseline
-NAME_X, NAME_SIZE, NAME_SPACING = 676, 128, -5
-NAME_BASE, SUB_BASE, SUB_SIZE = 250, 334, 44               # baselines of the name and of the line under it
-NAME_W, NAME_TOP, NAME_H = 560, 108, 240                   # the box of both lines, for preview.js
-ICON_CX, ICON_CY, ICON_H = 1394, 420, 226                   # the mark: centre and height of its hexagon
+NAME_X, NAME_SIZE, NAME_SPACING = 676, 128, -4
+NAME_BASE, SUB_BASE, SUB_SIZE = 254, 346, 50               # baselines of the name and of the line under it
+NAME_W, NAME_TOP, NAME_H = 560, 108, 250                   # the box of both lines, for preview.js
+ICON_CX, ICON_CY, ICON_H = 1378, 411, 214                   # the mark: centre and height of its hexagon
 ICON_W = round(ICON_H * HEXAGON[0] / HEXAGON[1])
 ICON_X, ICON_Y = ICON_CX - ICON_W // 2, ICON_CY - ICON_H // 2    # its box, for preview.js
-HY, AMP, PERIOD = (585 if POST else 690 if GITHUB else 775), 92, 420   # helix centre line (the card: under the description), amplitude, length of one turn
+HY, AMP, PERIOD = (585 if POST else 690 if GITHUB else 780), 92, 420   # helix centre line (the card: under the description), amplitude, length of one turn
 
 RUNG, GLOW, BACK, FRONT = (5, 14, 8, 9) if GITHUB else (8, 22, 13, 15)        # line widths of the helix
 BACK_COLOUR = "#17A57A" if GITHUB else "#2BC796"
@@ -130,13 +130,13 @@ def card_line(text, base, size, spacing, stretch=1.0, length=''):
 
 CARD_PARTS = f'''<defs>
     <linearGradient id="cardGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".45" stop-color="#EAFFF7"/><stop offset="1" stop-color="#35F0B4"/></linearGradient>
-    <radialGradient id="aura"><stop offset="0" stop-color="#2BFFC0" stop-opacity=".8"/><stop offset=".5" stop-color="#19E6A8" stop-opacity=".38"/><stop offset="1" stop-color="#19E6A8" stop-opacity="0"/></radialGradient>
+    <radialGradient id="aura"><stop offset="0" stop-color="#2BFFC0" stop-opacity=".7"/><stop offset=".5" stop-color="#19E6A8" stop-opacity=".32"/><stop offset="1" stop-color="#19E6A8" stop-opacity="0"/></radialGradient>
   </defs>
   <g font-family="Inter Display, Inter, sans-serif" font-weight="900" text-anchor="middle">
     {card_line('KriZygisk', NAME_BASE, NAME_SIZE, NAME_SPACING, NAME_STRETCH)}
     {card_line('for every root', SUB_BASE, SUB_SIZE, 3)}
   </g>
-  <circle cx="{ICON_CX}" cy="{ICON_CY}" r="250" fill="url(#aura)"/>
+  <circle cx="{ICON_CX}" cy="{ICON_CY}" r="235" fill="url(#aura)"/>
   <g id="icon">{place(ICON_CX, ICON_CY, ICON_H)}</g>'''
 
 # GitHub banner: name and subtitle centred on the vertical axis, icon on the helix crossing at x 840.
