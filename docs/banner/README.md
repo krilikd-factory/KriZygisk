@@ -11,14 +11,14 @@ for that on 26.12.2026, with a screenshot of the card (405 dp wide, developer li
 
 | | place on the 1672x941 cover | what is around it on the card |
 |---|---|---|
-| name | x 680-1235, y 105-345 | the author line on the left, the switch on the right, the update URL below |
+| name and "for every root" | x 676-1236, y 108-348 | the author line on the left, the switch on the right, the update URL below |
 | icon | 208 px at x 1290, y 316 | the switch above, the update URL on the left, the description below |
 | double helix | centre line y 775 | under the description, behind the labels and the buttons |
 
-The letters keep their look, twice as tall as wide (`NAME_STRETCH`), in Liquid Glass (a translucent
-body, a light rim, a top highlight, a soft shadow and an emerald glow), the style of the ASB and
-KRILIKD covers. KRINTEGRITY and KriSUFS place their name and emblem in the same two spots
-(AutoSystemBoost `docs/assets/brand/build_module_covers.py`).
+At alpha 0.18 only broad, light shapes are left of the picture. So the letters are half again as tall as
+wide (`NAME_STRETCH`) and near white, the icon's tile is bright with a lit aura and rays behind it, and the
+helix is heavier than on the GitHub banner, with coloured base pairs in the colours of the lights of ASB's
+saucer. KRINTEGRITY, KriSUFS and AutoSystemBoost place their name and emblem in the same two spots.
 
 `node docs/banner/preview.js banner.png <dir>` draws a mock of the card in every shape (folded and open
 with its buttons, developer lines on and off, three widths and font sizes) and lists each overlap of the
