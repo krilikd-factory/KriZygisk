@@ -60,6 +60,8 @@
     @keyframes rise { from { transform: translateY(0); opacity: 0; } 15% { opacity: .9; } to { transform: translateY(-420px); opacity: 0; } }
     .ring { animation: ring 3.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
     @keyframes ring { from { transform: scale(.55); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
+    .wave { animation: wave 3.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }   /* a ring that never crosses the mark */
+    @keyframes wave { from { transform: scale(1.02); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
     .halo { animation: halo 2.4s ease-in-out infinite; }
     @keyframes halo { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
@@ -68,10 +70,10 @@
     <use href="#art"/>
     <g mask="url(#hi)"><g clip-path="url(#clipT440)"><rect class="sweep" style="animation-delay:0s" x="440" y="35" width="260" height="270" fill="url(#band)" transform="skewX(-18)"/></g></g><clipPath id="clipT440"><rect x="440" y="75" width="800" height="190"/></clipPath>
 <g mask="url(#hi)"><g clip-path="url(#clipT540)"><rect class="sweep" style="animation-delay:1.2s" x="540" y="210" width="260" height="140" fill="url(#band)" transform="skewX(-18)"/></g></g><clipPath id="clipT540"><rect x="540" y="250" width="600" height="60"/></clipPath>
-<g mask="url(#hi)"><rect class="stream" x="0" y="465" width="340" height="240" fill="url(#band)"/><rect class="stream" style="animation-delay:-2.5s" x="0" y="465" width="340" height="240" fill="url(#band)" opacity=".7"/></g>
+<g mask="url(#hi)"><rect class="stream" x="0" y="435" width="340" height="300" fill="url(#band)"/><rect class="stream" style="animation-delay:-2.5s" x="0" y="435" width="340" height="300" fill="url(#band)" opacity=".7"/></g>
 <path class="halo" d="M840 447.0 L962.0 516.0 V654.0 L840 723.0 L718.0 654.0 V516.0 Z" fill="none" stroke="#5eead4" stroke-width="5" stroke-linejoin="round" filter="url(#glow)"/>
-<path class="ring" d="M840 449.0 L960.3 517.0 V653.0 L840 721.0 L719.7 653.0 V517.0 Z" fill="none" stroke="#34d399" stroke-width="3" stroke-linejoin="round"/>
-<circle class="ring" style="animation-delay:-1.8s" cx="840" cy="585" r="175" fill="none" stroke="#34d399" stroke-width="2"/>
+<path class="wave" d="M840 449.0 L960.3 517.0 V653.0 L840 721.0 L719.7 653.0 V517.0 Z" fill="none" stroke="#34d399" stroke-width="3" stroke-linejoin="round"/>
+<circle class="wave" style="animation-delay:-1.8s" cx="840" cy="585" r="175" fill="none" stroke="#34d399" stroke-width="2"/>
 <circle class="rise" style="animation-delay:0.0s" cx="560" cy="860" r="3.2" fill="#6ee7b7" filter="url(#glow)"/>
 <circle class="rise" style="animation-delay:-1.1s" cx="300" cy="880" r="3.2" fill="#6ee7b7" filter="url(#glow)"/>
 <circle class="rise" style="animation-delay:-2.2s" cx="840" cy="890" r="3.2" fill="#6ee7b7" filter="url(#glow)"/>
