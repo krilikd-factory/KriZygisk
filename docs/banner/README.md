@@ -1,46 +1,32 @@
 # banner.png (module card cover)
 
 `build_svg.py` writes `banner.svg`; `sh docs/banner/render.sh` rebuilds `/banner.png` from it
-(Chromium render, 192-colour palette, Floyd-Steinberg dithering, no metadata). The module card
+(Chromium render, 256-colour palette, Floyd-Steinberg dithering, no metadata). The module card
 fetches it through the `banner=` URL in module.prop (raw GitHub, `main`), so it is not part of
 the module ZIP and a change shows up on cards only after it reaches `main`.
 
-The icon keeps the size and horizontal place of the first cover (1672x941; 250 px at x 1272)
-and is lowered by `DY` = 140 px. The name keeps the first cover's width (x 538-1218) and its
-bottom edge just above the update URL on the owner's card (developer lines on, RU; measured
-from a screenshot, cover scale 0.824). On the owner's request it is twice as tall, not wider:
-the letters are stretched vertically (`NAME_STRETCH` = 2, around the bottom edge), so the top
-moved up from y 251 to y 105. The double helix is drawn brighter and with rungs. The name is lettered in Liquid Glass (a translucent body that lets the helix through, a light rim, a top highlight, a soft shadow and an emerald glow), the style shared with the ASB and KRILIKD covers.
+KernelSU Next draws the cover behind the whole card (`ui/screen/Module.kt`: `ContentScale.Crop`, alpha
+0.18, a fade to the bottom), so the name and the icon stand where the card has no text. The owner asked
+for that on 26.12.2026, with a screenshot of the card (405 dp wide, developer lines on):
 
-| | first cover | now |
+| | place on the 1672x941 cover | what is around it on the card |
 |---|---|---|
-| size | 1672x941 | 1672x941 |
-| bytes | 318452 | 292833 |
+| name | x 680-1235, y 105-345 | the author line on the left, the switch on the right, the update URL below |
+| icon | 208 px at x 1290, y 316 | the switch above, the update URL on the left, the description below |
+| double helix | centre line y 775 | under the description, behind the labels and the buttons |
 
-Safe zones: KernelSU Next draws the banner behind the whole card (`ContentScale.Crop`, alpha 0.18,
-fade to the bottom); the text column takes the left 80 %, the switch sits top right, buttons at the
-bottom. `node docs/banner/preview.js banner.png <dir>` maps the name and icon boxes (read from
-`banner.svg`) through the crop of 24 card shapes (EN/RU, widths 340/360/412 dp, font x1/x1.3,
-developer lines off/on; aspect 1.20 to 2.66) and lists every overlap with card text, switch or
-buttons (`STRICT=1` makes any overlap an error).
+The letters keep their look, twice as tall as wide (`NAME_STRETCH`), in Liquid Glass (a translucent
+body, a light rim, a top highlight, a soft shadow and an emerald glow), the style of the ASB and
+KRILIKD covers. KRINTEGRITY and KriSUFS place their name and emblem in the same two spots
+(AutoSystemBoost `docs/assets/brand/build_module_covers.py`).
 
-At this size the name spans about a third of the card width inside the text column, so it cannot
-clear every line in every shape. Counted over the 24 shapes:
-
-| | first place (DY 0) | DY 140, name 1x | DY 140, name 2x tall (now) |
-|---|---|---|---|
-| icon under the switch | 24 | 8 | 8 |
-| name over the author line | 20 | 12 | 24 |
-| name over the card name / version line | 6 / 4 | 0 / 0 | 18 / 8 |
-| name over the update URL | - | - | 0 |
-| icon cut by the crop | 6 | 4 | 4 (only developer lines + font x1.3 at 340-360 dp) |
-
-The taller name reaches up behind the card name and the first lines by design (the owner asked
-for the top edge to go up); the card draws the cover at alpha 0.18, so the text stays readable.
-
-`preview/PREVIEW_card_ru_360.png` is a **preview** (HTML mock of the card in Chromium: the real
-0.18 opacity, then full opacity, then full opacity with developer lines and font x1.3), not a
-device screenshot. Fonts and spacing on a phone differ.
+`node docs/banner/preview.js banner.png <dir>` draws a mock of the card in every shape (folded and open
+with its buttons, developer lines on and off, three widths and font sizes) and lists each overlap of the
+name and the icon with the text, the switch, the labels and the buttons, and each cut by the crop;
+`STRICT=1` makes one on the owner's card an error. On the owner's card nothing overlaps. In other shapes
+it can: without developer lines the card is so low that the icon touches the switch, and on a narrower
+phone with a larger font the name reaches the author line. `preview/PREVIEW_card_ru_405.png` is such a
+mock (folded, then open), not a device screenshot.
 
 ## GitHub banner (README)
 

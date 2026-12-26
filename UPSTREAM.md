@@ -316,8 +316,8 @@ KriZygisk-only changes, no upstream code involved:
   (boot-completed.sh, or the Magisk `resetprop -w` chain): lock, one pass, no wait loop, no
   config switch, skipped in Safe mode, read back with both resetprop and getprop. The WebUI card
   and its strings are gone; the Action shows the last pass.
-- `banner.png`: the first cover's name and icon at the same size, lowered, with a clearer helix,
-  drawn from `docs/banner/build_svg.py`; `docs/banner/preview.js` lists overlaps over 24 card
+- `banner.png`: the first cover's name and icon, placed clear of the module card's text, with a clearer
+  helix, drawn from `docs/banner/build_svg.py`; `docs/banner/preview.js` lists overlaps over the card's
   shapes. It is served from `main` via the `banner=` URL and is not in the module ZIP.
 - `docs/perf/`: an owner-run, read-only measurement pass for comparing providers on the phone.
 
