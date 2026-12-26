@@ -1449,3 +1449,25 @@ Two commits on the direct parent (the provenance table above) since the 2026-12-
   nothing that costs the device's own security, no blanket relabel to a type vendor domains can
   map). The DAC-only bridge hardening above is the part that is a clear win without the
   vendor-HAL reach or the relabel.
+
+## Upstream follow-up of 2026-12-26 (loader inode fix)
+
+Further commits on the direct parent after `2c369a0`, build tags #338 and #339: `87a53ec`,
+`0b23c50` (#338) and `5db2aef` (#339). One is taken.
+
+- `0b23c50` "parse /proc/maps inodes as 64-bit unsigned integers" (#338), **ported** for v4.9.3.
+  Both maps parsers read the inode field into a plain `unsigned long` with `%lu`, which is 32-bit
+  on the 32-bit ABIs (armeabi-v7a, x86): a large inode was truncated or mis-parsed there. The
+  field is now read into a fixed-width `uint64_t` with `%" SCNu64 "` and cast to `ino_t` at use.
+  Applied to both parsers — `parseMapsPath` in `loader/src/common/elf_util.cpp` and
+  `MapInfo::Scan` in `loader/src/ptracer/utils.cpp`; in `utils.cpp` the address/offset fields
+  also move from the printf macro `PRIxPTR` to the scanf macro `SCNxPTR` (the correct family for
+  `sscanf`), matching the parent. No behaviour change on the 64-bit ABIs, where the field was
+  already wide enough. Verified: `loader/test/elf_pages_host/run.sh` (plain build passes) and
+  `loader/test/ptracer_host/run.sh` (122 checks pass).
+- `5db2aef` "fix expected unmount sort order in bind-mount preservation test" (#339), and its
+  parent `87a53ec` "preserve zygote-mapped bind mounts in Clean namespace", left out. Both live
+  in the parent's Rust daemon (`zygiskd/src/mount.rs`); KriZygisk has no Rust and no such
+  preservation unit test — its unmount path is C++ (`loader/src/injector/unmount.cpp`,
+  `clean.cpp`) and sorts collected traces by mount id descending, not by a lexicographic path
+  order, so the parent's test-ordering fix has no counterpart here.

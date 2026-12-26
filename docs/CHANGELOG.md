@@ -1,5 +1,14 @@
 # KriZygisk
 
+## v4.9.3
+
+- 🧮 The `/proc/maps` parser reads the inode field as a 64-bit unsigned integer, so a large inode is no longer truncated on the 32-bit ABIs (armeabi-v7a, x86). No change on 64-bit.
+
+---
+
+- 🧮 Парсер `/proc/maps` читает поле inode как 64-битное беззнаковое, поэтому большой inode больше не обрезается на 32-битных ABI (armeabi-v7a, x86). На 64-битных без изменений.
+
+---
 ## v4.9.2
 
 - 🔐 The init-agent bridge library is installed readable by root only: it is loaded only inside init (PID 1), so no system or app context reads it, unlike `libzygisk.so`. The init-agent path is off by default, so the default build is unaffected.

@@ -7,6 +7,15 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.9.3
+
+**A small maintenance release: the /proc/maps parser reads the inode field as a 64-bit unsigned integer, so a large inode is no longer truncated on the 32-bit ABIs. No behaviour change on 64-bit.**
+
+- 🧮 Correct 64-bit `/proc/maps` inode parsing
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.9.3.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.9.3)
+
 ## 🧬 KriZygisk v4.9.2
 
 **A small maintenance release: the init-agent bridge library is installed readable by root only, not by the system too. Nothing else in its work changes, and the default build is unaffected.**
