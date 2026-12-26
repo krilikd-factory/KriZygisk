@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 CAP_LIMIT = 1024  # Telegram caption limit (visible characters)
 
@@ -64,21 +65,43 @@ def main():
         cmd += ["--form-string", "reply_markup=" + kb]
     cmd += ["https://api.telegram.org/bot" + token + "/sendDocument"]
 
-    try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=360)
-    except Exception as e:  # noqa: BLE001 - never fail the build on delivery
-        print("TG: request error:", e)
-        return 0
-    try:
-        resp = json.loads(out.stdout or "{}")
-    except ValueError:
-        print("TG: unreadable response:", (out.stdout or out.stderr or "")[:200])
-        return 0
-    if resp.get("ok"):
+    # Send with retry: transient failures (empty/garbled body, 5xx, 429, network blip) are retried
+    # with backoff; a clear client error (4xx other than 429) is final. Never fails the build.
+    resp = {}
+    desc = "error"
+    delivered = False
+    for attempt in range(1, 5):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=360)
+            resp = json.loads(out.stdout or "{}")
+        except ValueError:
+            resp = {}
+            desc = "unreadable response: " + (out.stdout or out.stderr or "").strip()[:160]
+        except Exception as e:  # noqa: BLE001 - network/timeout etc.; never fail the build
+            resp = {}
+            desc = "request error: " + str(e)
+        else:
+            if resp.get("ok"):
+                delivered = True
+                break
+            desc = resp.get("description") or "error"
+            code = resp.get("error_code")
+            if isinstance(code, int) and 400 <= code < 500 and code != 429:
+                break  # permanent (bad chat / forbidden / bad request): do not retry
+        if attempt < 4:
+            wait = attempt * 3  # 3s, 6s, 9s
+            try:
+                wait = max(wait, int(resp.get("parameters", {}).get("retry_after", 0)))
+            except Exception:  # noqa: BLE001
+                pass
+            print("TG: attempt %d failed (%s); retry in %ds" % (attempt, desc, wait))
+            time.sleep(wait)
+
+    if delivered:
         where = chat + (" (topic " + topic + ")" if topic else "")
         print("TG: delivered to", where)
     else:
-        print("TG: not sent -", resp.get("description", "error"))
+        print("TG: not sent -", desc)
     return 0
 
 
