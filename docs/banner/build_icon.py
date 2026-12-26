@@ -22,7 +22,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 WEBROOT = HERE.parents[1] / "module" / "src" / "webroot"
-PNG_SIZE, PNG_QUALITY, PNG_ZOOM = 144, 72, 1.2  # the mark is drawn larger than in the SVG: lists show it at 40-50 dp
+PNG_SIZE, PNG_QUALITY, PNG_ZOOM = 144, 54, 1.2  # the mark is drawn larger than in the SVG: lists show it at 40-50 dp
 
 FRAME = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <defs>
