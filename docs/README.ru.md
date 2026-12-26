@@ -121,7 +121,7 @@ MeowZygisk (прочитан исходный код, на телефоне не
 | 2️⃣ | Установите из своего root-менеджера: KernelSU или любой его форк (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch или Magisk/Kitsune Mask/Magisk Alpha (в Magisk встроенный Zygisk должен быть **выключен**). |
 | 3️⃣ | Перезагрузитесь и проверьте карточку: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
 
-Ставите весь стек? Порядок: [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/README.ru.md) (один раз загрузиться), KriZygisk, [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.ru.md), [KriSUFS](https://github.com/krilikd-factory/KriSUFS) и последним — [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY), затем перезагрузка.
+Ставите весь стек? Порядок снизу вверх, по слоям: [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/blob/main/docs/README.ru.md) (один раз загрузиться), [KriSUFS](https://github.com/krilikd-factory/KriSUFS), KriZygisk, [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) и [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/blob/main/docs/README.ru.md), затем перезагрузка. Первым важно поставить только ядро, порядок модулей между собой не критичен: они находят друг друга при загрузке.
 
 | Требование | Минимум |
 |:---|:---|

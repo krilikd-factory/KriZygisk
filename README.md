@@ -121,7 +121,7 @@ Not covered yet: arm64 in CI, KernelSU, APatch and SUSFS outside a phone. A repo
 | 2️⃣ | Install it from your root manager: KernelSU or any fork (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU…), APatch/FolkPatch or Magisk/Kitsune Mask/Magisk Alpha (on Magisk, built-in Zygisk must be **off**). |
 | 3️⃣ | Reboot, then check the card: `🟢 KriZygisk · 🛰️ Monitor ✅ · 🧬 Zygote ✅`. |
 
-Installing the whole stack? The order is [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL) (boot once), KriZygisk, [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost), [KriSUFS](https://github.com/krilikd-factory/KriSUFS) and [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) last, then a reboot.
+Installing the whole stack? Go from the bottom layer up: [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL) (boot once), [KriSUFS](https://github.com/krilikd-factory/KriSUFS), KriZygisk, [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) and [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost), then a reboot. Only the kernel has to come first; the modules find each other at boot, so their order is not critical.
 
 | Requirement | Minimum |
 |:---|:---|
