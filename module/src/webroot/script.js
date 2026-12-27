@@ -615,6 +615,12 @@ document.addEventListener("DOMContentLoaded", () => {
     event.stopPropagation();
     setLangMenu(langMenu.hidden);
   });
+  {
+    const tg = $("tg-link");
+    if (tg) tg.addEventListener("click", () => {
+      exec("am start -a android.intent.action.VIEW -d 'tg://resolve?domain=KRILIKD' >/dev/null 2>&1 || am start -a android.intent.action.VIEW -d 'https://t.me/KRILIKD' >/dev/null 2>&1");
+    });
+  }
   document.addEventListener("click", (event) => {
     if (!langMenu.hidden && !event.target.closest(".lang-wrap")) setLangMenu(false);
   });
