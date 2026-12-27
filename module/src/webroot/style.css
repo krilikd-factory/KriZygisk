@@ -1113,6 +1113,19 @@ html[data-theme="glass"] .theme-toggle::before { transform: translateX(68px); }
   color: var(--accent-text);
 }
 
+/* Telegram: ASB emerald accent so the outbound link reads as the house action
+   (parity with KRINTEGRITY / KriSUSFS: emerald gradient fill + icon glow). */
+#tg-link {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--accent) 16%, transparent),
+    color-mix(in srgb, var(--accent2) 9%, transparent));
+  color: var(--accent-text);
+}
+#tg-link svg {
+  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 40%, transparent));
+}
+
 .theme-choice:focus-visible,
 .icon-button:focus-visible {
   outline: 2px solid var(--accent);
