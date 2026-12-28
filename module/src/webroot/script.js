@@ -178,8 +178,8 @@ const I18N = {
     safe_retry: "Попробовать снова",
     rival_title: "Включён другой Zygisk",
     rival_hint: "KriZygisk не запущен: {p}. Удалите лишний в менеджере рута и перезагрузитесь.",
-    apply_hint: "Обновление установлено. Применить без перезагрузки: быстрый перезапуск Android (≈20 с).",
-    apply_hint_reboot: "Обновление установлено. Перезагрузите устройство, чтобы применить.",
+    apply_hint: "KriZygisk активен — работает прошлая версия. Применить обновление без полной перезагрузки: быстрый перезапуск Android (≈20 с).",
+    apply_hint_reboot: "KriZygisk активен — работает прошлая версия. Перезагрузите когда удобно, чтобы применить обновление.",
     apply_now: "Применить",
     apply_confirm: "Нажмите ещё раз",
     apply_started: "Перезапуск Android…",
@@ -396,8 +396,8 @@ const I18N = {
     safe_retry: "Try again",
     rival_title: "Another Zygisk is on",
     rival_hint: "KriZygisk did not start: {p}. Remove one in your root manager, then reboot.",
-    apply_hint: "Update installed. Apply without a reboot: a quick Android restart (~20 s).",
-    apply_hint_reboot: "Update installed; the previous version is still running. Reboot to apply it.",
+    apply_hint: "KriZygisk is active — the previous version is running. Apply the update without a full reboot: a quick Android restart (~20 s).",
+    apply_hint_reboot: "KriZygisk is active — the previous version is running. Reboot when convenient to apply the update.",
     apply_now: "Apply",
     apply_confirm: "Tap again to confirm",
     apply_started: "Restarting Android…",
@@ -667,6 +667,38 @@ document.addEventListener("DOMContentLoaded", () => {
       setTab(button.dataset.tab);
     }
   });
+
+  // Swipe left/right to move between tabs (parity with ASB). Only decisive horizontal gestures
+  // count, so vertical scrolling is untouched; drags that start on a segmented control, a text
+  // field or while a dialog is open are left to that element.
+  (function () {
+    const ORDER = ["overview", "settings", "device", "apps"];
+    let x0 = null, y0 = null, t0 = 0, tracking = false, onBar = false, swiped = false;
+    document.addEventListener("touchstart", (e) => {
+      if (e.touches && e.touches.length > 1) { tracking = false; return; }
+      if (document.querySelector("dialog[open]")) { tracking = false; x0 = null; return; }
+      const tg = e.target;
+      if (tg && tg.closest && tg.closest("input, select, textarea, [type=range], #denylist-mode-select, #kernel-hiding-select, #app-filter")) {
+        tracking = false; x0 = null; return;
+      }
+      onBar = !!(tg && tg.closest && tg.closest(".tabbar"));
+      const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); tracking = true;
+    }, { passive: true });
+    document.addEventListener("touchend", (e) => {
+      if (!tracking || x0 === null) return; tracking = false;
+      const t = (e.changedTouches && e.changedTouches[0]) || e;
+      const dx = t.clientX - x0, dy = t.clientY - y0, dt = Date.now() - t0; x0 = y0 = null;
+      if (dt > 800 || Math.abs(dx) < 55 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+      let i = ORDER.indexOf(currentTab); if (i < 0) i = 0;
+      const ni = dx < 0 ? Math.min(ORDER.length - 1, i + 1) : Math.max(0, i - 1);
+      if (ni !== i) { if (onBar) swiped = true; setTab(ORDER[ni]); }
+    }, { passive: true });
+    // A swipe that began on the tab bar must not also fire that tab's click.
+    document.addEventListener("click", (e) => {
+      if (!swiped) return; swiped = false;
+      if (e.target && e.target.closest && e.target.closest(".tabbar")) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+  })();
 
   $("btn-reload").addEventListener("click", () => {
     refresh(true);

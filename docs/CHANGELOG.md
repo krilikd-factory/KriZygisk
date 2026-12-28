@@ -1,5 +1,16 @@
 # KriZygisk
 
+## v4.9.4
+
+- 🟢 After updating over an already-running KriZygisk, the WebUI apply banner and the module card now say it stays active on the previous version and that a quick Android restart (or a reboot) applies the update when convenient — no misleading "reboot required" while protection is in fact live.
+- 👆 Swipe left or right to move between the Overview, Settings, Device and Apps tabs (parity with AutoSystemBoost). Only decisive horizontal gestures count, so vertical scrolling is untouched.
+
+---
+
+- 🟢 После обновления поверх уже работающего KriZygisk баннер применения в WebUI и карточка модуля теперь пишут, что он остаётся активен на прошлой версии, а быстрый перезапуск Android (или перезагрузка) применит обновление когда удобно — без ложного «требуется перезагрузка», пока защита на деле работает.
+- 👆 Свайп влево/вправо листает между вкладками «Обзор», «Настройки», «Устройство» и «Приложения» (как в AutoSystemBoost). Засчитываются только уверенные горизонтальные жесты, поэтому вертикальная прокрутка не страдает.
+
+---
 ## v4.9.3
 
 - 🧮 The `/proc/maps` parser reads the inode field as a 64-bit unsigned integer, so a large inode is no longer truncated on the 32-bit ABIs (armeabi-v7a, x86). No change on 64-bit.

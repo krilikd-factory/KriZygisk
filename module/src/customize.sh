@@ -459,7 +459,7 @@ elif [ "$KSU" ] && [ -d "/data/adb/modules/$MODID" ] && [ "$krz_self" = 1 ]; the
   touch "$MODPATH/.hot_upgrade"
   # The running (old) monitor leaves a newer module.prop alone, so the card says it here. The
   # block names Monitor: the new monitor's parser strips it at its first start.
-  sed -i "s/^description=.*/description=[🔄 KriZygisk · 🛰️ Monitor ⏳ · $(krz_t 'update installed, restart Android to apply' 'обновление установлено, перезапустите Android')]/" "$MODPATH/module.prop"
+  sed -i "s/^description=.*/description=[🟢 KriZygisk · 🛰️ Monitor ⏳ · $(krz_t 'active (previous build) — restart Android to apply the update' 'активно (прошлая сборка) — перезапусти Android, чтобы применить обновление')]/" "$MODPATH/module.prop"
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=hotinstall.sh
 fi
