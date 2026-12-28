@@ -1,14 +1,8 @@
 #!/bin/sh
-# Rebuilds /banner.png from banner.svg: Chromium render, then a 192-colour palette with
-# Floyd-Steinberg dithering and no metadata (PIL). usage: sh docs/banner/render.sh
+# Rebuilds /banner.png from banner.svg: Chromium render, then palette.py (256 colours; the mark and the
+# coloured base pairs are small, so they are counted again). usage: sh docs/banner/render.sh
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd); OUT="$HERE/../../banner.png"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 node "$HERE/render.js" "$HERE/banner.svg" "$T/rgb.png"
-python3 -I - "$T/rgb.png" "$OUT" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert("RGB")
-q = im.quantize(colors=192, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG)
-q.save(sys.argv[2], optimize=True)
-PY
+python3 -I "$HERE/palette.py" "$T/rgb.png" "$OUT" 1283,304,190,214 "#FFD166" "#FF658D" "#63CFFF" "#C38AFF"
 ls -l "$OUT"

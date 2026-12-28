@@ -1,37 +1,59 @@
 #!/usr/bin/env python3
-"""Writes banner.svg (the source of /banner.png). The name and the icon keep the size and the
-horizontal place they had on the first cover (1672x941: name x 538-1218, icon 1272-1521, 250 px);
-DY moves the icon down, DY_NAME the name. The double helix is generated here: two strands half a turn apart,
-rungs between them, the strand in front drawn brighter.
-usage: python3 docs/banner/build_svg.py [DY [DY_NAME]] > docs/banner/banner.svg
+"""Writes banner.svg (the source of /banner.png, the module card cover). KernelSU Next draws it behind the
+whole card and crops it to the card's shape, so the name and the icon stand where the card has no text:
+the name to the right of the version and author lines, left of the switch and above the update URL; the
+icon under the switch, right of the URL and above the description. preview.js checks that on every shape
+of the owner's card (developer lines on; folded and open). At alpha 0.18 only broad, light shapes are left of
+the picture, so on the card the letters are wide and near white, a lit aura and rays stand behind the icon,
+and the helix is heavier than on the GitHub banner. The double helix is generated here: two strands half a turn apart, rungs between
+them, the strand in front drawn brighter.
+usage: python3 docs/banner/build_svg.py > docs/banner/banner.svg
 
 --github writes the GitHub README banner instead (docs/banner/github.svg, rendered to
 docs/assets/banner-github.png): not the module card, so nothing has to clear card text. It is
 laid out like the ASB and KRILIKD banners: the name centred at the top with a subtitle under it,
 the icon in the middle of the helix, on a crossing of the strands.
 usage: python3 docs/banner/build_svg.py --github > docs/banner/github.svg"""
-import math, sys
+import math, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # python3 -I leaves it out
+from build_icon import HEXAGON, place
 GITHUB = "--github" in sys.argv or "--post" in sys.argv
 POST = "--post" in sys.argv     # Telegram release banner: the GitHub layout, helix and icon raised for the pills
-sys.argv = [a for a in sys.argv if a not in ("--github", "--post")]
 W, H = 1672, 941
-DY = int(sys.argv[1]) if len(sys.argv) > 1 else 140          # icon offset
-DY_NAME = int(sys.argv[2]) if len(sys.argv) > 2 else 55      # name offset
-# DY_NAME 55: on the owner's card (developer lines on, RU) the name then sits in the band
-# between the author line and the update URL, crossing only the short ID / version-code /
-# "update JSON:" lines left of it (measured on the owner's screenshot: card 1175x775 px, cover
-# scale 0.824). At 140 the URL lines ran through it.
-# Name: the first cover's width (x 538-1218), only taller. The owner asked for the same bottom
-# edge and twice the height, not a wider word: the letters are stretched vertically by
-# NAME_STRETCH around their bottom edge.
-NAME_STRETCH = float(sys.argv[3]) if len(sys.argv) > 3 else 2.0
-NAME_SIZE, NAME_SPACING, NAME_X = 156, -6, 532
-NAME_BOTTOM = 344 + DY_NAME                                # glyph bottom, unchanged
-NAME_BASE = NAME_BOTTOM - 32                               # baseline at 1x height
-NAME_W, NAME_H = 680, round(148 * NAME_STRETCH)
-NAME_RIGHT = 538 + NAME_W
-ICON_X, ICON_Y, ICON = 1272, 150 + DY, 250
-HY, AMP, PERIOD = (585 if POST else 690), 92, 420          # helix centre line, amplitude, length of one turn
+NAME_STRETCH = 1.5                                         # vertical only, around the baseline
+NAME_X, NAME_SIZE, NAME_SPACING = 676, 128, -4
+NAME_BASE, SUB_BASE, SUB_SIZE = 254, 346, 50               # baselines of the name and of the line under it
+NAME_W, NAME_TOP, NAME_H = 560, 108, 250                   # the box of both lines, for preview.js
+ICON_CX, ICON_CY, ICON_H = 1378, 411, 214                   # the mark: centre and height of its hexagon
+ICON_W = round(ICON_H * HEXAGON[0] / HEXAGON[1])
+ICON_X, ICON_Y = ICON_CX - ICON_W // 2, ICON_CY - ICON_H // 2    # its box, for preview.js
+HY, AMP, PERIOD = (585 if POST else 690 if GITHUB else 780), 92, 420   # helix centre line (the card: under the description), amplitude, length of one turn
+
+RUNG, GLOW, BACK, FRONT = (5, 14, 8, 9) if GITHUB else (8, 22, 13, 15)        # line widths of the helix
+BACK_COLOUR = "#17A57A" if GITHUB else "#2BC796"
+
+PAIRS = (("#FFD166", "#FF658D"), ("#63CFFF", "#C38AFF"))   # base pairs, in the colours of the lights of ASB's saucer
+
+def pairs():
+    """Coloured base pairs where the strands are far apart: the only colour of the card besides the emerald."""
+    out = []
+    for i in range(0 if GITHUB else 2 * W // PERIOD + 1):
+        for k, dx in ((0, -21), (1, 21)):
+            x = (i + .5) * PERIOD / 2 + dx
+            y = AMP * math.sin(2 * math.pi * x / PERIOD)
+            up, down = PAIRS[(i + k) % 2]
+            y = abs(y) - 14
+            out.append(f'<path d="M{x:.0f} {HY - y:.1f} V{HY - 5}" stroke="{up}"/><path d="M{x:.0f} {HY + 5} V{HY + y:.1f}" stroke="{down}"/>')
+    return f'\n  <g stroke-width="13" stroke-linecap="round">{"".join(out)}</g>' if out else ''
+
+def rays():
+    """Light from the icon over the whole card."""
+    if GITHUB:
+        return ''
+    cx, cy = ICON_CX, ICON_CY
+    lines = ''.join(f'<path d="M{cx:.0f} {cy:.0f} L{cx + math.cos(a) * 1900:.0f} {cy + math.sin(a) * 1900:.0f}" stroke-opacity="{.07 + .06 * math.sin(i * 1.7):.3f}"/>'
+                    for i, a in ((i, 2 * math.pi * i / 64) for i in range(64)))
+    return f'\n  <g stroke="#00F0B4" stroke-width="2.5">{lines}</g>'
 
 def strand(phase, x0=-40, x1=W + 40, step=6):
     pts = []
@@ -53,10 +75,10 @@ def rungs(spacing=21):
     return '\n    '.join(out)
 
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">
-  <!-- KriZygisk module card cover; generated by build_svg.py (DY={DY}, DY_NAME={DY_NAME}), rendered to /banner.png by
-       render.sh. KernelSU Next draws it behind the whole card (ContentScale.Crop, alpha 0.18,
-       fade to the bottom). Name and icon keep the first cover's size and place, lowered by DY_NAME / DY.
-       zones (read by preview.js): name={NAME_RIGHT - NAME_W},{NAME_BOTTOM - NAME_H},{NAME_W},{NAME_H} icon={ICON_X},{ICON_Y},{ICON},{ICON} -->
+  <!-- KriZygisk module card cover; generated by build_svg.py, rendered to /banner.png by render.sh. KernelSU Next
+       draws it behind the whole card (ContentScale.Crop, alpha 0.18, fade to the bottom); the name and
+       the icon stand clear of the card's text.
+       zones (read by preview.js): name={NAME_X},{NAME_TOP},{NAME_W},{NAME_H} icon={ICON_X},{ICON_Y},{ICON_W},{ICON_H} -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#020B08"/><stop offset=".55" stop-color="#05170F"/><stop offset="1" stop-color="#03100C"/>
@@ -65,7 +87,6 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewB
     <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#F2FFF9"/><stop offset=".6" stop-color="#C9FBE8"/><stop offset="1" stop-color="#4FE8B8"/>
     </linearGradient>
-    <linearGradient id="icon" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3EE6B0"/><stop offset="1" stop-color="#0FBF8C"/></linearGradient>
     <linearGradient id="strandA" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#1FC995" stop-opacity=".55"/><stop offset=".5" stop-color="#5FF0C2"/><stop offset="1" stop-color="#1FC995" stop-opacity=".55"/>
     </linearGradient>
@@ -85,36 +106,41 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewB
     </filter>
   </defs>
   <rect width="{W}" height="{H}" fill="url(#bg)"/>
-  <rect width="{W}" height="{H}" fill="url(#glow)"/>
+  <rect width="{W}" height="{H}" fill="url(#glow)"/>{rays()}
   <!-- Double helix: rungs, a soft glow under the strands, then the strands. -->
-  <g stroke="#3FDDAA" stroke-width="5" stroke-linecap="round">
+  <g stroke="#3FDDAA" stroke-width="{RUNG}" stroke-linecap="round">
     {rungs()}
   </g>
   <g fill="none" stroke-linecap="round" filter="url(#soft)" opacity=".55">
-    <path d="{strand(0)}" stroke="#2BD9A4" stroke-width="14"/>
-    <path d="{strand(math.pi)}" stroke="#2BD9A4" stroke-width="14"/>
+    <path d="{strand(0)}" stroke="#2BD9A4" stroke-width="{GLOW}"/>
+    <path d="{strand(math.pi)}" stroke="#2BD9A4" stroke-width="{GLOW}"/>
   </g>
   <g fill="none" stroke-linecap="round">
-    <path d="{strand(math.pi)}" stroke="#17A57A" stroke-width="8"/>
-    <path d="{strand(0)}" stroke="url(#strandA)" stroke-width="9"/>
-  </g>
+    <path d="{strand(math.pi)}" stroke="{BACK_COLOUR}" stroke-width="{BACK}"/>
+    <path d="{strand(0)}" stroke="url(#strandA)" stroke-width="{FRONT}"/>
+  </g>{pairs()}
   {{PARTS}}
 </svg>
 '''
-CARD_PARTS = f'''<g transform="translate(0 {NAME_BOTTOM}) scale(1 {NAME_STRETCH}) translate(0 -{NAME_BOTTOM})" font-family="Inter Display, Inter, sans-serif" font-weight="900" font-size="{NAME_SIZE}" letter-spacing="{NAME_SPACING}">
-    <text x="{NAME_X}" y="{NAME_BASE}" fill="#0A2A1F" fill-opacity=".35" filter="url(#glassShade)">KriZygisk</text>
-    <text id="name" x="{NAME_X}" y="{NAME_BASE}" fill="url(#glassBody)" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="1.6">KriZygisk</text>
-    <text x="{NAME_X}" y="{NAME_BASE}" fill="url(#glassHi)">KriZygisk</text>
+def card_line(text, base, size, spacing, stretch=1.0, length=''):
+    a = f'x="{NAME_X + NAME_W / 2:.0f}" y="{base}" font-size="{size}" letter-spacing="{spacing}"{length}'
+    return f'''<g transform="translate(0 {base}) scale(1 {stretch}) translate(0 -{base})">
+    <text {a} fill="#0A2A1F" fill-opacity=".35" filter="url(#glassShade)">{text}</text>
+    <text {a} fill="url(#cardGlass)" stroke="#FFFFFF" stroke-opacity=".75" stroke-width="1.6">{text}</text></g>'''
+
+CARD_PARTS = f'''<defs>
+    <linearGradient id="cardGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".45" stop-color="#EAFFF7"/><stop offset="1" stop-color="#35F0B4"/></linearGradient>
+    <radialGradient id="aura"><stop offset="0" stop-color="#2BFFC0" stop-opacity=".7"/><stop offset=".5" stop-color="#19E6A8" stop-opacity=".32"/><stop offset="1" stop-color="#19E6A8" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g font-family="Inter Display, Inter, sans-serif" font-weight="900" text-anchor="middle">
+    {card_line('KriZygisk', NAME_BASE, NAME_SIZE, NAME_SPACING, NAME_STRETCH)}
+    {card_line('for every root', SUB_BASE, SUB_SIZE, 3)}
   </g>
-  <g id="icon" transform="translate({ICON_X} {ICON_Y})">
-    <rect width="{ICON}" height="{ICON}" rx="56" fill="url(#icon)"/>
-    <g transform="translate({ICON / 2} {ICON / 2}) scale({ICON / 120 * 1.66:.3f}) translate(-32 -32)" fill="none" stroke="#02130E" stroke-width="5" stroke-linecap="round">
-      <path d="M21 10c0 14 22 11 22 22s-22 8-22 22"/><path d="M43 10c0 14-22 11-22 22s22 8 22 22"/><path d="M26 19.5h12"/><path d="M26 44.5h12"/>
-    </g>
-  </g>'''
+  <circle cx="{ICON_CX}" cy="{ICON_CY}" r="235" fill="url(#aura)"/>
+  <g id="icon">{place(ICON_CX, ICON_CY, ICON_H)}</g>'''
 
 # GitHub banner: name and subtitle centred on the vertical axis, icon on the helix crossing at x 840.
-GI, GX, GY = (220 if POST else 236), 840, HY
+GI, GX, GY = (268 if POST else 288), 840, HY      # height and centre of the hexagon
 TY1, TY2, TFS, SFS = (215, 290, 170, 40) if POST else (262, 352, 200, 46)
 GITHUB_PARTS = f'''<defs>
     <radialGradient id="halo"><stop offset="0" stop-color="#0E6B4D" stop-opacity=".75"/><stop offset=".6" stop-color="#05170F" stop-opacity=".85"/>
@@ -132,12 +158,6 @@ GITHUB_PARTS = f'''<defs>
   <circle cx="{GX}" cy="{GY}" r="{GI * .95:.0f}" fill="url(#halo)"/>
   <circle cx="{GX}" cy="{GY}" r="{GI * .78:.0f}" fill="none" stroke="#3EE6B0" stroke-opacity=".28" stroke-width="2"/>
   <circle cx="{GX}" cy="{GY}" r="{GI * .9:.0f}" fill="none" stroke="#3EE6B0" stroke-opacity=".14" stroke-width="2" stroke-dasharray="4 10"/>
-  <g transform="translate({GX - GI / 2} {GY - GI / 2})">
-    <rect width="{GI}" height="{GI}" rx="54" fill="#3EE6B0" opacity=".45" filter="url(#iconGlow)"/>
-    <rect width="{GI}" height="{GI}" rx="54" fill="url(#icon)" stroke="#B9FBE3" stroke-opacity=".55" stroke-width="2"/>
-    <rect x="8" y="6" width="{GI - 16}" height="{GI * .42:.0f}" rx="46" fill="url(#glassHi)" opacity=".5"/>
-    <g transform="translate({GI / 2} {GI / 2}) scale({GI / 120 * 1.66:.3f}) translate(-32 -32)" fill="none" stroke="#02130E" stroke-width="5" stroke-linecap="round">
-      <path d="M21 10c0 14 22 11 22 22s-22 8-22 22"/><path d="M43 10c0 14-22 11-22 22s22 8 22 22"/><path d="M26 19.5h12"/><path d="M26 44.5h12"/>
-    </g>
-  </g>'''
+  <circle cx="{GX}" cy="{GY}" r="{GI * .5:.0f}" fill="#3EE6B0" opacity=".4" filter="url(#iconGlow)"/>
+  <g>{place(GX, GY, GI)}</g>'''
 sys.stdout.write(svg.replace("{PARTS}", GITHUB_PARTS if GITHUB else CARD_PARTS))

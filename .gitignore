@@ -4,3 +4,4 @@
 build
 local.properties
 hook-deps.json
+__pycache__/

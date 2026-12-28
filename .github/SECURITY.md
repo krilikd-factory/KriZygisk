@@ -29,9 +29,11 @@ older releases are not patched.
 **What happens next.** You get an answer as soon as the report is read. A confirmed problem is
 fixed first, then described in the release notes, with credit if you want it.
 
-AutoSystemBoost and the KRILIKD Kernel have their own Security tabs:
-[AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/security) ·
-[KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security).
+The other KRILIKD projects have their own Security tabs:
+[KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security) ·
+[KriSUSFS](https://github.com/krilikd-factory/KriSUSFS/security) ·
+[KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY/security) ·
+[AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/security).
 
 ## 🇷🇺 Русский
 
@@ -59,6 +61,8 @@ WebUI), или через которую утекают личные данны�
 **Что дальше.** Ответ придёт, как только отчёт прочитан. Подтверждённая проблема сначала
 исправляется, потом описывается в заметках к выпуску — с упоминанием автора, если он этого хочет.
 
-У AutoSystemBoost и ядра KRILIKD свои вкладки Security:
-[AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/security) ·
-[KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security).
+У остальных проектов KRILIKD свои вкладки Security:
+[KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL/security) ·
+[KriSUSFS](https://github.com/krilikd-factory/KriSUSFS/security) ·
+[KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY/security) ·
+[AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost/security).
