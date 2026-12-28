@@ -12,6 +12,7 @@
   --on-accent:#FFFFFF;
   --accent-soft:#DDF4EC;
   --accent-text:#005E4B;
+  --gold:#b6862a;
   --good:#11713A;
   --good-bg:#E5F3EA;
   --warn:#A14A05;
@@ -56,6 +57,7 @@ html[data-theme="glass"] {
   --on-accent:#02130E;
   --accent-soft:#0A2A22;
   --accent-text:#5FF0C2;
+  --gold:#ffe9a8;
   --good:#72D898;
   --good-bg:#0D1F14;
   --warn:#F2B366;
@@ -188,6 +190,11 @@ svg {
   font-weight: 800;
   letter-spacing: -0.2px;
   line-height: 1.05;
+  /* House gradient emerald->gold, same as KRINTEGRITY / KriSUSFS brand names. */
+  background: linear-gradient(90deg, var(--accent), var(--gold));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 /* One line, cut with an ellipsis: shared by every single-line text (one rule saves bytes). */
