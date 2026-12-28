@@ -163,14 +163,14 @@ svg {
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
 .logo {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   flex: 0 0 auto;
 }
 
@@ -182,9 +182,12 @@ svg {
 
 .title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 700;
+  /* Fluid, same curve as KRINTEGRITY / KriSUSFS so the three brand names read at one scale:
+     floors at 13px (fits the narrowest phone), grows on wide screens (Fold, tablet). */
+  font-size: clamp(13px, 3.3vw, 24px);
+  font-weight: 800;
   letter-spacing: -0.2px;
+  line-height: 1.05;
 }
 
 /* One line, cut with an ellipsis: shared by every single-line text (one rule saves bytes). */
@@ -200,10 +203,10 @@ svg {
 }
 
 .icon-button {
-  width: 44px;
-  height: 44px;
+  width: 37px;
+  height: 37px;
   padding: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel);
   display: flex;
@@ -212,6 +215,8 @@ svg {
   cursor: pointer;
   flex: 0 0 auto;
 }
+
+.icon-button svg { width: 19px; height: 19px; }
 
 .icon-button:disabled {
   cursor: default;
@@ -1048,17 +1053,17 @@ html[data-theme="dark"] .tabbar {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   flex: 0 0 auto;
 }
 
 .theme-toggle {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, 34px);
-  height: 44px;
-  padding: 4px;
-  border-radius: 14px;
+  grid-template-columns: repeat(3, 27px);
+  height: 37px;
+  padding: 3px;
+  border-radius: 11px;
   border: 1px solid var(--line);
   background: var(--panel);
 }
@@ -1067,26 +1072,26 @@ html[data-theme="dark"] .tabbar {
 .theme-toggle::before {
   content: "";
   position: absolute;
-  top: 4px;
-  left: 4px;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  top: 3px;
+  left: 3px;
+  width: 27px;
+  height: 31px;
+  border-radius: 8px;
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
   transition: transform 0.25s var(--ease);
 }
-html[data-theme="light"] .theme-toggle::before { transform: translateX(34px); }
-html[data-theme="glass"] .theme-toggle::before { transform: translateX(68px); }
+html[data-theme="light"] .theme-toggle::before { transform: translateX(27px); }
+html[data-theme="glass"] .theme-toggle::before { transform: translateX(54px); }
 
 .theme-choice {
   position: relative;
   z-index: 1;
-  width: 34px;
-  height: 34px;
+  width: 27px;
+  height: 31px;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   display: flex;
@@ -1448,8 +1453,9 @@ main:has(> #view-overview:not([hidden])) { height: 100vh; }
 
 /* Language: a compact header button with the current code; the menu drops below it. */
 .lang-wrap { position: relative; flex: 0 0 auto; }
-.lang-button { width: auto; min-width: 44px; padding: 0 8px; gap: 4px; color: var(--text); font: inherit; font-size: 12px; font-weight: 700; }
-.lang-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.lang-button { padding: 0; gap: 0; color: var(--text); }
+.lang-button svg { display: none; }
+.lang-code { font-size: 13px; font-weight: 800; letter-spacing: .03em; }
 .lang-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -1492,22 +1498,18 @@ html[data-theme="glass"] .lang-menu { background: var(--glass-strong); border-co
 .header { gap: 8px; }
 .brand { flex: 1 1 auto; }
 .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 420px) {
-  .header-actions { gap: 6px; }
+/* Narrow phones (≤360px): shave only the cell / icon-button widths, exactly like
+   KRINTEGRITY / KriSUSFS — heights, logo and title curve stay on the base so the
+   three bars still read as one family at this width. */
+@media (max-width: 360px) {
+  .header-actions { gap: 4px; }
   .brand { gap: 8px; }
-  .logo { width: 36px; height: 36px; border-radius: 11px; }
-  .title { font-size: 17px; }
-  .theme-toggle { grid-template-columns: repeat(3, 30px); height: 40px; padding: 3px; border-radius: 13px; }
-  .theme-choice { width: 30px; height: 32px; }
-  .lang-button { min-width: 44px; padding: 0 6px; }
-  .lang-button svg { display: none; }
-  .theme-toggle::before { top: 3px; left: 3px; width: 30px; height: 32px; }
-  html[data-theme="light"] .theme-toggle::before { transform: translateX(30px); }
-  html[data-theme="glass"] .theme-toggle::before { transform: translateX(60px); }
-}
-@media (max-width: 380px) {
-  /* The narrowest phones: the title needs the logo's room; the logo stays in the tab icon. */
-  .logo { display: none; }
+  .icon-button { width: 35px; height: 35px; }
+  .theme-toggle { grid-template-columns: repeat(3, 25px); }
+  .theme-choice { width: 25px; }
+  .theme-toggle::before { width: 25px; }
+  html[data-theme="light"] .theme-toggle::before { transform: translateX(25px); }
+  html[data-theme="glass"] .theme-toggle::before { transform: translateX(50px); }
 }
 /* Apps page: the All / Excluded filter as dark as the cards (owner 03.12: every card one shade). */
 html[data-theme="dark"] #app-filter { background: #06080A; box-shadow: inset 0 0 0 1px var(--line); }
