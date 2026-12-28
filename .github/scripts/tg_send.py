@@ -3,7 +3,8 @@
 private chat). Runs on the GitHub Actions runner, where the network is open — this
 is how KriZygisk reaches Telegram, since the cloud build sandbox cannot.
 
-A Telegram error warns but never fails the workflow. Nothing is sent without a token.
+A transient Telegram error warns; a permanent one (a bad or forbidden chat) fails the step,
+so a misconfigured target is not mistaken for a delivery. Nothing is sent without a token.
 
 usage: tg_send.py <zip> <version>
 env:
@@ -70,6 +71,7 @@ def main():
     resp = {}
     desc = "error"
     delivered = False
+    permanent = False
     for attempt in range(1, 5):
         try:
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=360)
@@ -87,6 +89,7 @@ def main():
             desc = resp.get("description") or "error"
             code = resp.get("error_code")
             if isinstance(code, int) and 400 <= code < 500 and code != 429:
+                permanent = True
                 break  # permanent (bad chat / forbidden / bad request): do not retry
         if attempt < 4:
             wait = attempt * 3  # 3s, 6s, 9s
@@ -100,8 +103,14 @@ def main():
     if delivered:
         where = chat + (" (topic " + topic + ")" if topic else "")
         print("TG: delivered to", where)
-    else:
-        print("TG: not sent -", desc)
+        return 0
+    # Not delivered. A permanent config error (a bad or forbidden chat, a bad request) is the
+    # operator's to fix, so make it loud and fail this delivery step; a transient outage
+    # (network / 5xx / 429 after retries) only warns, so a Telegram hiccup never fails a build.
+    if permanent:
+        print("::error::TG: not sent -", desc)
+        return 1
+    print("::warning::TG: not sent -", desc)
     return 0
 
 
