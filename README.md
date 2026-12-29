@@ -141,6 +141,8 @@ At every install the installer also removes what removed Zygisk implementations 
 
 ## 🎛 WebUI
 
+<p align="center"><img src="docs/assets/webui-en.jpg" alt="KriZygisk WebUI: Overview, Settings, Device and Apps, sample data" width="100%"></p>
+
 - **Overview.** Monitor, Zygote and daemon state and KriZygisk's own memory use; the modules labelled `Zygisk` / `ZN` with targets, companions, state and cost. Tap a module to choose the apps it runs in. After an update it offers **Apply**; in safe mode, **Try again**.
 - **Settings.** PLT hook engine, DenyList mode, anonymous memory, custom linker, Release init after boot and crash protection.
 - **Device.** ROM, kernel, ABI, hiding mode and the ASB module (version and state, read only); log to dmesg; *Save report to Downloads* and the 10-second check; the median app start time and how many sampled starts skipped the daemon; the `config.prop` watcher.
