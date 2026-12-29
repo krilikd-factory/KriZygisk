@@ -195,7 +195,6 @@ jobs:
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          TG_THREAD_ID: ${{ secrets.TG_THREAD_ID }}
           RELEASE_ZIP: ${{ steps.prepare_artifacts.outputs.RELEASE_ZIP }}
           DEBUG_ZIP: ${{ steps.prepare_artifacts.outputs.DEBUG_ZIP }}
           TITLE: KriZygisk
@@ -275,10 +274,9 @@ jobs:
             --form-string "caption=${CAPTION}"
           )
 
-          if [ -n "${TG_THREAD_ID:-}" ]; then
-            CURL_ARGS+=(--form "message_thread_id=${TG_THREAD_ID}")
-          fi
-
+          # CI artifacts go to the owner's DM (TG_CHAT_ID); a private chat has no forum
+          # topics, so no message_thread_id here — the topic belongs to the group release
+          # workflow (telegram-release.yml), which posts to the @KRILIKD Zygisk thread.
           send() {
             response=$(curl "$@") || { echo "::error::Telegram did not answer"; exit 1; }
             if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$response"; then
@@ -299,7 +297,6 @@ jobs:
               --form "parse_mode=HTML"
               --form-string "caption=<b>${SAFE_TITLE} debug</b>${NL}Run: #ci_${VERSION}"
             )
-            [ -n "${TG_THREAD_ID:-}" ] && DEBUG_ARGS+=(--form "message_thread_id=${TG_THREAD_ID}")
             echo "Uploading $(basename "$DEBUG_ZIP") to Telegram..."
             send "${DEBUG_ARGS[@]}"
           fi
