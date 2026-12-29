@@ -111,13 +111,20 @@ jobs:
           CAPTION+="Zygisk для любого root · Zygisk for every root${NL}${NL}"
           CAPTION+="<a href=\"${url}\">Что нового · Release notes</a>"
 
-          resp=$(curl -sS --show-error --max-time 300 --retry 3 --retry-all-errors --retry-delay 5 \
-            --request POST "$api/sendDocument" \
-            --form "chat_id=${TG_GROUP}" \
-            --form "document=@${zip}" \
-            --form "parse_mode=HTML" \
-            --form "message_thread_id=${THREAD}" \
-            --form-string "caption=${CAPTION}" 2>"$RUNNER_TEMP/curlerr") \
+          # Diagnostics: prove the file curl is about to read is really there and readable.
+          echo "--- pre-send file check ---"; ls -la "$zip"; file "$zip" || true; curl --version | head -1
+
+          # Exactly the array form ci.yml uses to upload the same kind of ZIP (proven to work).
+          args=(
+            --silent --show-error
+            --request POST "$api/sendDocument"
+            --form "chat_id=${TG_GROUP}"
+            --form "document=@${zip}"
+            --form "parse_mode=HTML"
+            --form "message_thread_id=${THREAD}"
+            --form-string "caption=${CAPTION}"
+          )
+          resp=$(curl "${args[@]}" 2>"$RUNNER_TEMP/curlerr") \
             || { echo "::error::curl to sendDocument failed (exit $?): $(cat "$RUNNER_TEMP/curlerr" 2>/dev/null)"; exit 1; }
           if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
             # Telegram's own reason (Unauthorized, chat not found, thread not found, ...); it never
