@@ -7,6 +7,19 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.9.5
+
+**The WebUI now wears the KRILIKD FACTORY top bar — one emerald→gold header shared with KRINTEGRITY and KriSUSFS — and the Active modules list leads with the family's own modules. The loader hardening and delivery work since v4.9.1 is folded in.**
+
+- 🎨 One top bar for the whole family
+- 🗂️ Active modules — the family first
+- 🔄 Honest update status and tab swipe
+- 🔐 Loader hardening (folded from v4.9.2–v4.9.3)
+- 📦 Delivery
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.9.5.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.9.5)
+
 ## 🧬 KriZygisk v4.9.3
 
 **A small maintenance release: the /proc/maps parser reads the inode field as a 64-bit unsigned integer, so a large inode is no longer truncated on the 32-bit ABIs. No behaviour change on 64-bit.**
