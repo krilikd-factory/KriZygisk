@@ -1,8 +1,14 @@
 name: Telegram release
 run-name: Telegram release ${{ inputs.tag || 'latest' }}
 
-# Posts a published GitHub release's flashable ZIP into the KRILIKD FACTORY group's Zygisk
-# topic (t.me/KRILIKD/3425).
+# Posts a published GitHub release into the KRILIKD FACTORY group's Zygisk topic
+# (t.me/KRILIKD/3425) as a full announcement, not a bare file:
+#   1. the family banner with a rich caption (docs/TELEGRAM_RELEASE.txt, rendered to HTML) and an
+#      inline keyboard — release page, README, the sources at this tag, the Bugs topic, the bot;
+#   2. the flashable module ZIP itself with a short install caption.
+# If the caption template is missing or not about this tag, a short generic caption is used (with
+# a warning) so the post is never stale — and a missing banner degrades to the ZIP + caption, so
+# the release is always announced, never silently bare.
 #
 # IMPORTANT about chat/token: the TG_BOT_TOKEN/TG_CHAT_ID pair that ci.yml uses points at a
 # PRIVATE chat (the owner's DM), not the group — so posting a release through it never reaches
@@ -10,8 +16,7 @@ run-name: Telegram release ${{ inputs.tag || 'latest' }}
 # with the group bot (TELEGRAM_BOT_TOKEN), into the Zygisk forum topic by its thread id.
 #
 # It builds nothing: it downloads the assets already on the GitHub release, so the bytes in the
-# group are byte-for-byte the release assets (and carry the same build attestation). Download and
-# send live in one step so the ZIP is read by the same shell that fetched it.
+# group are byte-for-byte the release assets (and carry the same build attestation).
 #
 # Two ways to run it:
 #   - automatically, as the last job of release.yml after a new release is created (workflow_call);
@@ -56,8 +61,15 @@ jobs:
       ZYGISK_TOPIC_ID: "3425"
       GH_TOKEN: ${{ github.token }}
       TAG_IN: ${{ inputs.tag }}
+      # The banner and the caption template travel with the repository, so the post matches the
+      # code it ships; the renderer validates the template is about the tag being posted.
+      BANNER: docs/assets/banner-post.png
+      CAPTION_TEMPLATE: docs/TELEGRAM_RELEASE.txt
     steps:
-      - name: Download the release ZIP and post it to the Zygisk topic
+      - name: Check out the repository (banner, caption template, renderer)
+        uses: actions/checkout@v7
+
+      - name: Post the release to the Zygisk topic
         run: |
           set -euo pipefail
           if [ -z "$TG_TOKEN" ]; then
@@ -75,7 +87,7 @@ jobs:
             || { echo "::error::release $tag not found"; exit 1; }
 
           # Download only the flashable module ZIP (the .sha256 and attestation stay on the release
-          # page, which the caption links to). Retried; the file is used in this same step.
+          # page, which the buttons link to). Retried; the file is used in this same step.
           dir="$RUNNER_TEMP/rel"; rm -rf "$dir"; mkdir -p "$dir"
           got=0
           for attempt in 1 2 3 4; do
@@ -92,6 +104,7 @@ jobs:
           # Thread to post into: the TG_THREAD_ID secret when set, else the documented Zygisk topic.
           THREAD="${TG_THREAD_ID:-$ZYGISK_TOPIC_ID}"
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag"
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
 
           # Preflight: confirm the bot can see the group and that it is a forum supergroup (topics
           # only exist there). username/title/type are not secrets; this makes the destination
@@ -103,17 +116,67 @@ jobs:
             exit 1
           fi
 
-          # HTML-escape the only value that reaches the caption as text.
+          # The bot's own @username, for the "Ask the bot" button (the AI assistant answers there).
+          bot_user=$(jq -r '.result.username // ""' <<<"$(curl -sS --max-time 30 "$api/getMe")" 2>/dev/null || echo "")
+
+          # The rich caption from the owner's curated template; it must name this release's version,
+          # or the renderer fails and a short generic caption is used instead of stale text.
           esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
           SAFE_TAG=$(printf '%s' "$tag" | esc)
-          NL=$'\n'
-          CAPTION="<b>🧬 KriZygisk ${SAFE_TAG}</b>${NL}"
-          CAPTION+="Zygisk для любого root · Zygisk for every root${NL}${NL}"
-          CAPTION+="<a href=\"${url}\">Что нового · Release notes</a>"
+          if CAPTION=$(python3 -I .github/scripts/tg_release_caption.py "$CAPTION_TEMPLATE" --tag "$tag" 2>"$RUNNER_TEMP/caperr"); then
+            echo "Caption: rendered from $CAPTION_TEMPLATE ($(printf '%s' "$CAPTION" | wc -l) lines)"
+          else
+            echo "::warning::caption template not usable for $tag ($(cat "$RUNNER_TEMP/caperr" 2>/dev/null)); using a short generic caption"
+            CAPTION=$(printf '%s\n' \
+              "<b>🧬 KriZygisk ${SAFE_TAG}</b>" \
+              "Zygisk для любого root · Zygisk for every root" \
+              "" \
+              "<a href=\"${url}\">Что нового · Release notes</a>")
+          fi
 
-          # chat_id is @KRILIKD: it MUST go through --form-string, because a --form value that
-          # starts with @ makes curl try to upload a local file named "KRILIKD" (curl: (26)). Only
-          # the document is a real file upload (--form "...=@path"); every other field is literal.
+          # Inline keyboard: release page, README, the sources at this tag, the Bugs topic, the bot.
+          kb=$(jq -cn --arg rel "$url" --arg readme "$repo_url#readme" --arg src "$repo_url/tree/$tag" \
+                      --arg bugs "https://t.me/KRILIKD/3" --arg bot "${bot_user:+https://t.me/$bot_user}" '
+            {inline_keyboard: (
+              [[{text:"🚀 Релиз на GitHub", url:$rel}],
+               [{text:"📖 Описание", url:$readme}, {text:"🔗 Исходники", url:$src}]]
+              + [ [ {text:"🐞 Bugs", url:$bugs}]
+                  + (if $bot != "" then [{text:"🦉 Спросить бота", url:$bot}] else [] end) ]
+            )}')
+
+          # 1) The banner with the rich caption and the buttons — one announcement worth pinning.
+          banner_ok=0
+          if [ -f "$BANNER" ]; then
+            resp=$(curl --silent --show-error --max-time 300 --retry 3 --retry-all-errors --retry-delay 5 \
+              --request POST "$api/sendPhoto" \
+              --form-string "chat_id=${TG_GROUP}" \
+              --form "photo=@${BANNER}" \
+              --form-string "parse_mode=HTML" \
+              --form-string "message_thread_id=${THREAD}" \
+              --form-string "caption=${CAPTION}" \
+              --form-string "reply_markup=${kb}" \
+              2>"$RUNNER_TEMP/curlerr") \
+              || { echo "::error::curl to sendPhoto failed (exit $?): $(cat "$RUNNER_TEMP/curlerr" 2>/dev/null)"; exit 1; }
+            if jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
+              banner_ok=1
+              echo "Banner posted -> $(jq -r '.result | "thread=\(.message_thread_id // "General") message_id=\(.message_id)"' <<<"$resp")"
+            else
+              echo "::error::Telegram refused the banner: $(jq -r '"\(.error_code // "?") \(.description // "unreadable answer")"' <<<"$resp" 2>/dev/null || echo 'unreadable answer')"
+              exit 1
+            fi
+          else
+            echo "::warning::banner $BANNER not found; the ZIP post will carry the caption and buttons"
+          fi
+
+          # 2) The flashable ZIP with a short install caption. When no banner carried the rich
+          # caption/buttons, the ZIP takes them so the release is still a full post.
+          if [ "$banner_ok" = 1 ]; then
+            DOC_CAPTION=$(printf '%s\n' \
+              "<b>📦 KriZygisk ${SAFE_TAG}</b>" \
+              "Установка: root-менеджер → Модули → Установить из хранилища.")
+          else
+            DOC_CAPTION="$CAPTION"
+          fi
           args=(
             --silent --show-error --max-time 300 --retry 3 --retry-all-errors --retry-delay 5
             --request POST "$api/sendDocument"
@@ -121,15 +184,13 @@ jobs:
             --form "document=@${zip}"
             --form-string "parse_mode=HTML"
             --form-string "message_thread_id=${THREAD}"
-            --form-string "caption=${CAPTION}"
+            --form-string "caption=${DOC_CAPTION}"
           )
+          [ "$banner_ok" = 1 ] || args+=(--form-string "reply_markup=${kb}")
           resp=$(curl "${args[@]}" 2>"$RUNNER_TEMP/curlerr") \
             || { echo "::error::curl to sendDocument failed (exit $?): $(cat "$RUNNER_TEMP/curlerr" 2>/dev/null)"; exit 1; }
           if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
-            # Telegram's own reason (Unauthorized, chat not found, thread not found, ...); it never
-            # carries the token.
             echo "::error::Telegram refused the upload: $(jq -r '"\(.error_code // "?") \(.description // "unreadable answer")"' <<<"$resp" 2>/dev/null || echo 'unreadable answer')"
             exit 1
           fi
-          # Confirm where it actually landed (chat username/title + the topic it threaded into).
           echo "Posted KriZygisk $tag -> $(jq -r '.result | "chat=\(.chat.username // .chat.title // "?") thread=\(.message_thread_id // "General") message_id=\(.message_id)"' <<<"$resp")"
