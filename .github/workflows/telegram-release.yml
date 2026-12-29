@@ -1,0 +1,117 @@
+name: Telegram release
+run-name: Telegram release ${{ inputs.tag || 'latest' }}
+
+# Posts a published GitHub release's flashable ZIP into the KRILIKD FACTORY group's Zygisk
+# topic (t.me/KRILIKD/3425 — the same topic the CI test builds go to via TG_THREAD_ID).
+#
+# Why this is separate from the CI upload: ci.yml posts every green build of a branch; this
+# posts only a cut release, by tag, with a release caption that links to the notes. It does not
+# build anything — it downloads the assets already on the GitHub release, so the bytes in the
+# group are byte-for-byte the release assets (and carry the same build attestation).
+#
+# Two ways to run it:
+#   - automatically, as the last job of release.yml after a new release is created (workflow_call);
+#   - by hand from the Actions tab (workflow_dispatch), to (re)post any existing release by tag —
+#     this is how an already-published release that never reached the group gets there.
+#
+# Secrets (same family as ci.yml, already configured for the Zygisk topic):
+#   TG_BOT_TOKEN  - the bot token
+#   TG_CHAT_ID    - the KRILIKD FACTORY group (supergroup) id
+#   TG_THREAD_ID  - the Zygisk forum topic id (3425); omitted -> posted to the group's General
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to post (e.g. v4.9.5)'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to post to the Zygisk topic (blank = the latest release)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  # One post per tag at a time; a blank (latest) dispatch shares a lane of its own.
+  group: telegram-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+      TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      TG_THREAD_ID: ${{ secrets.TG_THREAD_ID }}
+      GH_TOKEN: ${{ github.token }}
+      TAG_IN: ${{ inputs.tag }}
+    steps:
+      - name: Resolve tag and download the release ZIP
+        id: dl
+        run: |
+          set -euo pipefail
+          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
+            echo "::warning::Telegram secrets not configured (TG_BOT_TOKEN / TG_CHAT_ID) — nothing sent"
+            echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          tag="$TAG_IN"
+          if [ -z "$tag" ]; then
+            tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          fi
+          [ -n "$tag" ] || { echo "::error::no release tag resolved"; exit 1; }
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || { echo "::error::release $tag not found"; exit 1; }
+          dir="$RUNNER_TEMP/rel"; mkdir -p "$dir"
+          # Only the flashable module ZIP; the .sha256 and attestation stay on the release page,
+          # which the caption links to.
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern '*-release.zip'
+          zip=$(find "$dir" -type f -name '*-release.zip' | head -n 1)
+          [ -n "$zip" ] || { echo "::error::no *-release.zip asset on $tag"; exit 1; }
+          {
+            echo "skip=0"
+            echo "tag=$tag"
+            echo "zip=$zip"
+            echo "url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Post the release to the Zygisk topic
+        if: steps.dl.outputs.skip == '0'
+        env:
+          TAG: ${{ steps.dl.outputs.tag }}
+          ZIP: ${{ steps.dl.outputs.zip }}
+          URL: ${{ steps.dl.outputs.url }}
+        run: |
+          set -euo pipefail
+          api="https://api.telegram.org/bot${TG_BOT_TOKEN}"
+          # HTML-escape the only value that reaches the caption as text.
+          esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+          SAFE_TAG=$(printf '%s' "$TAG" | esc)
+          NL=$'\n'
+          CAPTION="<b>🧬 KriZygisk ${SAFE_TAG}</b>${NL}"
+          CAPTION+="Zygisk для любого root · Zygisk for every root${NL}${NL}"
+          CAPTION+="<a href=\"${URL}\">Что нового · Release notes</a>"
+
+          args=(
+            --silent --show-error
+            --request POST "$api/sendDocument"
+            --form "chat_id=${TG_CHAT_ID}"
+            --form "document=@${ZIP}"
+            --form "parse_mode=HTML"
+            --form-string "caption=${CAPTION}"
+          )
+          [ -n "${TG_THREAD_ID:-}" ] && args+=(--form "message_thread_id=${TG_THREAD_ID}")
+
+          resp=$(curl "${args[@]}") || { echo "::error::Telegram did not answer"; exit 1; }
+          if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
+            # Telegram's own reason (Unauthorized, chat not found, ...); it never carries the token.
+            echo "::error::Telegram refused the upload: $(jq -r '"\(.error_code // "?") \(.description // "unreadable answer")"' <<<"$resp" 2>/dev/null || echo 'unreadable answer')"
+            exit 1
+          fi
+          echo "Posted KriZygisk $TAG to the Zygisk topic."

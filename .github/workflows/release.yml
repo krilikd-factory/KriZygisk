@@ -33,6 +33,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    outputs:
+      mode: ${{ steps.meta.outputs.mode }}
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -211,3 +214,15 @@ jobs:
               | jq -e '.ok' >/dev/null || { echo "::error::Telegram refused $(basename "$f")"; exit 1; }
           done
           echo "Forum posts delivered privately"
+
+  # After a new release is cut, post its flashable ZIP into the Zygisk topic of the KRILIKD
+  # FACTORY group — the same topic (t.me/KRILIKD/3425) the CI test builds go to. The reusable
+  # workflow downloads the just-published assets by tag, so the bytes in the group are the
+  # release's own. Only for a freshly created release; a notes_only refresh posts nothing.
+  telegram:
+    needs: release
+    if: needs.release.outputs.mode == 'create'
+    uses: ./.github/workflows/telegram-release.yml
+    secrets: inherit
+    with:
+      tag: ${{ needs.release.outputs.tag }}
