@@ -1511,7 +1511,7 @@ html[data-theme="glass"] .lang-menu { background: var(--glass-strong); border-co
 @media (max-width: 360px) {
   .header-actions { gap: 4px; }
   .brand { gap: 8px; }
-  .icon-button { width: 35px; height: 35px; }
+  .icon-button { width: 35px; }
   .theme-toggle { grid-template-columns: repeat(3, 25px); }
   .theme-choice { width: 25px; }
   .theme-toggle::before { width: 25px; }

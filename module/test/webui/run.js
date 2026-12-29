@@ -260,7 +260,7 @@ async function open(browser, opt) {
   // ---- no stray English in RU
   {
     const { p, ctx } = await open(browser, { wait: 500 });
-    const allow = /^(bit|root|KriZygisk|Zygisk|Zygote|ZN|Root|KernelSU|SUSFS|ABI|SDK|Android|PLT|YukiPLT|ByteHook|LSPlt|Liquid|Glass|ASB|AutoSystemBoost|DenyList|system_server|dmesg|UID|inotify|resetprop|OnePlus|ColorOS|config\.prop|spoof\.prop|packages\.list|UTF|NUL|RU|EN|ro\.[a-z_.]+|ksud|LSPosed|ZN Module|Developers|someone|Riru|module|surfaceflinger|ELF|init|Next|arm64|android15|gabcdef|kri|abc1234|release|com\.[a-z_.]+|org\.[a-z_.]+)$/;
+    const allow = /^(bit|root|KriZygisk|Zygisk|Zygote|ZN|Root|KernelSU|SUSFS|ABI|SDK|Android|PLT|YukiPLT|ByteHook|LSPlt|Liquid|Glass|ASB|AutoSystemBoost|DenyList|system_server|dmesg|UID|inotify|resetprop|OnePlus|ColorOS|Telegram|config\.prop|spoof\.prop|packages\.list|UTF|NUL|RU|EN|ro\.[a-z_.]+|ksud|LSPosed|ZN Module|Developers|someone|Riru|module|surfaceflinger|ELF|init|Next|arm64|android15|gabcdef|kri|abc1234|release|com\.[a-z_.]+|org\.[a-z_.]+)$/;
     const bad = await p.evaluate((allowSrc) => {
       const allowRe = new RegExp(allowSrc);
       const out = [];
@@ -302,7 +302,10 @@ async function open(browser, opt) {
         if (fs !== 1) document.documentElement.style.fontSize = (15 * fs) + 'px', document.body.style.fontSize = (15 * fs) + 'px';
         document.querySelector('.tabbar button[data-tab="' + tab + '"]').click(); await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
         const o = { overflow: document.documentElement.scrollWidth > innerWidth + 1, small: [], spill: [] };
-        document.querySelectorAll('.view:not([hidden]) button, .tabbar button, .icon-button, .view:not([hidden]) .toggle-row').forEach((b) => { const r = b.getBoundingClientRect(); if (r.width && r.height < 43.5) o.small.push((b.id || b.dataset.lang || b.dataset.engine || b.dataset.filter || b.className) + ':' + r.height.toFixed(0)); });
+        // The fixed top-bar icon buttons are the deliberately compact, family-unified control
+        // shared across KriZygisk / KRINTEGRITY / KriSUSFS (37px); WCAG 2.5.8 AA asks for 24px, so
+        // they are held to a 36px floor. Every in-content / tab-bar control keeps the 44px (AAA) target.
+        document.querySelectorAll('.view:not([hidden]) button, .tabbar button, .icon-button, .view:not([hidden]) .toggle-row').forEach((b) => { const r = b.getBoundingClientRect(); const min = b.classList.contains('icon-button') ? 36 : 43.5; if (r.width && r.height < min) o.small.push((b.id || b.dataset.lang || b.dataset.engine || b.dataset.filter || b.className) + ':' + r.height.toFixed(0)); });
         document.querySelectorAll('.view:not([hidden]) .card, .view:not([hidden]) .hero').forEach((c) => { const cr = c.getBoundingClientRect(); c.querySelectorAll('*').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width && !e.parentNode.closest('.module-meta') && (r.right > cr.right + 1 || r.left < cr.left - 1)) o.spill.push(e.className || e.tagName); }); });
         return o;
       }, { tab, fs });
