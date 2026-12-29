@@ -66,6 +66,7 @@ const PACKAGE_RE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/;
 const I18N = {
   ru: {
     language: "Язык",
+    brand_sub: "Зодчий зиготы",
     lang_failed: "Не удалось загрузить этот язык",
     tabs: "Разделы",
     tab_overview: "Обзор",
@@ -284,6 +285,7 @@ const I18N = {
   },
   en: {
     language: "Language",
+    brand_sub: "Zygote Architect",
     lang_failed: "Could not load this language",
     tabs: "Tabs",
     tab_overview: "Overview",
@@ -858,6 +860,36 @@ function t(key, vars) {
   return text;
 }
 
+// The brand name and the slogan fit the room beside the header controls, the same pattern as
+// KRINTEGRITY / KriSUSFS: each is sized on its own against the slot, the name capped at 17px so the
+// three bars read at one scale, the slogan at ~0.56x of it and never wider than the slot.
+function brandPerPx(element) {
+  const cs = getComputedStyle(element), probe = document.createElement("span");
+  probe.style.cssText = `position:absolute;left:-9999px;top:-9999px;white-space:nowrap;visibility:hidden;font-size:100px;font-weight:${cs.fontWeight};letter-spacing:${cs.letterSpacing};text-transform:${cs.textTransform};font-family:${cs.fontFamily}`;
+  probe.textContent = element.textContent;
+  document.body.appendChild(probe);
+  const perPx = probe.getBoundingClientRect().width / 100;
+  probe.remove();
+  return perPx;
+}
+function fitBrand() {
+  const name = document.querySelector(".title"), text = document.querySelector(".brand-text");
+  const actions = document.querySelector(".header-actions"), slogan = document.querySelector(".subtitle");
+  if (!name || !text || !actions) return;
+  const room = actions.getBoundingClientRect().left - text.getBoundingClientRect().left - 10;
+  const perPx = room >= 24 ? brandPerPx(name) : 0;
+  if (!perPx) return;
+  const size = Math.min(17, Math.max(11, Math.floor(room / perPx)));
+  name.style.fontSize = size + "px";
+  if (slogan && slogan.textContent.trim()) {
+    const sloganPerPx = brandPerPx(slogan);
+    let sub = Math.floor(size * 0.56);
+    if (sloganPerPx) sub = Math.min(sub, Math.floor(room / sloganPerPx));
+    slogan.style.fontSize = Math.min(14, Math.max(7, sub)) + "px";
+  }
+}
+addEventListener("resize", fitBrand);
+
 function applyTranslations() {
   document.documentElement.lang = currentLang;
   $$("[data-i18n]").forEach((element) => {
@@ -880,6 +912,7 @@ function applyTranslations() {
   updatePltEngineButtons();
   updateDenylistButtons();
   updateKernelHidingButtons();
+  fitBrand();
 
   renderOverview();
   renderApps();
@@ -1737,9 +1770,9 @@ function renderOverview() {
   tileSub("v-kernel").textContent = dash > 0 ? kernel.slice(dash + 1) : "";
   $("v-sdk").textContent = data.device_sdk || rom["ro.build.version.sdk"] || "-";
   $("v-abi").textContent = data.device_abi || rom["ro.product.cpu.abi"] || "-";
-  // The header keeps the root's release ("KSUN 3.4.2"); its build suffix stays on the Device tile.
-  $("v-subtitle").textContent = [shortVersion(data.version), rootText !== "-" ? shortVersion(rootText).replace(/[-:].*/, "") : ""]
-    .filter(Boolean).join(" · ") || "-";
+  // The header carries the house slogan like KRINTEGRITY / KriSUSFS (owner 29.12); the module's
+  // release moves to the Device page's line beside SDK and ABI, the root manager to the Root tile.
+  $("v-module").textContent = shortVersion(data.version) || "-";
 
   const monitor = normalizeStatus(data.monitor_status);
   const zygote = getAbiStatus(data, "zygote");
@@ -1873,7 +1906,7 @@ function renderFailure() {
   renderStatus("v-zygote", "unknown");
   renderStatus("v-daemon", "unknown");
   renderHero("unknown");
-  $("v-subtitle").textContent = "-";
+  $("v-module").textContent = "-";
   $("v-root").textContent = "-";
   $("v-kernel").textContent = "-";
   tileSub("v-root").textContent = tileSub("v-kernel").textContent = "";

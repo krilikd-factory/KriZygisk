@@ -188,8 +188,9 @@ svg {
      floors at 13px (fits the narrowest phone), grows on wide screens (Fold, tablet). */
   font-size: clamp(13px, 3.3vw, 24px);
   font-weight: 800;
-  letter-spacing: -0.2px;
+  letter-spacing: -0.01em;
   line-height: 1.05;
+  text-transform: uppercase;
   /* House gradient emerald->gold, same as KRINTEGRITY / KriSUSFS brand names. */
   background: linear-gradient(90deg, var(--accent), var(--gold));
   -webkit-background-clip: text;
@@ -204,8 +205,12 @@ svg {
   text-overflow: ellipsis;
 }
 
+/* The slogan under the name: the same scale, case and tracking as KRINTEGRITY / KriSUSFS. */
 .subtitle {
-  font-size: 12px;
+  margin-top: 3px;
+  font-size: clamp(8px, 1.9vw, 13px);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -299,6 +304,9 @@ svg {
   font-size: 13px;
   line-height: 1.3;
 }
+/* Device page: SDK · ABI · KriZygisk version stay one line; a narrow phone cuts the end. */
+#view-device .hero-head > div { max-width: 100%; }
+#view-device .hero-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .hero-rows {
   border-radius: 14px;
@@ -1160,7 +1168,10 @@ html[data-theme="glass"] {
 .logo {
   /* The module's mark, in every theme: enlarged, so the hexagon fills the tile. */
   background: url(icon.png) center / 112%;
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 30%, transparent);
+  /* Same frame as the KRINTEGRITY / KriSUSFS marks: a hairline edge, a faint gold inner line and a
+     tight glow under the tile instead of a halo around it. */
+  border: 1px solid var(--line);
+  box-shadow: inset 0 0 0 1px rgba(255, 233, 168, 0.12), 0 6px 16px -10px rgba(62, 230, 176, 0.6);
 }
 
 .segmented button[aria-pressed="true"],
