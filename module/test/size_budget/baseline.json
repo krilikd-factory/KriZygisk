@@ -28,15 +28,15 @@
   "webroot/locales/id.js": 5550,
   "webroot/locales/it.js": 5668,
   "webroot/locales/ja.js": 7800,
-  "webroot/locales/ko.js": 6212,
+  "webroot/locales/ko.js": 6247,
   "webroot/locales/pt.js": 5703,
   "webroot/locales/tr.js": 5753,
-  "webroot/locales/uk.js": 9047,
+  "webroot/locales/uk.js": 9081,
   "webroot/locales/vi.js": 7133,
   "webroot/locales/zh-Hans.js": 5172,
   "webroot/locales/zh-Hant.js": 5306,
-  "webroot/script.js": 57956,
-  "webroot/style.css": 28134
+  "webroot/script.js": 58106,
+  "webroot/style.css": 28122
  },
  "armeabi-v7a": {
   "action.sh": 75,
@@ -67,15 +67,15 @@
   "webroot/locales/id.js": 5550,
   "webroot/locales/it.js": 5668,
   "webroot/locales/ja.js": 7800,
-  "webroot/locales/ko.js": 6212,
+  "webroot/locales/ko.js": 6247,
   "webroot/locales/pt.js": 5703,
   "webroot/locales/tr.js": 5753,
-  "webroot/locales/uk.js": 9047,
+  "webroot/locales/uk.js": 9081,
   "webroot/locales/vi.js": 7133,
   "webroot/locales/zh-Hans.js": 5172,
   "webroot/locales/zh-Hant.js": 5306,
-  "webroot/script.js": 57956,
-  "webroot/style.css": 28134
+  "webroot/script.js": 58106,
+  "webroot/style.css": 28122
  },
  "riscv64": {
   "action.sh": 75,
@@ -106,15 +106,15 @@
   "webroot/locales/id.js": 5550,
   "webroot/locales/it.js": 5668,
   "webroot/locales/ja.js": 7800,
-  "webroot/locales/ko.js": 6212,
+  "webroot/locales/ko.js": 6247,
   "webroot/locales/pt.js": 5703,
   "webroot/locales/tr.js": 5753,
-  "webroot/locales/uk.js": 9047,
+  "webroot/locales/uk.js": 9081,
   "webroot/locales/vi.js": 7133,
   "webroot/locales/zh-Hans.js": 5172,
   "webroot/locales/zh-Hant.js": 5306,
-  "webroot/script.js": 57956,
-  "webroot/style.css": 28134
+  "webroot/script.js": 58106,
+  "webroot/style.css": 28122
  },
  "x86_64": {
   "action.sh": 75,
@@ -145,14 +145,14 @@
   "webroot/locales/id.js": 5550,
   "webroot/locales/it.js": 5668,
   "webroot/locales/ja.js": 7800,
-  "webroot/locales/ko.js": 6212,
+  "webroot/locales/ko.js": 6247,
   "webroot/locales/pt.js": 5703,
   "webroot/locales/tr.js": 5753,
-  "webroot/locales/uk.js": 9047,
+  "webroot/locales/uk.js": 9081,
   "webroot/locales/vi.js": 7133,
   "webroot/locales/zh-Hans.js": 5172,
   "webroot/locales/zh-Hant.js": 5306,
-  "webroot/script.js": 57956,
-  "webroot/style.css": 28134
+  "webroot/script.js": 58106,
+  "webroot/style.css": 28122
  }
 }
