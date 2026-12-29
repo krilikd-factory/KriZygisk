@@ -10,7 +10,8 @@ run-name: Telegram release ${{ inputs.tag || 'latest' }}
 # with the group bot (TELEGRAM_BOT_TOKEN), into the Zygisk forum topic by its thread id.
 #
 # It builds nothing: it downloads the assets already on the GitHub release, so the bytes in the
-# group are byte-for-byte the release assets (and carry the same build attestation).
+# group are byte-for-byte the release assets (and carry the same build attestation). Download and
+# send live in one step so the ZIP is read by the same shell that fetched it.
 #
 # Two ways to run it:
 #   - automatically, as the last job of release.yml after a new release is created (workflow_call);
@@ -56,14 +57,15 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG_IN: ${{ inputs.tag }}
     steps:
-      - name: Resolve tag and download the release ZIP
-        id: dl
+      - name: Download the release ZIP and post it to the Zygisk topic
         run: |
           set -euo pipefail
           if [ -z "$TG_TOKEN" ]; then
             echo "::warning::no bot token (TELEGRAM_BOT_TOKEN / KRILIKD_TG_TOKEN / TG_BOT_TOKEN) — nothing sent"
-            echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0
+            exit 0
           fi
+
+          # Resolve the tag (blank input = latest release).
           tag="$TAG_IN"
           if [ -z "$tag" ]; then
             tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
@@ -71,35 +73,30 @@ jobs:
           [ -n "$tag" ] || { echo "::error::no release tag resolved"; exit 1; }
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || { echo "::error::release $tag not found"; exit 1; }
-          dir="$RUNNER_TEMP/rel"; mkdir -p "$dir"
-          # Only the flashable module ZIP; the .sha256 and attestation stay on the release page,
-          # which the caption links to.
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern '*-release.zip'
-          zip=$(find "$dir" -type f -name '*-release.zip' | head -n 1)
-          [ -n "$zip" ] || { echo "::error::no *-release.zip asset on $tag"; exit 1; }
-          {
-            echo "skip=0"
-            echo "tag=$tag"
-            echo "zip=$zip"
-            echo "url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag"
-          } >> "$GITHUB_OUTPUT"
 
-      - name: Post the release to the Zygisk topic
-        if: steps.dl.outputs.skip == '0'
-        env:
-          TAG: ${{ steps.dl.outputs.tag }}
-          ZIP: ${{ steps.dl.outputs.zip }}
-          URL: ${{ steps.dl.outputs.url }}
-        run: |
-          set -euo pipefail
+          # Download only the flashable module ZIP (the .sha256 and attestation stay on the release
+          # page, which the caption links to). Retried; the file is used in this same step.
+          dir="$RUNNER_TEMP/rel"; rm -rf "$dir"; mkdir -p "$dir"
+          got=0
+          for attempt in 1 2 3 4; do
+            if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+                 --pattern '*-release.zip' --clobber; then got=1; break; fi
+            echo "download attempt $attempt failed; retrying"; sleep $((attempt * 5))
+          done
+          [ "$got" = 1 ] || { echo "::error::could not download release assets for $tag"; exit 1; }
+          zip=$(find "$dir" -type f -name '*-release.zip' | head -n 1)
+          [ -n "$zip" ] && [ -s "$zip" ] || { echo "::error::no non-empty *-release.zip asset on $tag"; exit 1; }
+          echo "ZIP: $(basename "$zip") ($(stat -c%s "$zip") bytes)"
+
           api="https://api.telegram.org/bot${TG_TOKEN}"
           # Thread to post into: the TG_THREAD_ID secret when set, else the documented Zygisk topic.
           THREAD="${TG_THREAD_ID:-$ZYGISK_TOPIC_ID}"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag"
 
           # Preflight: confirm the bot can see the group and that it is a forum supergroup (topics
           # only exist there). username/title/type are not secrets; this makes the destination
           # visible in the run log.
-          chat=$(curl -sS --form-string "chat_id=$TG_GROUP" "$api/getChat") || true
+          chat=$(curl -sS --max-time 30 --form-string "chat_id=$TG_GROUP" "$api/getChat") || true
           echo "Target chat -> $(jq -r '.result | "type=\(.type) username=\(.username // "-") title=\(.title // "-")"' <<<"$chat" 2>/dev/null || echo 'unreadable') | thread=${THREAD}"
           if [ "$(jq -r '.result.type // ""' <<<"$chat" 2>/dev/null)" != supergroup ]; then
             echo "::error::$TG_GROUP is not a reachable forum supergroup for this bot ($(jq -r '"\(.error_code // "?") \(.description // "no getChat result")"' <<<"$chat" 2>/dev/null)). The bot must be a member of the group."
@@ -108,23 +105,20 @@ jobs:
 
           # HTML-escape the only value that reaches the caption as text.
           esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
-          SAFE_TAG=$(printf '%s' "$TAG" | esc)
+          SAFE_TAG=$(printf '%s' "$tag" | esc)
           NL=$'\n'
           CAPTION="<b>🧬 KriZygisk ${SAFE_TAG}</b>${NL}"
           CAPTION+="Zygisk для любого root · Zygisk for every root${NL}${NL}"
-          CAPTION+="<a href=\"${URL}\">Что нового · Release notes</a>"
+          CAPTION+="<a href=\"${url}\">Что нового · Release notes</a>"
 
-          args=(
-            --silent --show-error --max-time 180 --retry 3 --retry-all-errors --retry-delay 5
-            --request POST "$api/sendDocument"
-            --form "chat_id=${TG_GROUP}"
-            --form "document=@${ZIP}"
-            --form "parse_mode=HTML"
-            --form "message_thread_id=${THREAD}"
-            --form-string "caption=${CAPTION}"
-          )
-
-          resp=$(curl "${args[@]}" 2>"$RUNNER_TEMP/curlerr") || { echo "::error::curl to sendDocument failed (exit $?): $(cat "$RUNNER_TEMP/curlerr" 2>/dev/null)"; exit 1; }
+          resp=$(curl -sS --show-error --max-time 300 --retry 3 --retry-all-errors --retry-delay 5 \
+            --request POST "$api/sendDocument" \
+            --form "chat_id=${TG_GROUP}" \
+            --form "document=@${zip}" \
+            --form "parse_mode=HTML" \
+            --form "message_thread_id=${THREAD}" \
+            --form-string "caption=${CAPTION}" 2>"$RUNNER_TEMP/curlerr") \
+            || { echo "::error::curl to sendDocument failed (exit $?): $(cat "$RUNNER_TEMP/curlerr" 2>/dev/null)"; exit 1; }
           if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
             # Telegram's own reason (Unauthorized, chat not found, thread not found, ...); it never
             # carries the token.
@@ -132,4 +126,4 @@ jobs:
             exit 1
           fi
           # Confirm where it actually landed (chat username/title + the topic it threaded into).
-          echo "Posted KriZygisk $TAG -> $(jq -r '.result | "chat=\(.chat.username // .chat.title // "?") thread=\(.message_thread_id // "General") message_id=\(.message_id)"' <<<"$resp")"
+          echo "Posted KriZygisk $tag -> $(jq -r '.result | "chat=\(.chat.username // .chat.title // "?") thread=\(.message_thread_id // "General") message_id=\(.message_id)"' <<<"$resp")"
