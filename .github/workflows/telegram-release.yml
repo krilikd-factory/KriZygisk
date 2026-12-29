@@ -50,6 +50,10 @@ jobs:
       TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
       TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
       TG_THREAD_ID: ${{ secrets.TG_THREAD_ID }}
+      # The Zygisk forum topic of the KRILIKD FACTORY group (t.me/KRILIKD/3425). Used when the
+      # TG_THREAD_ID secret is not set — which it is not here, so without this the post would land
+      # in the group's General topic instead of Zygisk.
+      ZYGISK_TOPIC_ID: "3425"
       GH_TOKEN: ${{ github.token }}
       TAG_IN: ${{ inputs.tag }}
     steps:
@@ -90,6 +94,16 @@ jobs:
         run: |
           set -euo pipefail
           api="https://api.telegram.org/bot${TG_BOT_TOKEN}"
+          # Thread to post into: the TG_THREAD_ID secret when set, else the Zygisk topic 3425.
+          THREAD="${TG_THREAD_ID:-$ZYGISK_TOPIC_ID}"
+
+          # Preflight: show which chat TG_CHAT_ID resolves to (username/title/type are not secrets;
+          # the numeric id is masked). This makes "where did it go" visible in the run log.
+          chat=$(curl -sS --form-string "chat_id=$TG_CHAT_ID" "$api/getChat") || true
+          echo "Target chat -> $(jq -r '.result | "type=\(.type) username=\(.username // "-") title=\(.title // "-")"' <<<"$chat" 2>/dev/null || echo 'unreadable') | thread=${THREAD}"
+          [ "$(jq -r '.result.type // ""' <<<"$chat" 2>/dev/null)" = supergroup ] \
+            || echo "::warning::TG_CHAT_ID is not a supergroup — a forum topic id only applies to a supergroup"
+
           # HTML-escape the only value that reaches the caption as text.
           esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
           SAFE_TAG=$(printf '%s' "$TAG" | esc)
@@ -106,7 +120,7 @@ jobs:
             --form "parse_mode=HTML"
             --form-string "caption=${CAPTION}"
           )
-          [ -n "${TG_THREAD_ID:-}" ] && args+=(--form "message_thread_id=${TG_THREAD_ID}")
+          [ -n "$THREAD" ] && args+=(--form "message_thread_id=${THREAD}")
 
           resp=$(curl "${args[@]}") || { echo "::error::Telegram did not answer"; exit 1; }
           if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
@@ -114,4 +128,5 @@ jobs:
             echo "::error::Telegram refused the upload: $(jq -r '"\(.error_code // "?") \(.description // "unreadable answer")"' <<<"$resp" 2>/dev/null || echo 'unreadable answer')"
             exit 1
           fi
-          echo "Posted KriZygisk $TAG to the Zygisk topic."
+          # Confirm where it actually landed (chat username/title + the topic it threaded into).
+          echo "Posted KriZygisk $TAG -> $(jq -r '.result | "chat=\(.chat.username // .chat.title // "?") thread=\(.message_thread_id // "General") message_id=\(.message_id)"' <<<"$resp")"
