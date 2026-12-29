@@ -2,22 +2,19 @@ name: Telegram release
 run-name: Telegram release ${{ inputs.tag || 'latest' }}
 
 # Posts a published GitHub release's flashable ZIP into the KRILIKD FACTORY group's Zygisk
-# topic (t.me/KRILIKD/3425 — the same topic the CI test builds go to via TG_THREAD_ID).
+# topic (t.me/KRILIKD/3425).
 #
-# Why this is separate from the CI upload: ci.yml posts every green build of a branch; this
-# posts only a cut release, by tag, with a release caption that links to the notes. It does not
-# build anything — it downloads the assets already on the GitHub release, so the bytes in the
+# IMPORTANT about chat/token: the TG_BOT_TOKEN/TG_CHAT_ID pair that ci.yml uses points at a
+# PRIVATE chat (the owner's DM), not the group — so posting a release through it never reaches
+# the group. Like the kernel repo, this workflow posts to the public group by its @username
+# with the group bot (TELEGRAM_BOT_TOKEN), into the Zygisk forum topic by its thread id.
+#
+# It builds nothing: it downloads the assets already on the GitHub release, so the bytes in the
 # group are byte-for-byte the release assets (and carry the same build attestation).
 #
 # Two ways to run it:
 #   - automatically, as the last job of release.yml after a new release is created (workflow_call);
-#   - by hand from the Actions tab (workflow_dispatch), to (re)post any existing release by tag —
-#     this is how an already-published release that never reached the group gets there.
-#
-# Secrets (same family as ci.yml, already configured for the Zygisk topic):
-#   TG_BOT_TOKEN  - the bot token
-#   TG_CHAT_ID    - the KRILIKD FACTORY group (supergroup) id
-#   TG_THREAD_ID  - the Zygisk forum topic id (3425); omitted -> posted to the group's General
+#   - by hand from the Actions tab (workflow_dispatch), to (re)post any existing release by tag.
 
 on:
   workflow_call:
@@ -47,12 +44,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-      TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      # The bot that is a member of the KRILIKD FACTORY group (same as the kernel repo). The
+      # DM-only TG_BOT_TOKEN that ci.yml uses is a last-resort fallback only.
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.KRILIKD_TG_TOKEN || secrets.TG_BOT_TOKEN }}
+      # The public group by @username, and the Zygisk forum topic by its thread id
+      # (t.me/KRILIKD/3425 — the number after /KRILIKD/ is the topic's thread id). The thread
+      # comes from the TG_THREAD_ID secret when set, else this documented default.
+      TG_GROUP: "@KRILIKD"
       TG_THREAD_ID: ${{ secrets.TG_THREAD_ID }}
-      # The Zygisk forum topic of the KRILIKD FACTORY group (t.me/KRILIKD/3425). Used when the
-      # TG_THREAD_ID secret is not set — which it is not here, so without this the post would land
-      # in the group's General topic instead of Zygisk.
       ZYGISK_TOPIC_ID: "3425"
       GH_TOKEN: ${{ github.token }}
       TAG_IN: ${{ inputs.tag }}
@@ -61,8 +60,8 @@ jobs:
         id: dl
         run: |
           set -euo pipefail
-          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
-            echo "::warning::Telegram secrets not configured (TG_BOT_TOKEN / TG_CHAT_ID) — nothing sent"
+          if [ -z "$TG_TOKEN" ]; then
+            echo "::warning::no bot token (TELEGRAM_BOT_TOKEN / KRILIKD_TG_TOKEN / TG_BOT_TOKEN) — nothing sent"
             echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0
           fi
           tag="$TAG_IN"
@@ -93,16 +92,19 @@ jobs:
           URL: ${{ steps.dl.outputs.url }}
         run: |
           set -euo pipefail
-          api="https://api.telegram.org/bot${TG_BOT_TOKEN}"
-          # Thread to post into: the TG_THREAD_ID secret when set, else the Zygisk topic 3425.
+          api="https://api.telegram.org/bot${TG_TOKEN}"
+          # Thread to post into: the TG_THREAD_ID secret when set, else the documented Zygisk topic.
           THREAD="${TG_THREAD_ID:-$ZYGISK_TOPIC_ID}"
 
-          # Preflight: show which chat TG_CHAT_ID resolves to (username/title/type are not secrets;
-          # the numeric id is masked). This makes "where did it go" visible in the run log.
-          chat=$(curl -sS --form-string "chat_id=$TG_CHAT_ID" "$api/getChat") || true
+          # Preflight: confirm the bot can see the group and that it is a forum supergroup (topics
+          # only exist there). username/title/type are not secrets; this makes the destination
+          # visible in the run log.
+          chat=$(curl -sS --form-string "chat_id=$TG_GROUP" "$api/getChat") || true
           echo "Target chat -> $(jq -r '.result | "type=\(.type) username=\(.username // "-") title=\(.title // "-")"' <<<"$chat" 2>/dev/null || echo 'unreadable') | thread=${THREAD}"
-          [ "$(jq -r '.result.type // ""' <<<"$chat" 2>/dev/null)" = supergroup ] \
-            || echo "::warning::TG_CHAT_ID is not a supergroup — a forum topic id only applies to a supergroup"
+          if [ "$(jq -r '.result.type // ""' <<<"$chat" 2>/dev/null)" != supergroup ]; then
+            echo "::error::$TG_GROUP is not a reachable forum supergroup for this bot ($(jq -r '"\(.error_code // "?") \(.description // "no getChat result")"' <<<"$chat" 2>/dev/null)). The bot must be a member of the group."
+            exit 1
+          fi
 
           # HTML-escape the only value that reaches the caption as text.
           esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
@@ -115,16 +117,17 @@ jobs:
           args=(
             --silent --show-error
             --request POST "$api/sendDocument"
-            --form "chat_id=${TG_CHAT_ID}"
+            --form "chat_id=${TG_GROUP}"
             --form "document=@${ZIP}"
             --form "parse_mode=HTML"
+            --form "message_thread_id=${THREAD}"
             --form-string "caption=${CAPTION}"
           )
-          [ -n "$THREAD" ] && args+=(--form "message_thread_id=${THREAD}")
 
           resp=$(curl "${args[@]}") || { echo "::error::Telegram did not answer"; exit 1; }
           if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
-            # Telegram's own reason (Unauthorized, chat not found, ...); it never carries the token.
+            # Telegram's own reason (Unauthorized, chat not found, thread not found, ...); it never
+            # carries the token.
             echo "::error::Telegram refused the upload: $(jq -r '"\(.error_code // "?") \(.description // "unreadable answer")"' <<<"$resp" 2>/dev/null || echo 'unreadable answer')"
             exit 1
           fi
