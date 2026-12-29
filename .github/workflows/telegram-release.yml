@@ -115,7 +115,7 @@ jobs:
           CAPTION+="<a href=\"${URL}\">Что нового · Release notes</a>"
 
           args=(
-            --silent --show-error
+            --silent --show-error --max-time 180 --retry 3 --retry-all-errors --retry-delay 5
             --request POST "$api/sendDocument"
             --form "chat_id=${TG_GROUP}"
             --form "document=@${ZIP}"
@@ -124,7 +124,7 @@ jobs:
             --form-string "caption=${CAPTION}"
           )
 
-          resp=$(curl "${args[@]}") || { echo "::error::Telegram did not answer"; exit 1; }
+          resp=$(curl "${args[@]}" 2>"$RUNNER_TEMP/curlerr") || { echo "::error::curl to sendDocument failed (exit $?): $(cat "$RUNNER_TEMP/curlerr" 2>/dev/null)"; exit 1; }
           if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
             # Telegram's own reason (Unauthorized, chat not found, thread not found, ...); it never
             # carries the token.
