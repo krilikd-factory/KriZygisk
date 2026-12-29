@@ -111,17 +111,16 @@ jobs:
           CAPTION+="Zygisk для любого root · Zygisk for every root${NL}${NL}"
           CAPTION+="<a href=\"${url}\">Что нового · Release notes</a>"
 
-          # Diagnostics: prove the file curl is about to read is really there and readable.
-          echo "--- pre-send file check ---"; ls -la "$zip"; file "$zip" || true; curl --version | head -1
-
-          # Exactly the array form ci.yml uses to upload the same kind of ZIP (proven to work).
+          # chat_id is @KRILIKD: it MUST go through --form-string, because a --form value that
+          # starts with @ makes curl try to upload a local file named "KRILIKD" (curl: (26)). Only
+          # the document is a real file upload (--form "...=@path"); every other field is literal.
           args=(
-            --silent --show-error
+            --silent --show-error --max-time 300 --retry 3 --retry-all-errors --retry-delay 5
             --request POST "$api/sendDocument"
-            --form "chat_id=${TG_GROUP}"
+            --form-string "chat_id=${TG_GROUP}"
             --form "document=@${zip}"
-            --form "parse_mode=HTML"
-            --form "message_thread_id=${THREAD}"
+            --form-string "parse_mode=HTML"
+            --form-string "message_thread_id=${THREAD}"
             --form-string "caption=${CAPTION}"
           )
           resp=$(curl "${args[@]}" 2>"$RUNNER_TEMP/curlerr") \
