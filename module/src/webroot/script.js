@@ -1229,6 +1229,11 @@ function moduleStateBadge(state) {
   return `<span class="badge ${cls}" data-state="${state}">${escapeHtml(t(`ms_${state}`))}</span>`;
 }
 
+// A module of the KRILIKD FACTORY family (KriZygisk, KRINTEGRITY, KriSUFS, AutoSystemBoost),
+// matched on id or name so the owner's own modules float to the top of the list.
+const KRILIKD_FAMILY_RE = /krilikd|krizygisk|krintegr|krisu|autosystemboost/i;
+const krilikdFamily = (m) => (KRILIKD_FAMILY_RE.test(m.id || "") || KRILIKD_FAMILY_RE.test(m.name || "")) ? 1 : 0;
+
 function renderModules(modules) {
   const list = $("module-list");
   // No snapshot (renderFailure) means no modules: neither is read then.
@@ -1250,7 +1255,9 @@ function renderModules(modules) {
   // Owner 15.12: two quiet lines a module. The name with one state badge; the flags, if any, on
   // their own wrapping line so none is cut; then ZN target, short version, ABIs, cost and memory;
   // the description on one line. The row opens the scope sheet, which shows all of it in full (moduleInfo).
-  list.innerHTML = modules.map((mod) => {
+  // KRILIKD FACTORY family first, then the rest in their existing order (sort is stable).
+  const ordered = [...modules].sort((a, b) => krilikdFamily(b) - krilikdFamily(a));
+  list.innerHTML = ordered.map((mod) => {
     const i = moduleInfo(mod, states, sc);
     const meta = [mod.type === "next" ? i.type : "", mod.version.split(" ")[0], (mod.abi || "").replace(" · arm32", "/32").replace(/ · /g, "/"), i.cost, i.mem];
     return `<article class="module" role="button" tabindex="0" data-mod="${escapeHtml(mod.id)}"><h3 class="module-name">${escapeHtml(mod.name.replace(/^[-.\s]+(?=\S)/, ""))}</h3>${i.state}${i.flags && `<p class="module-flags">${i.flags}</p>`}<p class="module-meta">${escapeHtml(meta.filter(Boolean).join(" · "))}</p>${mod.desc ? `<p class="module-desc">${escapeHtml(mod.desc)}</p>` : ""}</article>`;
