@@ -860,33 +860,20 @@ function t(key, vars) {
   return text;
 }
 
-// The brand name and the slogan fit the room beside the header controls, the same pattern as
-// KRINTEGRITY / KriSUSFS: each is sized on its own against the slot, the name capped at 17px so the
-// three bars read at one scale, the slogan at ~0.56x of it and never wider than the slot.
-function brandPerPx(element) {
-  const cs = getComputedStyle(element), probe = document.createElement("span");
-  probe.style.cssText = `position:absolute;left:-9999px;top:-9999px;white-space:nowrap;visibility:hidden;font-size:100px;font-weight:${cs.fontWeight};letter-spacing:${cs.letterSpacing};text-transform:${cs.textTransform};font-family:${cs.fontFamily}`;
-  probe.textContent = element.textContent;
-  document.body.appendChild(probe);
-  const perPx = probe.getBoundingClientRect().width / 100;
-  probe.remove();
-  return perPx;
-}
+// The brand name and the slogan fit the room beside the header controls, as in KRINTEGRITY /
+// KriSUSFS: each sized on its own against the slot, the name capped at 17px so the three bars read
+// at one scale, the slogan at ~0.56x of it and never wider than the slot.
 function fitBrand() {
-  const name = document.querySelector(".title"), text = document.querySelector(".brand-text");
-  const actions = document.querySelector(".header-actions"), slogan = document.querySelector(".subtitle");
-  if (!name || !text || !actions) return;
-  const room = actions.getBoundingClientRect().left - text.getBoundingClientRect().left - 10;
-  const perPx = room >= 24 ? brandPerPx(name) : 0;
-  if (!perPx) return;
-  const size = Math.min(17, Math.max(11, Math.floor(room / perPx)));
-  name.style.fontSize = size + "px";
-  if (slogan && slogan.textContent.trim()) {
-    const sloganPerPx = brandPerPx(slogan);
-    let sub = Math.floor(size * 0.56);
-    if (sloganPerPx) sub = Math.min(sub, Math.floor(room / sloganPerPx));
-    slogan.style.fontSize = Math.min(14, Math.max(7, sub)) + "px";
-  }
+  const [name, slogan] = $$(".title,.subtitle"), room = $$(".header-actions")[0].getBoundingClientRect().left - name.getBoundingClientRect().left - 10;
+  const fit = (el, max) => {
+    const probe = document.body.appendChild(el.cloneNode(true));
+    probe.style.cssText = "position:absolute;font-size:100px;width:auto;overflow:visible";
+    const size = Math.min(max, Math.floor(room * 100 / probe.offsetWidth));
+    probe.remove();
+    el.style.fontSize = Math.max(7, size) + "px";
+    return size;
+  };
+  if (room > 24) fit(slogan, Math.floor(fit(name, 17) * 0.56));
 }
 addEventListener("resize", fitBrand);
 
