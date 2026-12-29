@@ -223,7 +223,7 @@ hot() {  # krz_self -> output and the variables the manager reads
     ui_print() { echo "$1"; }; . ./hot.sh; echo "req=${MODULE_HOT_INSTALL_REQUEST:-} done=$krz_done"' 2>&1) || true
 }
 fresh; hot 1
-ok "hot update over KriZygisk: requested, marked, card says so" 'grep -q "^req=true" <<<"$out" && [ -f "$T/mp/.hot_upgrade" ] && grep -qx "description=\[🔄 KriZygisk · 🛰️ Monitor ⏳ · update installed, restart Android to apply\]" "$T/mp/module.prop" && grep -qx versionCode=9 "$T/mp/module.prop"'
+ok "hot update over KriZygisk: requested, marked, card says so" 'grep -q "^req=true" <<<"$out" && [ -f "$T/mp/.hot_upgrade" ] && grep -qx "description=\[🟢 KriZygisk · 🛰️ Monitor ⏳ · active (previous build) — restart Android to apply the update\]" "$T/mp/module.prop" && grep -qx versionCode=9 "$T/mp/module.prop"'
 hot 0
 ok "over another module with the same id: no hot install, card untouched" 'grep -q "^req= done=$" <<<"$out" && [ ! -e "$T/mp/.hot_upgrade" ] && grep -qx "description=" "$T/mp/module.prop"'
 
