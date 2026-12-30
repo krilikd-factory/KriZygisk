@@ -321,7 +321,7 @@ KriZygisk — Zygisk-провайдер, которого [AutoSystemBoost](http
 
 </details>
 
-Рекомендуемая связка на OnePlus: **KernelSU Next** + KriZygisk + ASB. APatch, Magisk и другие сборки KernelSU по-прежнему поддерживаются.
+Рекомендуемая связка на OnePlus: ядро KRILIKD с **SukiSU Nova** или **KernelSU Next** + KriZygisk + ASB. APatch, Magisk и другие сборки KernelSU по-прежнему поддерживаются.
 
 ## 🛠 Сборка
 

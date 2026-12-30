@@ -321,7 +321,7 @@ Rules for readers: a missing file means that component did not run (not an error
 
 </details>
 
-Recommended on OnePlus: **KernelSU Next** + KriZygisk + ASB. APatch, Magisk and other KernelSU builds remain supported.
+Recommended on OnePlus: KRILIKD Kernel with **SukiSU Nova** or **KernelSU Next** + KriZygisk + ASB. APatch, Magisk and other KernelSU builds remain supported.
 
 ## 🛠 Building
 
