@@ -1,6 +1,6 @@
 {
-  "version": "v4.9.5",
-  "versionCode": 986,
-  "zipUrl": "https://github.com/krilikd-factory/KriZygisk/releases/download/v4.9.5/KriZygisk-v4.9.5-986-33b2228-release.zip",
+  "version": "v4.9.7",
+  "versionCode": 1010,
+  "zipUrl": "https://github.com/krilikd-factory/KriZygisk/releases/download/v4.9.7/KriZygisk-v4.9.7-1010-41e820e-release.zip",
   "changelog": "https://raw.githubusercontent.com/krilikd-factory/KriZygisk/main/docs/CHANGELOG.md"
 }

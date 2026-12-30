@@ -17,6 +17,7 @@ GitHub release with the ZIP. The short list that root managers show is
 - 🧮 32-bit
 - 🧩 FinaSU recognises KriZygisk
 - 🏷️ The right manager name
+- 📦 Size
 - ✅ Tested
 
 [Full notes](docs/release-notes/v4.9.7.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.9.7)
