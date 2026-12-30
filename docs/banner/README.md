@@ -24,7 +24,7 @@ Material) has text or controls. The owner asked for that on 30.12.2026, with scr
 
 | | place on the 1672x941 cover | what is around it on the card |
 |---|---|---|
-| mark | hexagon 168x190 px, centred at x 930, y 288 | the author line on the left, the switch on the right, the description below |
+| mark | hexagon 149x168 px, centred at x 930, y 308 | the author line on the left, the switch on the right, the description below |
 | name and "for every root" | x 600-1160, y 573-760; baselines at y 680 and 750 | the two round buttons on the left, the delete button on the right, the description above |
 | double helix | centre line y 780, dimmed behind the name | under the buttons |
 
