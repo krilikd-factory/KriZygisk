@@ -25,8 +25,8 @@ Material) has text or controls. The owner asked for that on 30.12.2026, with scr
 | | place on the 1672x941 cover | what is around it on the card |
 |---|---|---|
 | mark | hexagon 149x168 px, centred at x 930, y 308 | the author line on the left, the switch on the right, the description below |
-| name and "for every root" | x 600-1160, y 573-760; baselines at y 680 and 750 | the two round buttons on the left, the delete button on the right, the description above |
-| double helix | centre line y 780, dimmed behind the name | under the buttons |
+| name and "for every root" | x 600-1160, y 562-722; baselines at y 650 and 712 | the two round buttons on the left, the delete button on the right, the description above |
+| double helix | centre line y 704, dimmed behind the name | behind and under the buttons |
 
 Under the veil only broad, light shapes are left of the picture. So the letters are near white, the mark
 stands in a lit aura with rays behind it, and the helix is heavier than on the GitHub banner, with coloured
