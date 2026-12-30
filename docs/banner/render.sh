@@ -4,5 +4,5 @@
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd); OUT="$HERE/../../banner.png"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 node "$HERE/render.js" "$HERE/banner.svg" "$T/rgb.png"
-python3 -I "$HERE/palette.py" "$T/rgb.png" "$OUT" 1283,304,190,214 "#FFD166" "#FF658D" "#63CFFF" "#C38AFF"
+python3 -I "$HERE/palette.py" "$T/rgb.png" "$OUT" 846,193,168,190 "#FFD166" "#FF658D" "#63CFFF" "#C38AFF"
 ls -l "$OUT"

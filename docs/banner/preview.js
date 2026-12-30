@@ -1,60 +1,56 @@
-// Card preview + safe-zone check for a module card cover. A PREVIEW of KernelSU Next's module card, not a
-// device render: ui/screen/Module.kt (banner behind the whole card, ContentScale.Crop, alpha 0.18, a fade to
-// the bottom, padding 22/18/22/12 dp, text column 80 % wide, description of up to 3 lines, label row, the
-// buttons only on an expanded card), sized to the owner's screenshot of 26.12.2026 (card 405 dp wide, font
-// x0.93, developer lines on: ID, version code, update JSON).
+// Card preview + safe-zone check for a module card cover. A PREVIEW of SukiSU Nova's module card, not a device
+// render: ui/screen/module/ModuleBanner.kt (cropped around the centre to the card's shape, a horizontal veil of
+// the card's colour, 92% / 78% / 45%), both looks of the manager, sized to the owner's screenshots of 30.12.2026
+// (1 unit = 1 px of a 918 px wide screen).
 // The name and icon boxes come from the "zones" comment of the cover's source; every overlap of them with text,
-// the switch, the labels or the buttons, and every cut by the crop, is listed (STRICT=1: exit 1 on any on the
-// owner's card).
+// the switch, the handle, the badge or the buttons, and every cut by the crop, is listed (STRICT=1: exit 1).
 // usage: node preview.js <banner.png> <out-dir> [zones-file [module.json]]
 //   zones-file   a file with "name=x,y,w,h icon=x,y,w,h" in cover px (default: banner.svg next to this script)
-//   module.json  { "name", "author", "version", "id", "code", "repo", "size", "desc": [short, ..., long] }
+//   module.json  { "name", "author", "version", "desc": [short, ..., long], "meta": true for a metamodule }
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
 const [png, out, zonesFile, modFile] = process.argv.slice(2);
 const src = fs.readFileSync(zonesFile || path.join(__dirname, 'banner.svg'), 'utf8');
 const zone = (k) => { const [x, y, w, h] = src.match(new RegExp('\\b' + k + '=(-?\\d+),(-?\\d+),(\\d+),(\\d+)')).slice(1).map(Number); return { x, y, w, h }; };
-const NAME = zone('name'), ICON = zone('icon'), W = 1672, H = 941;
-const M = modFile ? JSON.parse(fs.readFileSync(modFile, 'utf8')) : { name: '-<b>KriZygisk</b>', author: '<b>Dima_Krylov</b> 🌙', version: 'v4.9.1', id: 'krizygisk', code: '954', repo: 'KriZygisk', size: '766,33 KB',
+const ZONES = [zone('name'), zone('icon')], W = 1672, H = 941;
+const M = modFile ? JSON.parse(fs.readFileSync(modFile, 'utf8')) : { name: '-<b>KriZygisk</b>', author: '<b>Dima_Krylov</b> 🌙', version: 'v4.9.7',
   desc: ['[🟢 KriZygisk · 🛰 Monitor ✅ · 🧬 Zygote 64-bit ✅]'] };
-const CASES = [];
-for (const [width, scale] of [[405, 0.93], [360, 1], [412, 1.15]]) for (const dev of [true, false]) for (const open of [true, false]) M.desc.forEach((desc, d) => CASES.push({ width, scale, dev, open, desc, d }));
+// width, padding, top of the name, sizes of the three texts, gaps, buttons
+const LOOKS = {
+  miuix: { w: 865, pad: 35, top: 40, name: 34, line: 25, desc: 29, dl: 32, g1: 2, g2: 4, g3: 50, btn: 75, bw: 75, bg: 17, del: 217, end: 34, r: 36, veil: '0,28,14', sw: [622, 48, 105, 60], bar: [772, 72, 34, 14] },
+  material: { w: 848, pad: 39, top: 47, name: 34, line: 25, desc: 29, dl: 39, g1: 12, g2: 28, g3: 30, btn: 78, bw: 112, bg: 26, del: 204, end: 38, r: 40, veil: '0,46,24', sw: [616, 52, 111, 68], bar: [754, 78, 34, 16] },
+};
 (async () => {
-  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 460, height: 420 }, deviceScaleFactor: 2.9 });
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 1 });
   const img = 'data:image/png;base64,' + fs.readFileSync(png).toString('base64');
   fs.mkdirSync(out, { recursive: true }); let bad = 0;
-  await p.setContent('<body></body>');
-  for (const c of CASES) {
-    const f = (px) => (px * c.scale).toFixed(2), line = (t) => `<div class="t" style="font-size:${f(12)}px">${t}</div>`;
-    const btn = (r) => `<span class="k" style="width:53px;height:37px;border-radius:19px;background:#016b50;margin:5.5px 0;${r}"></span>`;
-    await p.evaluate((h) => { document.body.innerHTML = h; }, `<style>body{margin:0;background:#000;padding:14px;font-family:Roboto,"Inter",sans-serif}.t{line-height:${f(16)}px;overflow-wrap:anywhere}
-      .l{font-size:${f(10)}px;font-weight:600;line-height:15px;padding:0 4px;border-radius:3px;background:#016b50;color:#d8fff0;white-space:nowrap}.k{flex:none;display:block}</style>
-      <div id="card" style="position:relative;width:${c.width}px;border-radius:12px;overflow:hidden;background:#02140d;color:#84b5a0">
-        <div id="ban" style="position:absolute;inset:0;background:url(${img}) center/cover no-repeat;opacity:.18"></div>
-        <div style="position:absolute;inset:0;background:linear-gradient(rgba(1,8,5,0),rgba(1,8,5,.8))"></div>
-        <div style="position:relative;padding:18px 22px 12px">
-          <div style="display:flex;justify-content:space-between"><div style="width:80%">
-            <div class="t" style="font-size:${f(16)}px;font-weight:600;padding:3px 0 1px">${M.name}</div>${line('Версия: ' + M.version)}${line('Автор: ' + M.author)}
-            ${c.dev ? line('ID: ' + M.id) + line('Код версии: ' + M.code) + line(`Обновить Json: <br>https://raw.githubusercontent.com/krilikd-factory<br>/${M.repo}/main/update.json`) : ''}</div>
-            <span class="k" id="sw" style="width:53px;height:32px;margin-top:8px;border-radius:16px;background:#2fff9b"></span></div>
-          <div class="t" id="desc" style="margin-top:12px;font-size:${f(12)}px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${c.desc}</div>
-          <div style="display:flex;gap:6px;margin-top:8px"><span class="l" style="background:#2fff9b;color:#02140d">${M.size}</span><span class="l">WEB ИНТЕРФЕЙС</span><span class="l">ДЕЙСТВИЕ</span></div>
-          <div style="height:${c.open ? 12 : 2}px"></div>${c.open ? `<div style="display:flex">${btn('')}${btn('margin-left:17px')}${btn('margin-left:auto')}</div>` : ''}
-        </div></div>`);
+  for (const [look, L] of Object.entries(LOOKS)) for (const [d, desc] of M.desc.entries()) {
+    const badge = '<span class="k" style="display:inline-block;padding:3px 10px;border-radius:9px;background:#0a8a80;font-size:24px">META</span>';
+    const abs = ([x, y, w, h], c) => `<span class="k" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${h / 2}px;background:${c}"></span>`;
+    const btn = (w, m) => `<span class="k" style="width:${w}px;height:${L.btn}px;border-radius:${L.btn / 2}px;background:#036b3a;margin-left:${m}"></span>`;
+    await p.setContent(`<style>body{margin:0;padding:14px;background:#222;font-family:"Inter Display",Roboto,sans-serif;color:#c4f5cc}.t{white-space:nowrap}</style>
+      <div id="card" style="position:relative;width:${L.w}px;border-radius:${L.r}px;overflow:hidden;background:rgb(${L.veil})">
+      <div style="position:absolute;inset:0;background:url(${img}) center/cover no-repeat"></div>
+      <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(${L.veil},.92),rgba(${L.veil},.78),rgba(${L.veil},.45))"></div>
+      ${abs(L.sw, '#7cff7c')}${abs(L.bar, '#8fbf98')}
+      <div style="position:relative;padding:${L.top}px ${L.pad}px ${L.end}px"><div class="t" style="font-size:${L.name}px;line-height:38px"><span>${M.name}</span> ${M.meta && look === 'miuix' ? badge : ''}</div>
+      <div class="t" style="font-size:${L.line}px;line-height:32px;margin-top:${L.g1}px"><span>${M.version}, ${M.author}</span></div>
+      <div class="t" style="font-size:${L.desc}px;line-height:${L.dl}px;margin-top:${L.g2}px;white-space:normal;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${desc}</div>
+      ${M.meta && look === 'material' ? badge : ''}
+      <div style="display:flex;margin-top:${L.g3}px">${btn(L.bw, 0)}${btn(L.bw, L.bg + 'px')}${btn(L.del, 'auto')}</div></div></div>`);
     await p.evaluate(() => document.fonts.ready);
     const r = await p.evaluate(([zones, W, H]) => {
       const card = document.getElementById('card').getBoundingClientRect(), s = Math.max(card.width / W, card.height / H);
       const ox = card.left + (card.width - W * s) / 2, oy = card.top + (card.height - H * s) / 2, boxes = [];
-      for (const e of document.querySelectorAll('.t')) { const g = document.createRange(); g.selectNodeContents(e); const lim = e.getBoundingClientRect();
-        for (const q of g.getClientRects()) if (q.width > 1 && q.top < lim.bottom - 2) boxes.push([e.textContent.trim().slice(0, 14), q]); }
-      for (const e of document.querySelectorAll('.k,.l')) boxes.push([e.id || (e.className === 'l' ? 'label' : 'button'), e.getBoundingClientRect()]);
+      for (const e of document.querySelectorAll('.t')) { const g = document.createRange(); g.selectNodeContents(e);
+        for (const q of g.getClientRects()) if (q.width > 1 && q.width < card.width - 90) boxes.push([e.textContent.trim().slice(0, 14), q]); }
+      for (const e of document.querySelectorAll('.k')) boxes.push(['control', e.getBoundingClientRect()]);
       return { h: Math.round(card.height), res: zones.map((z) => { const l = ox + z.x * s, t = oy + z.y * s, r = l + z.w * s, b = t + z.h * s;
         return { cut: l < card.left || r > card.right || t < card.top || b > card.bottom,
           hits: [...new Set(boxes.filter(([, q]) => l < q.right && q.left < r && t < q.bottom && q.top < b).map(([k]) => k))] }; }) };
-    }, [[NAME, ICON], W, H]);
-    const own = c.width === 405 && c.dev, dirty = r.res.some((x) => x.cut || x.hits.length);
-    if (dirty && own) bad++;
-    console.log(`${c.width}dp font x${c.scale} ${c.dev ? 'dev' : 'std'} ${c.open ? 'open  ' : 'folded'} text ${c.d + 1} h ${r.h}: ` + ['name', 'icon'].map((k, i) => `${k}${r.res[i].cut ? ' CUT' : ''} [${r.res[i].hits.join('; ')}]`).join(' ') + (own ? '  <- owner' : ''));
-    if (c.width === 405) await (await p.$('#card')).screenshot({ path: path.join(out, `card_${c.dev ? 'dev' : 'std'}_${c.open ? 'open' : 'folded'}_${c.d + 1}.png`) });
+    }, [ZONES, W, H]);
+    if (r.res.some((x) => x.cut || x.hits.length)) bad++;
+    console.log(`${look} text ${d + 1} h ${r.h}: ` + ['name', 'icon'].map((k, i) => `${k}${r.res[i].cut ? ' CUT' : ''} [${r.res[i].hits.join('; ')}]`).join(' '));
+    await (await p.$('#card')).screenshot({ path: path.join(out, `card_${look}_${d + 1}.png`) });
   }
-  console.log(bad ? `owner's card: ${bad} shapes with an overlap or a cut` : "owner's card: clear in every shape"); await b.close(); process.exit(bad && process.env.STRICT ? 1 : 0);
+  console.log(bad ? `${bad} shapes with an overlap or a cut` : 'clear in every shape'); await b.close(); process.exit(bad && process.env.STRICT ? 1 : 0);
 })();
