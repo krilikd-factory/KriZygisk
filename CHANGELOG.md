@@ -15,6 +15,8 @@ GitHub release with the ZIP. The short list that root managers show is
 - 🛡️ Cleanup that does not depend on one step
 - ⏱️ Timed root in Magisk
 - 🧮 32-bit
+- 🧩 FinaSU recognises KriZygisk
+- 🏷️ The right manager name
 - ✅ Tested
 
 [Full notes](docs/release-notes/v4.9.7.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.9.7)
