@@ -58,6 +58,19 @@ What sets it apart:
 
 KriZygisk is the Zygote layer of [five projects](https://github.com/krilikd-factory) that work as one system by one rule: one owner per surface. [KRILIKD Kernel](https://github.com/krilikd-factory/KRILIKD-KERNEL) carries SUSFS and the exec gate, [KriSUSFS](https://github.com/krilikd-factory/KriSUSFS) drives SUSFS to hide mounts and paths and owns `uname`, KriZygisk runs Zygisk, [KRINTEGRITY](https://github.com/krilikd-factory/KRINTEGRITY) owns the attestation properties, and [AutoSystemBoost](https://github.com/krilikd-factory/AutoSystemBoost) tunes performance, power, thermals and the network. Each also works on its own where its requirements are met.
 
+## 🎛 WebUI
+
+<p align="center"><img src="docs/assets/webui-en.jpg" alt="KriZygisk WebUI: Overview, Settings, Device and Apps, sample data" width="100%"></p>
+
+- **Overview.** Monitor, Zygote and daemon state and KriZygisk's own memory use; the modules labelled `Zygisk` / `ZN` with targets, companions, state and cost. Tap a module to choose the apps it runs in. After an update it offers **Apply**; in safe mode, **Try again**.
+- **Settings.** PLT hook engine, DenyList mode, anonymous memory, custom linker, Release init after boot and crash protection.
+- **Device.** ROM, kernel, ABI, hiding mode and the ASB module (version and state, read only); log to dmesg; *Save report to Downloads* and the 10-second check; the median app start time and how many sampled starts skipped the daemon; the `config.prop` watcher.
+- **Apps.** The exclusion list (search and filter; apps sharing a UID are grouped, apps that need a restart are marked), **Zygisk only** (`zygisk_only=1`: no Zygisk Next module, hook or companion in processes started afterwards), **Trial run for new modules**, **Experimental** (ZN in native services and the init bridge, folded; it opens when one is on) and **Find the crashing module**. A *Restart app* mark follows the app's real processes: it goes away by itself once the app has restarted or stopped, and comes back if the app still runs on the old setting.
+- **Theme and language.** Dark (AMOLED), light or Liquid Glass, and one of 15 languages, from the header: Russian, English, Ukrainian, German, Spanish, French, Italian, Portuguese, Turkish, Indonesian, Vietnamese, Japanese, Korean, Simplified and Traditional Chinese. Russian and English are built in; every other language is a file of its own that is read only when you choose it. Until you pick a theme the page follows the system.
+- **Motion.** The status lamps breathe, the badge sends out a ring, cards arrive one after another. It is opacity and transform only, stops with the system's reduced-motion setting, and costs nothing once the page is closed.
+
+Settings are stored in `/data/system_de/kzd/config.prop` and apply to apps started afterwards. Status is read when the page opens and when you tap Reload; nothing refreshes in the background, except that while a *Restart app* mark shows on the open Apps page, the app processes are read again every 2.5 s.
+
 ## ✨ Highlights
 
 | Area | What you get |
@@ -139,18 +152,7 @@ At every install the installer also removes what removed Zygisk implementations 
 > [!NOTE]
 > **Own module id.** KriZygisk is installed as `krizygisk`. Earlier versions used `zygisksu`, the id of Zygisk Next and its forks, and tools that go by the id listed KriZygisk as one of them. Updating such a version needs nothing extra: the settings stay, the old card disappears after the reboot, and the two never run together.
 
-## 🎛 WebUI
-
-<p align="center"><img src="docs/assets/webui-en.jpg" alt="KriZygisk WebUI: Overview, Settings, Device and Apps, sample data" width="100%"></p>
-
-- **Overview.** Monitor, Zygote and daemon state and KriZygisk's own memory use; the modules labelled `Zygisk` / `ZN` with targets, companions, state and cost. Tap a module to choose the apps it runs in. After an update it offers **Apply**; in safe mode, **Try again**.
-- **Settings.** PLT hook engine, DenyList mode, anonymous memory, custom linker, Release init after boot and crash protection.
-- **Device.** ROM, kernel, ABI, hiding mode and the ASB module (version and state, read only); log to dmesg; *Save report to Downloads* and the 10-second check; the median app start time and how many sampled starts skipped the daemon; the `config.prop` watcher.
-- **Apps.** The exclusion list (search and filter; apps sharing a UID are grouped, apps that need a restart are marked), **Zygisk only** (`zygisk_only=1`: no Zygisk Next module, hook or companion in processes started afterwards), **Trial run for new modules**, **Experimental** (ZN in native services and the init bridge, folded; it opens when one is on) and **Find the crashing module**. A *Restart app* mark follows the app's real processes: it goes away by itself once the app has restarted or stopped, and comes back if the app still runs on the old setting.
-- **Theme and language.** Dark (AMOLED), light or Liquid Glass, and one of 15 languages, from the header: Russian, English, Ukrainian, German, Spanish, French, Italian, Portuguese, Turkish, Indonesian, Vietnamese, Japanese, Korean, Simplified and Traditional Chinese. Russian and English are built in; every other language is a file of its own that is read only when you choose it. Until you pick a theme the page follows the system.
-- **Motion.** The status lamps breathe, the badge sends out a ring, cards arrive one after another. It is opacity and transform only, stops with the system's reduced-motion setting, and costs nothing once the page is closed.
-
-Settings are stored in `/data/system_de/kzd/config.prop` and apply to apps started afterwards. Status is read when the page opens and when you tap Reload; nothing refreshes in the background, except that while a *Restart app* mark shows on the open Apps page, the app processes are read again every 2.5 s.
+## ⚙️ Settings
 
 ### ⚗️ Default options
 
