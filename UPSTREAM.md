@@ -1402,6 +1402,13 @@ the public sources (24.12.2026) shows who really looks at it:
   aside only for ids on it. The installer stops while either is on, and the boot guard sits the boot
   out if one is switched on later.
 
+- FinaSU has such a list too (`userspace/ksud/src/zygisk.rs`, `is_provider`; read at `b044a462`,
+  2026-12-29), and there it also decides whether Zygisk modules get their WebUI and action. It compares
+  directory names only, so KriZygisk puts an empty directory with a listed name next to itself
+  (`finasu_mark` in `bootlib.sh`): no `module.prop`, `disable` and `remove` linked to KriZygisk's own.
+  It exists only under FinaSU and only in a boot that runs KriZygisk. When FinaSU lists `krizygisk`
+  itself, the mark can go.
+
 What the change costs: another `zygisksu` module is no longer replaced in place but has to be removed
 first, like any other Zygisk. An earlier KriZygisk is moved over by the installer. Its settings live
 in the work directory and stay; its `uninstall.sh`, which would wipe them, is taken out; the module is

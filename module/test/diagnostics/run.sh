@@ -321,6 +321,28 @@ printf '#!/bin/sh\necho value=0\n' > "$T/bin/magisk"
 ok "Magisk Zygisk off is no rival" '[ "$(boot r5)" = normal ]'
 rm -f "$T/bin/magisk"
 
+# FinaSU knows a Zygisk by the name of its module directory only: a directory with a known name.
+N="$T/mods/nekozygisk"; neko() { [ -L "$N/disable" ] && [ -L "$N/remove" ] && [ ! -e "$N/disable" ] && [ ! -e "$N/remove" ]; }
+echo 'KernelSU Next' > "$T/ksud"
+ok "FinaSU mark: none under another manager" '[ "$(boot f1)" = normal ] && [ ! -e "$N" ]'
+run boot-completed; echo 'x /data/adb/ksu/bin/folkzygisk x' > "$T/ksud"
+ok "FinaSU mark: set under FinaSU, active, no module.prop" '[ "$(boot f2)" = normal ] && neko && [ ! -e "$N/module.prop" ]'
+run boot-completed
+ok "FinaSU mark: the next boot keeps it, KriZygisk is no rival of itself" '[ "$(boot f3)" = normal ] && neko && grep -qx "rival=" "$T/work/boot_guard.status"'
+run boot-completed; mkdir -p "$T/mods/krizygisk"
+for f in disable remove; do : > "$T/mods/krizygisk/$f"; ok "FinaSU mark: follows KriZygisk's $f" '[ -e "$N/$f" ]'; rm "$T/mods/krizygisk/$f"; done
+rm -rf "$N"; mkdir "$N"
+ok "FinaSU mark: an empty directory made by hand is taken over" '[ "$(boot f4)" = normal ] && neko'
+run boot-completed; mkdir -p "$T/mods/rz"; echo id=rezygisk > "$T/mods/rz/module.prop"
+ok "FinaSU mark: gone in a boot without KriZygisk" '[ "$(boot f5)" = safe ] && [ ! -e "$N" ]'
+rm -rf "$T/mods/rz"
+ok "FinaSU mark: back with KriZygisk" '[ "$(boot f6)" = normal ] && neko'
+run boot-completed; echo 'KernelSU Next' > "$T/ksud"
+ok "FinaSU mark: gone after a move to another manager" '[ "$(boot f7)" = normal ] && [ ! -e "$N" ]'
+run boot-completed; echo folkzygisk > "$T/ksud"; mkdir -p "$N/bin"; echo id=nekozygisk > "$N/module.prop"; : > "$N/bin/zygiskd64"
+ok "FinaSU mark: a real NekoZygisk is a rival and stays untouched" '[ "$(boot f8)" = safe ] && [ -e "$N/module.prop" ] && [ ! -L "$N/disable" ] && grep -qx "rival=nekozygisk" "$T/work/boot_guard.status"'
+rm -rf "$N" "$T/ksud" "$T/mods/krizygisk"; boot f9 >/dev/null; run boot-completed
+
 # A present gate the monitor did not take: the mode row says why (K8 handshake).
 healthy; rt tracing zygote_64_status=injected daemon_64_status=running monitor_gate_fallback=protocol; printf "ptrace_init\n" > "$T/work/monitor_mode"; st
 ok "gate fallback shown next to the mode" 'grep -q "+ Zygote caught by ptrace_init, exec gate: protocol" <<<"$(flat "$out")"'

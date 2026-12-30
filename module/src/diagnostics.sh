@@ -215,6 +215,7 @@ guard() {
         guard_status armed "$failed"
         # A userspace restart after safe mode was cleared: this boot runs KriZygisk after all.
         [ "$S_active" = 0 ] && write_state "$BID" "$S_completed" "$failed" 1
+        finasu_mark on
         lkm
         modscan
         return 1
@@ -229,6 +230,7 @@ guard() {
   # there describes an earlier boot. crash_protection.status stays: modscan's canary check at
   # the next KriZygisk boot reads the suspensions of the last boot that ran it.
   rm -f "$WD/modules.status" "$WD/monitor_mode" "$WD/kernel_hiding.status" "$WD/watcher.status" "$WD/launch.status" 2>/dev/null
+  finasu_mark off
   # This boot runs without KriZygisk; active=0 keeps it out of the boot guard's count.
   write_state "$BID" 0 "$failed" 0
   return 0

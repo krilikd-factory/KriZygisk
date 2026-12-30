@@ -1,5 +1,16 @@
 # KriZygisk
 
+## v4.9.6
+
+- 🧩 FinaSU sees KriZygisk: Zygisk modules no longer carry "Zygisk required", and their WebUI and Action buttons work again. If FinaSU's built-in Zygisk is switched on, it steps aside for KriZygisk.
+- 🏷️ The WebUI names FinaSU as the root manager, also while the KernelSU Next app is still installed.
+
+---
+
+- 🧩 FinaSU видит KriZygisk: у модулей Zygisk больше нет метки «Сначала включите Zygisk», их кнопки WebUI и «Действие» снова работают. Если включён встроенный Zygisk FinaSU, он уступает место KriZygisk.
+- 🏷️ WebUI называет менеджер root FinaSU, даже если приложение KernelSU Next ещё установлено.
+
+---
 ## v4.9.4
 
 - 🟢 After updating over an already-running KriZygisk, the WebUI apply banner and the module card now say it stays active on the previous version and that a quick Android restart (or a reboot) applies the update when convenient — no misleading "reboot required" while protection is in fact live.

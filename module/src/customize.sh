@@ -276,6 +276,8 @@ unzip -o "$ZIPFILE" "webroot/*" -x "*.sha256" -d "$MODPATH" >&2 ||
     "Download KriZygisk again. Nothing was changed." "Скачай KriZygisk заново. Ничего не изменено."
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
 krz_ok "module scripts and WebUI" "скрипты модуля и WebUI"
+# FinaSU: an update that runs already gets its buttons back now, a first install at its first boot.
+[ -d "/data/adb/modules/$MODID" ] && ( . "$MODPATH/bootlib.sh"; safe_now || finasu_mark on )
 
 WORK_DIR="@WORK_DIRECTORY@"
 

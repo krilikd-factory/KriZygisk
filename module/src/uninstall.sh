@@ -1,4 +1,7 @@
 #!/system/bin/sh
+# The directory FinaSU knows KriZygisk by (bootlib.sh, finasu_mark).
+m=/data/adb/modules/nekozygisk
+[ -e "$m/module.prop" ] || { rm -f "$m/disable" "$m/remove"; rmdir "$m"; } 2>/dev/null
 
 # KriZygisk up to v4.8 has the module id zygisksu and uses the same directories. Where that
 # version stays (the update was cancelled, or the older one was flashed again), they stay too.

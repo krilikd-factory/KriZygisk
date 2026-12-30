@@ -7,7 +7,8 @@ name: Telegram deliver
 # Target resolution for the "chat" field:
 #   - filled in  -> that chat (@group, numeric id, or -100… channel)
 #   - left blank -> your DM via the TELEGRAM_PRIVATE_CHAT secret, if set,
-#                   otherwise the group (TELEGRAM_CHAT_ID).
+#                   otherwise the group (TELEGRAM_CHAT_ID). A push from a dev branch goes
+#                   to the DM only, never to the group.
 #
 # Token comes from the org secret TELEGRAM_BOT_TOKEN. To receive a DM, send the
 # bot /start once first.
@@ -42,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TG_CHAT: ${{ github.event.inputs.chat != '' && github.event.inputs.chat || (secrets.TELEGRAM_PRIVATE_CHAT != '' && secrets.TELEGRAM_PRIVATE_CHAT || secrets.TELEGRAM_CHAT_ID) }}
+      TG_CHAT: ${{ github.event.inputs.chat != '' && github.event.inputs.chat || (secrets.TELEGRAM_PRIVATE_CHAT != '' && secrets.TELEGRAM_PRIVATE_CHAT || (github.event_name != 'push' && secrets.TELEGRAM_CHAT_ID || '')) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

@@ -1531,14 +1531,15 @@ function unifiedStatusCommand() {
     // The manager's own tool names its version; a missing tool leaves v empty.
     'r=Unknown',
     // Strongest sign first, so that the usual phone needs one pidof and not three.
+    // FinaSU: its ksud carries its own Zygisk (the KernelSU Next app may still be installed next to it).
     // KernelSU Next: its manager's data dir, the same sign the daemon uses (root_impl.c).
     'if pidof magiskd >/dev/null 2>&1; then r=Magisk',
-    'elif [ -d /data/adb/ksu ]; then r=KernelSU; [ -d /data/user_de/0/com.rifsxd.ksunext ] && r=KSUN',
+    'elif [ -d /data/adb/ksu ]; then r=KernelSU; if grep -qa -m 1 folkzygisk /data/adb/ksud 2>/dev/null; then r=FinaSU; elif [ -d /data/user_de/0/com.rifsxd.ksunext ]; then r=KSUN; fi',
     'elif pidof fpd >/dev/null 2>&1; then r=FolkPatch',
     'elif pidof apd >/dev/null 2>&1; then r=APatch',
     'fi',
     'echo "root=$r"',
-    'case $r in *Patch) v=$(apd -V 2>/dev/null) ;; KernelSU|KSUN) v=$(ksud -V 2>/dev/null) ;; Magisk) v=$(magisk -v 2>/dev/null) ;; esac',
+    'case $r in *Patch) v=$(apd -V 2>/dev/null) ;; KernelSU|KSUN|FinaSU) v=$(ksud -V 2>/dev/null) ;; Magisk) v=$(magisk -v 2>/dev/null) ;; esac',
     'v=${v%%"\n"*}',  // the first line: a real newline between the shell's quotes
     '[ -n "$v" ] && echo "version_text=$v"',
     '} | base64',

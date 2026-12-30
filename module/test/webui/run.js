@@ -877,6 +877,19 @@ async function open(browser, opt) {
     // owner 29.12: the header line is the slogan, the root manager stays on its tile only.
     const r = await p.evaluate(() => [document.querySelector('.subtitle').textContent, document.getElementById('v-root').textContent]);
     ok(r[0] === 'Зодчий зиготы' && r[1] === 'KSUN', 'KernelSU Next header: ' + r);
+    // The root block as a shell runs it: FinaSU wins over a KernelSU Next app left installed.
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../../src/webroot/script.js'), 'utf8');
+    const line = src.match(/'(elif \[ -d \/data\/adb\/ksu \].*fi)',/)[1];
+    const fs = require('fs'), os = require('os'), path = require('path');
+    const t = fs.mkdtempSync(path.join(os.tmpdir(), 'kz_root.'));
+    fs.mkdirSync(t + '/data/adb/ksu', { recursive: true });
+    const root = (ksud) => { fs.writeFileSync(t + '/data/adb/ksud', ksud);
+      return require('child_process').execFileSync('sh', ['-c', ('if false; then :; ' + line + '; fi; echo $r').replaceAll('/data/', t + '/data/')]).toString().trim(); };
+    const got = [root('ksud'), root('x folkzygisk x')];
+    fs.mkdirSync(t + '/data/user_de/0/com.rifsxd.ksunext', { recursive: true });
+    got.push(root('ksud'), root('x folkzygisk x'));
+    fs.rmSync(t, { recursive: true });
+    ok(got.join() === 'KernelSU,FinaSU,KSUN,FinaSU', 'root manager names: ' + got);
     await ctx.close();
   }
   // ---- v2.7: short version, memory line; pages and details

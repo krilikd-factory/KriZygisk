@@ -1,2 +1,3 @@
 KriZygisk v4.9.2 -> bot DM (2026-12-26)
 deliver v4.9.3 — 2026-12-26T15:07:20Z
+deliver v4.9.6 (FinaSU) — 2026-12-30

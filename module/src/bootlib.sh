@@ -35,6 +35,24 @@ write_state() {
 ' ;; *) set -- "$@" '' ;; esac
   printf 'boot_id=%s\ncompleted=%s\nfailed=%s\nactive=%s\n%s' "$@" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
+# FinaSU knows a Zygisk only by a list of module directory names, and krizygisk is not on it: it
+# then tags every Zygisk module "Zygisk required", closes its WebUI and action, and would start its
+# built-in FolkZygisk next to this one. A directory with a name from that list, without a
+# module.prop (so it is no module and is not shown), answers both. Its disable and remove are links
+# to this module's own, so it counts only while KriZygisk is on. FinaSU's ksud looks after the
+# modules' post-fs-data scripts. A real NekoZygisk (it has a module.prop) is left alone.
+finasu_mark() {  # on|off; "on" under any other root manager is "off"
+  set -- "$1" "${KZ_MODULES_DIR:-/data/adb/modules}"
+  m=$2/nekozygisk
+  [ -e "$m/module.prop" ] && return 0
+  if [ "$1" = on ] && grep -qa -m 1 folkzygisk "${2%/*}/ksud" 2>/dev/null; then
+    [ -L "$m/remove" ] && return 0
+    mkdir -p "$m" && ln -s ../krizygisk/disable ../krizygisk/remove "$m/"
+  elif [ -d "$m" ]; then
+    rm -f "$m/disable" "$m/remove"; rmdir "$m"
+  fi 2>/dev/null
+  return 0
+}
 prepare() {
   [ -d "$DIAG" ] && return 0
   mkdir -p "$DIAG" || return 1

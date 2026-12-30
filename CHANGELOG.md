@@ -7,6 +7,16 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.9.6
+
+**FinaSU sees KriZygisk: Zygisk modules get their WebUI and Action buttons back, and the WebUI names the manager correctly.**
+
+- 🧩 FinaSU recognises KriZygisk
+- 🏷️ The right manager name
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.9.6.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.9.6)
+
 ## 🧬 KriZygisk v4.9.5
 
 **The WebUI now wears the KRILIKD FACTORY top bar — one emerald→gold header shared with KRINTEGRITY and KriSUSFS — and the Active modules list leads with the family's own modules. The loader hardening and delivery work since v4.9.1 is folded in.**

@@ -9,7 +9,7 @@
 
 <p align="center"><strong>One Zygisk for both module APIs — quiet when idle, honest about its state.</strong></p>
 <p align="center">🍃 <b>About 770 KB on the device</b> — with both module APIs, per-module crash protection and a WebUI inside.</p>
-<p align="center">A ptrace-based Zygisk for every root manager: KernelSU and its forks (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU…), APatch and FolkPatch, Magisk, Kitsune Mask and Magisk Alpha.</p>
+<p align="center">A ptrace-based Zygisk for every root manager: KernelSU and its forks (KernelSU Next, FinaSU, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU…), APatch and FolkPatch, Magisk, Kitsune Mask and Magisk Alpha.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/ZYGISK_API-v5-16a34a?style=for-the-badge" alt="Zygisk API v5">
@@ -93,7 +93,7 @@ Settings are stored in `/data/system_de/kzd/config.prop` and apply to apps start
 | 🎨 **WebUI** | Four tabs, switched-on settings first in every group; dark AMOLED, light and **Liquid Glass** themes; 15 languages, each read only when chosen; status lamps that breathe; no background refresh. |
 | 🤝 **ASB integration** | A documented read-only status interface for AutoSystemBoost's device page and `asbdiag`. |
 | 🛡 **Fail-safe install** | One Zygisk at a time: the installer stops, and changes nothing, when another implementation would run next to KriZygisk. Files that removed Zygisk implementations left behind are cleaned up. |
-| 📱 **Root managers** | KernelSU and its forks — KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU and others (including LKM late-load and emulated soft reboot) · APatch, FolkPatch · Magisk, Kitsune Mask, Magisk Alpha · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `riscv64` · Android 7.1+ · HyperOS `hyos_spawner`. |
+| 📱 **Root managers** | KernelSU and its forks — KernelSU Next, FinaSU, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU and others (including LKM late-load and emulated soft reboot) · APatch, FolkPatch · Magisk, Kitsune Mask, Magisk Alpha · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `riscv64` · Android 7.1+ · HyperOS `hyos_spawner`. |
 
 Sources and tests for every item are in [UPSTREAM.md](UPSTREAM.md).
 

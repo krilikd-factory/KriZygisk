@@ -202,6 +202,13 @@ fresh; oldkz modules id=zygisksu name=KriZygisk; : > "$T/adb/modules/zygisksu/re
 ok "both removed: the settings go" "$gone"
 fresh; oldkz modules id=zygisksu "name=Zygisk Next"; uninst
 ok "another project under that id does not keep them" "$gone"
+# The directory FinaSU knows KriZygisk by goes with it; a real NekoZygisk stays.
+N="$T/adb/modules/nekozygisk"
+fresh; mkdir -p "$N"; ln -s ../krizygisk/disable ../krizygisk/remove "$N/"; inst
+ok "the FinaSU mark does not stop an update" 'grep -q DONE <<<"$out"'
+uninst; ok "the FinaSU mark goes with the module" '[ ! -e "$N" ]'
+fresh; mod nekozygisk nekozygisk NekoZygisk; uninst
+ok "a real NekoZygisk stays" '[ -e "$N/module.prop" ]'
 # uninstall.sh that cannot be taken out: switched off, never removed (that would run it).
 fresh; oldkz modules id=zygisksu name=KriZygisk; printf '#!/bin/sh\ncase "$2" in */uninstall.sh) exit 1;; esac\nexec busybox rm "$@"\n' > "$T/bin/rm"; chmod +x "$T/bin/rm"; inst
 ok "with an unremovable uninstall.sh the old one is only switched off" '[ -e "$T/adb/modules/zygisksu/disable" ] && [ ! -e "$T/adb/modules/zygisksu/remove" ]'

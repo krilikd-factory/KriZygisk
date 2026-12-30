@@ -9,7 +9,7 @@
 
 <p align="center"><strong>Один Zygisk для обоих API модулей — тихий в простое и честный в статусе.</strong></p>
 <p align="center">🍃 <b>Около 770 КБ на устройстве</b> — и при этом оба API модулей, защита от падений для каждого модуля и WebUI внутри.</p>
-<p align="center">Zygisk на основе ptrace для любого root-менеджера: KernelSU и его форки (KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU…), APatch и FolkPatch, Magisk, Kitsune Mask и Magisk Alpha.</p>
+<p align="center">Zygisk на основе ptrace для любого root-менеджера: KernelSU и его форки (KernelSU Next, FinaSU, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU…), APatch и FolkPatch, Magisk, Kitsune Mask и Magisk Alpha.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/ZYGISK_API-v5-16a34a?style=for-the-badge" alt="Zygisk API v5">
@@ -93,7 +93,7 @@ KriZygisk — слой Zygote в системе из [пяти проектов]
 | 🎨 **WebUI** | Четыре вкладки, включённые настройки — первыми в каждой группе; тёмная AMOLED, светлая и **Liquid Glass**; 15 языков, каждый читается только когда выбран; «дышащие» индикаторы состояния; никаких фоновых обновлений. |
 | 🤝 **Связка с ASB** | Документированный интерфейс статуса (только чтение) для страницы устройства и `asbdiag`. |
 | 🛡 **Безопасная установка** | Только один Zygisk: если рядом с KriZygisk заработала бы другая реализация, установщик останавливается и ничего не меняет. Хвосты удалённых реализаций Zygisk убираются. |
-| 📱 **Root-менеджеры** | KernelSU и его форки — KernelSU Next, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU и другие (включая LKM late-load и эмулированный soft reboot) · APatch, FolkPatch · Magisk, Kitsune Mask, Magisk Alpha · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `riscv64` · Android 7.1+ · HyperOS `hyos_spawner`. |
+| 📱 **Root-менеджеры** | KernelSU и его форки — KernelSU Next, FinaSU, SukiSU Ultra, ReSukiSU, YukiSU, WildKSU, MKSU, RKSU и другие (включая LKM late-load и эмулированный soft reboot) · APatch, FolkPatch · Magisk, Kitsune Mask, Magisk Alpha · `arm64-v8a`, `armeabi-v7a`, `x86_64`, `riscv64` · Android 7.1+ · HyperOS `hyos_spawner`. |
 
 Исходники и тесты для каждого пункта — в [UPSTREAM.md](../UPSTREAM.md).
 
