@@ -555,7 +555,7 @@ size_t zd_pool_workers(struct zd_pool *p);
 // magisk.c: Magisk's answers from one snapshot of magisk.db and packages.list
 
 enum { ZD_V_NONE, ZD_V_SUPPORTED, ZD_V_TOO_OLD };
-enum { ZD_MG_GRANTED, ZD_MG_DENIED, ZD_MG_MANAGER };
+enum { ZD_MG_GRANTED, ZD_MG_DENIED, ZD_MG_MANAGER, ZD_MG_TIMED };
 int zd_mg_detect(void);
 /// Reads magisk.db (`magisk --sqlite`) and packages.list again if their files changed; true
 /// when an answer may have changed (the generation rose).
@@ -563,7 +563,7 @@ bool zd_mg_refresh(void);
 /// Whether magisk.db was read at least once.
 bool zd_mg_loaded(void);
 uint64_t zd_mg_generation(void);
-/// ZD_MG_*: granted root, on the DenyList (by app id), the manager.
+/// ZD_MG_*: granted root, on the DenyList (by app id), the manager, granted for a limited time.
 bool zd_mg_query(int what, int32_t uid);
 
 // ---------------------------------------------------------------------------------------------
@@ -574,6 +574,8 @@ void zd_root_setup(void);
 int zd_root_get(void);
 const char *zd_root_name(int r);
 bool zd_root_uid_granted_root(int32_t uid);
+/// A root grant that ends by itself: no file changes then, so the answer must not be cached.
+bool zd_root_uid_grant_is_timed(int32_t uid);
 bool zd_root_uid_should_umount(int32_t uid);
 bool zd_root_uid_is_manager(int32_t uid);
 void zd_root_take_over_umount(void);

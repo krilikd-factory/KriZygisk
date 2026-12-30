@@ -4,9 +4,9 @@
 // PLT engine choice in zn_hook.cpp).
 
 #include <stddef.h>
-#include <stdio.h>
 #include <string.h>
 
+#include "line_reader.hpp"
 #include "obfstr.hpp"
 
 namespace config_prop {
@@ -32,12 +32,10 @@ inline constexpr const char *kPath = KZ_CONFIG_PROP_PATH;
 __attribute__((noinline)) inline unsigned scan(const char *const *needles, size_t n,
                                                bool first_only) {
     unsigned found = 0;
-    FILE *fp = fopen(OBF(KZ_CONFIG_PROP_PATH).c_str(), "re");
-    if (fp == nullptr) return 0;
-    char line[128];
-    while (fgets(line, sizeof(line), fp) != nullptr) {
+    LineReader file(OBF(KZ_CONFIG_PROP_PATH).c_str());
+    while (char *line = file.next()) {
         char *end = line + strlen(line);
-        while (end > line && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' ||
+        while (end > line && (end[-1] == '\r' || end[-1] == ' ' ||
                               end[-1] == '\t')) {
             *--end = '\0';
         }
@@ -46,7 +44,6 @@ __attribute__((noinline)) inline unsigned scan(const char *const *needles, size_
         }
         if (first_only && found != 0) break;
     }
-    fclose(fp);
     return found;
 }
 

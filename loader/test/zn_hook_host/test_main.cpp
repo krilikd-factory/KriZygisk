@@ -96,18 +96,21 @@ static const char* g_config_text = nullptr;
 FILE* __real_fopen(const char* path, const char* mode);
 FILE* __wrap_fopen(const char* path, const char* mode) {
     count_maps(path);
-    if (path != nullptr && strcmp(path, config_prop::kPath) == 0) {
-        if (g_config_text == nullptr) {
-            errno = ENOENT;
-            return nullptr;
-        }
-        return fmemopen(const_cast<char*>(g_config_text), strlen(g_config_text), "r");
-    }
     return __real_fopen(path, mode);
 }
 int __real_open(const char* path, int flags, ...);
 int __wrap_open(const char* path, int flags, ...) {
     count_maps(path);
+    if (path != nullptr && strcmp(path, config_prop::kPath) == 0) {
+        if (g_config_text == nullptr) {
+            errno = ENOENT;
+            return -1;
+        }
+        const int fd = memfd_create("config", MFD_CLOEXEC);
+        const ssize_t len = static_cast<ssize_t>(strlen(g_config_text));
+        if (fd < 0 || write(fd, g_config_text, len) != len || lseek(fd, 0, SEEK_SET) != 0) abort();
+        return fd;
+    }
     va_list ap;
     va_start(ap, flags);
     mode_t mode = (flags & O_CREAT) ? va_arg(ap, int) : 0;

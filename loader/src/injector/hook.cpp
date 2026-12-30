@@ -249,7 +249,7 @@ DCL_HOOK_FUNC(int, property_get, const char *key, char *value, const char *defau
 DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) {
     int res = old_pthread_attr_setstacksize((pthread_attr_t *) target, size);
 
-    if (g_hook != nullptr && g_hook->should_unmap && gettid() == getpid()) {
+    if (g_hook != nullptr && g_hook->teardown && gettid() == getpid()) {
         // Only perform unloading on the main thread
 
         g_hook->restore_plt_hook();
@@ -303,8 +303,12 @@ DCL_HOOK_FUNC(static int, pthread_attr_setstacksize, void *target, size_t size) 
             LOGV("unmap self loaded at %p with size %zu", start_addr, block_size);
             [[clang::musttail]] return munmap(start_addr, block_size);
         }
-        delete g_hook;
-        g_hook = nullptr;
+        if (g_hook->natives_stuck) {
+            g_hook->teardown = false;
+        } else {
+            delete g_hook;
+            g_hook = nullptr;
+        }
     }
 
     return res;
@@ -372,6 +376,7 @@ ZygiskContext::~ZygiskContext() {
     if (g_hook == nullptr) return;
 
     g_hook->should_unmap = true;
+    g_hook->teardown = true;
     // debug_bisect J: a leaf app process never calls the Zygote natives again, so it can keep
     // our entries (dangling once libzygisk is unmapped, never reached). A child zygote forks
     // through them and always gets the originals back; so does any process we cannot classify.
@@ -382,6 +387,12 @@ ZygiskContext::~ZygiskContext() {
         return;
     }
     g_hook->restore_zygote_hook(env);
+    // Natives that stayed ours: an app or system_server never calls them again, so the PLT hooks
+    // and the traces still go (before, a failure here left all of them in place). A child zygote
+    // does call them and needs the fork/unshare hooks with them: it stays as it is.
+    if (g_hook->natives_stuck && !leaf_app && !(flags & SERVER_FORK_AND_SPECIALIZE)) {
+        g_hook->teardown = false;
+    }
 }
 
 // -----------------------------------------------------------------
@@ -689,6 +700,7 @@ void HookContext::restore_zygote_hook(JNIEnv *env) {
         env->ExceptionClear();
         LOGE("restoring the Zygote natives failed; keeping self mapped");
         should_unmap = false;
+        natives_stuck = true;
     }
     if (clazz != nullptr) env->DeleteLocalRef(clazz);
 #ifndef NDEBUG

@@ -18,6 +18,7 @@
  */
 
 #include "elf_util.h"
+#include "line_reader.hpp"
 
 #include <android/log.h>
 #include <fcntl.h>
@@ -445,12 +446,8 @@ std::vector<MapEntry> parseMaps(const std::string& pid) {
 
 std::vector<MapEntry> parseMapsPath(const std::string& path) {
     std::vector<MapEntry> result;
-    FILE* f = fopen(path.c_str(), "re");
-    if (!f) return result;
-
-    char* line = nullptr;
-    size_t cap = 0;
-    while (getline(&line, &cap, f) > 0) {
+    LineReader maps(path.c_str());
+    while (const char* line = maps.next()) {
         uintptr_t start = 0, end = 0, offset = 0;
         unsigned int devmaj = 0, devmin = 0;
         uint64_t inode = 0;
@@ -474,8 +471,6 @@ std::vector<MapEntry> parseMapsPath(const std::string& path) {
         e.path = mpath;
         result.push_back(std::move(e));
     }
-    free(line);
-    fclose(f);
     return result;
 }
 

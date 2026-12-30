@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "zd.h"
 
@@ -68,7 +69,7 @@ bool zd_mg_refresh(void) {
     bool changed = false;
     if (!g_loaded || memcmp(fp, g_fp, 2 * sizeof(*fp)) != 0) {
         static const char q[] = "SELECT value FROM strings WHERE key=\"requester\" LIMIT 1\0"
-                                "SELECT uid FROM policies WHERE policy=2\0"
+                                "SELECT uid||' '||ifnull(until,0) AS u FROM policies WHERE policy=2\0"
                                 "SELECT package_name FROM denylist";
         char *out[3] = {NULL, NULL, NULL};
         // Each query needs the one before it; a fork without a denylist table still answers.
@@ -109,6 +110,21 @@ bool zd_mg_loaded(void) { return atomic_load(&g_loaded); }
 
 uint64_t zd_mg_generation(void) { return atomic_load(&g_gen); }
 
+// A grant line is "<uid> <until>": `until` is the epoch second a timed grant ends, 0 for a
+// permanent one. Magisk drops an ended row only when it next asks, so the time is checked here.
+// 0: not granted, 1: granted for good, 2: granted until a time still ahead.
+static int granted(int32_t uid) {
+    for (size_t i = 0; i < g_v[1].n; i++) {
+        char *end;
+        const char *s = g_v[1].v[i];
+        long long u = strtoll(s, &end, 10);
+        if (end == s || u != uid) continue;
+        long long until = strtoll(end, NULL, 10);
+        return until <= 0 ? 1 : until > (long long) time(NULL) ? 2 : 0;
+    }
+    return 0;
+}
+
 // The owner of package p's data directory, or -1 when it is not installed.
 static int64_t pkg_uid(const char *p) {
     char *path = xasprintf("%s/%s", ZD_USER_DE, p);
@@ -119,13 +135,8 @@ static int64_t pkg_uid(const char *p) {
 }
 
 static bool answer(int what, int32_t uid) {
-    if (what == ZD_MG_GRANTED) {
-        int64_t v;
-        for (size_t i = 0; i < g_v[1].n; i++)
-            if (parse_int(g_v[1].v[i], strlen(g_v[1].v[i]), INT32_MIN, INT32_MAX, &v) && v == uid)
-                return true;
-        return false;
-    }
+    if (what == ZD_MG_GRANTED) return granted(uid) != 0;
+    if (what == ZD_MG_TIMED) return granted(uid) == 2;
     if (what == ZD_MG_DENIED) {
         uint32_t id = (uint32_t) uid % 100000u - 10000u;
         return uid >= 0 && id < ZD_APP_ID_BITS && g_denied[id / 8] >> (id % 8) & 1;

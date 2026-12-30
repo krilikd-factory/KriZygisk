@@ -21,6 +21,7 @@
 #include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "test.h"
@@ -91,7 +92,7 @@ static struct world world(void) {
     // No `pm`: the DenyList is resolved through packages.list. The policies answer and a
     // failing magiskd (sqlite_fails) are files the cases change.
     char *magisk = join(bin, "magisk"), *pol = join(bin, "policies"), *db = join(w.root, "data/adb/magisk.db");
-    put(pol, "uid=10077\n");
+    put(pol, "u=10077 0\n");
     put(db, "db");
     char *body = xasprintf("case \"$1\" in -V) echo 26402;; -v) echo '26.4:MAGISK:R';;\n"
                            "--sqlite) [ -f '%s/sqlite_fails' ] && exit 1; case \"$2\" in *policies*) cat '%s';;\n"
@@ -454,11 +455,21 @@ static void magisk_db_change_clears_cached_flags(void) {
     struct shm_gone g = {shm, 10077};
     CHECK(shm >= 0 && wait_for(3000, shm_there, &g), "the answer was not cached");
     char *pol = join(w.root, "bin/policies"), *db = join(w.root, "data/adb/magisk.db");
-    put(pol, "uid=10050\n");
+    put(pol, "u=10050 0\n");
     put(db, "db changed");
     CHECK(wait_for(3000, shm_gone, &g), "the cached answer stayed after magisk.db changed");
     CHECK(zkd_get_process_flags(10077) == base);
     CHECK(zkd_get_process_flags(10050) == (base | F_GRANTED_ROOT));
+    // A grant with an end is answered, but never cached: nothing would clear it at that time.
+    struct shm_gone perm = {shm, 10050}, timed = {shm, 10060};
+    char *t = xasprintf("u=10050 0\nu=10060 %lld\n", (long long) time(NULL) + 600);
+    put(pol, t);
+    put(db, "db changed again");
+    CHECK(wait_for(3000, shm_gone, &perm));
+    CHECK(zkd_get_process_flags(10060) == (base | F_GRANTED_ROOT));
+    CHECK(zkd_get_process_flags(10050) == (base | F_GRANTED_ROOT));
+    CHECK(wait_for(3000, shm_there, &perm) && shm_gone(&timed), "a timed grant was cached");
+    free(t);
     close(shm);
     free(pol), free(db), free(ws);
     stop(&w);

@@ -366,6 +366,11 @@ struct HookContext {
     bool should_spoof_maps = false;
     bool anonymous_memory_enabled = false;
     bool should_unmap = false;
+    // This process is to be cleaned up at its first VM thread. Apart from should_unmap ("and
+    // munmap is safe"), which a failed restore clears without skipping the rest of the cleanup.
+    bool teardown = false;
+    // The Zygote natives could not be put back: they still point here, so this object stays.
+    bool natives_stuck = false;
     bool linker_trace_cleaned = false;
     bool skip_hooking_unloader = false;
     size_t zygote_unmounted_times = 0;

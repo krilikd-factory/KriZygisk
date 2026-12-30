@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "line_reader.hpp"
 #include "logging.hpp"
 #include "module.hpp"
 #include "zygisk.hpp"
@@ -119,9 +120,9 @@ std::vector<mount_info> parse_mount_info(const char* pid) {
     path += pid;
     path += "/mountinfo";
 
-    // fopen/getline instead of std::ifstream: iostreams pull libc++'s locale into the binary.
-    FILE* file = fopen(path.c_str(), "re");
-    if (file == nullptr) {
+    // Not std::ifstream (pulls libc++'s locale into the binary) nor stdio (line_reader.hpp).
+    LineReader file(path.c_str());
+    if (!file) {
         PLOGE("open %s", path.c_str());
         return {};
     }
@@ -133,11 +134,8 @@ std::vector<mount_info> parse_mount_info(const char* pid) {
     // 150 is a reasonable estimate for the number of mounts on an Android system
     result.reserve(150); 
 
-    char* raw_line = nullptr;
-    size_t raw_cap = 0;
-    ssize_t raw_len;
-    while ((raw_len = getline(&raw_line, &raw_cap, file)) != -1) {
-        if (raw_len > 0 && raw_line[raw_len - 1] == '\n') raw_len--;
+    size_t raw_len;
+    while (const char* raw_line = file.next(&raw_len)) {
         line.assign(raw_line, raw_len);
         size_t separator_pos = line.find(" - ");
         if (separator_pos == std::string::npos) {
@@ -178,8 +176,6 @@ std::vector<mount_info> parse_mount_info(const char* pid) {
 
         result.push_back(std::move(info));
     }
-    free(raw_line);
-    fclose(file);
     return result;
 }
 

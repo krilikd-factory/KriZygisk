@@ -1432,6 +1432,8 @@ static bool handle_get_process_flags(int fd) {
     if (zd_root_refresh()) invalidate_process_flag_cache();
     // The generations this answer is computed from (see cache_guard).
     uint64_t rgen = zd_root_generation(), gen = zd_store_generation(zd_excl());
+    // Asked before the grant itself: one that ends in between is then not cached either.
+    bool timed = zd_root_uid_grant_is_timed(uid);
     if (zd_root_uid_is_manager(uid)) {
         flags |= PROCESS_IS_MANAGER;
     } else {
@@ -1474,7 +1476,8 @@ static bool handle_get_process_flags(int fd) {
     }
     LOGV("Flags for UID %d: %#x", uid, flags);
     WR(zd_write_u32(fd, flags));
-    if (uid >= 0) cache_process_flags((uint32_t) uid, flags, gen + rgen);
+    if (uid >= 0 && !timed)
+        cache_process_flags((uint32_t) uid, flags, gen + rgen);
     return true;
 }
 

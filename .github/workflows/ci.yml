@@ -345,6 +345,8 @@ jobs:
         run: bash loader/test/elf_sym_host/run.sh
       - name: ELF load base on 4 KB and 16 KB pages
         run: bash loader/test/elf_pages_host/run.sh
+      - name: Line reader host test (nothing left in the freed heap)
+        run: bash loader/test/line_reader_host/run.sh
       - name: Zygote JNI tables
         run: bash loader/test/jni_sigs_host/run.sh
       - name: Linker data guard on 17 QPR2 and 17 QPR3 / 18 linkers (destructor inlined away)

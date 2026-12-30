@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string_view>
 
+#include "line_reader.hpp"
 #include "logging.hpp"
 
 namespace Fossil {
@@ -232,8 +233,8 @@ static MountInfoEntry parseMountInfoLine(const std::string& line) {
 
 std::vector<MountInfoEntry> parseMountInfo() {
     std::vector<MountInfoEntry> entries;
-    FILE* mountinfo_file = fopen("/proc/self/mountinfo", "re");
-    if (mountinfo_file == nullptr) {
+    LineReader mountinfo_file("/proc/self/mountinfo");
+    if (!mountinfo_file) {
         LOGE("failed to open /proc/self/mountinfo");
         return entries;
     }
@@ -242,11 +243,8 @@ std::vector<MountInfoEntry> parseMountInfo() {
                                                "/data/adb", "/adb/modules",   "/dev/block/loop"};
 
     std::string line;
-    char* raw_line = nullptr;
-    size_t raw_cap = 0;
-    ssize_t raw_len;
-    while ((raw_len = getline(&raw_line, &raw_cap, mountinfo_file)) != -1) {
-        if (raw_len > 0 && raw_line[raw_len - 1] == '\n') raw_len--;
+    size_t raw_len;
+    while (const char* raw_line = mountinfo_file.next(&raw_len)) {
         line.assign(raw_line, raw_len);
         MountInfoEntry entry = parseMountInfoLine(line);
 
@@ -259,8 +257,6 @@ std::vector<MountInfoEntry> parseMountInfo() {
 
         entries.push_back(entry);
     }
-    free(raw_line);
-    fclose(mountinfo_file);
     return entries;
 }
 }  // namespace Fossil

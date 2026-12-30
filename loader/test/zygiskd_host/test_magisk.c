@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "test.h"
@@ -44,7 +45,7 @@ static struct fake fake(const char *tag, const char *variant) {
     put(f.db, "db");
     put(f.list, LIST);
     put(f.req, "value=com.repackaged.stub\n");
-    put(f.pol, "uid=10155\nuid=2000\n");
+    put(f.pol, "u=10155 0\nu=2000 0\n");
     put(f.deny, "package_name=com.target.bank\npackage_name=com.peer.one\n");
     char *script = xasprintf("%s/magisk", bin);
     char *body = xasprintf("#!/bin/sh\ncase \"$1\" in -V) echo 26402; exit;; -v) echo '%s'; exit;; esac\n"
@@ -136,7 +137,7 @@ static void refresh_reads_again_only_on_change(void) {
     CHECK(zd_mg_refresh() && calls(&f) == 0 && zd_mg_generation() == 2);
     CHECK(Q(DENIED, 10500) && !Q(DENIED, 10210));
     // A root grant revoked and another given: magisk.db is written.
-    put(f.pol, "uid=10600\n");
+    put(f.pol, "u=10600 0\n");
     grow(f.db, "+");
     CHECK(zd_mg_refresh() && calls(&f) == 3 && zd_mg_generation() == 3);
     CHECK(Q(GRANTED, 10600) && !Q(GRANTED, 10155));
@@ -171,7 +172,31 @@ static void failed_query_keeps_answers_and_blocks_first_cache(void) {
     drop(&f);
 }
 
+// A timed grant ("for 10 minutes" in Magisk) ends without any file changing.
+static void timed_grant_ends_by_itself(void) {
+    struct fake f = fake("mgt", "27.0:MAGISK:R");
+    long long now = (long long) time(NULL);
+    char *pol = xasprintf("u=10155 0\nu=10156 %lld\nu=10157 %lld\nu=10158 %lld\n", now + 600, now - 1, now + 2);
+    put(f.pol, pol);
+    CHECK(zd_mg_refresh());
+    CHECK(Q(GRANTED, 10155) && !Q(TIMED, 10155));
+    CHECK(Q(GRANTED, 10156) && Q(TIMED, 10156));
+    CHECK(!Q(GRANTED, 10157) && !Q(TIMED, 10157));
+    CHECK(Q(GRANTED, 10158) && Q(TIMED, 10158));
+    CHECK(!Q(GRANTED, 1015) && !Q(TIMED, 1015));
+    char *q = get(f.calls);
+    CHECK(q && strstr(q, "ifnull(until,0)") != NULL, "%s", q);
+    free(q);
+    calls(&f);
+    sleep(3);
+    CHECK(!zd_mg_refresh() && calls(&f) == 0);
+    CHECK(!Q(GRANTED, 10158) && !Q(TIMED, 10158) && Q(GRANTED, 10156));
+    free(pol);
+    drop(&f);
+}
+
 const struct test_case tests_magisk[] = {
+        {"magisk::timed_grant_ends_by_itself", timed_grant_ends_by_itself},
         {"magisk::answers_from_sqlite_and_packages_list_without_pm", answers_from_sqlite_and_packages_list_without_pm},
         {"magisk::variant_fallback_and_no_denylist_table", variant_fallback_and_no_denylist_table},
         {"magisk::refresh_reads_again_only_on_change", refresh_reads_again_only_on_change},

@@ -308,6 +308,10 @@ bool zd_root_uid_granted_root(int32_t uid) {
     }
 }
 
+bool zd_root_uid_grant_is_timed(int32_t uid) {
+    return g_root == ROOT_MAGISK && zd_mg_query(ZD_MG_TIMED, uid);
+}
+
 bool zd_root_uid_should_umount(int32_t uid) {
     switch (g_root) {
         case ROOT_APATCH: return apatch_query(uid, false);

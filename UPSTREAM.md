@@ -1479,3 +1479,36 @@ Further commits on the direct parent after `2c369a0`, build tags #338 and #339: 
   preservation unit test — its unmount path is C++ (`loader/src/injector/unmount.cpp`,
   `clean.cpp`) and sorts collected traces by mount id descending, not by a lexicographic path
   order, so the parent's test-ordering fix has no counterpart here.
+
+## Upstream follow-up of 2026-12-30 (heap residue, teardown, timed grants)
+
+Commits on the direct parent after `5db2aef`, up to `522fa82` (its CI build #345). Taken for v4.9.7:
+
+- `522fa82` "eliminate cross-fork CFI COW pages, heap leaks, and ART boot-image writes" (#117), in part.
+  - Heap residue, **ported** in another form. `hygiene.cpp` wipes only the blocks that libzygisk's own
+    objects free; the buffer `fopen` allocates and the blocks `getline` outgrows are freed inside libc.
+    The parent gives stdio a stack buffer through `setvbuf`. Here `line_reader.hpp` reads without
+    stdio, into a wiped stack buffer and a line block of our own. Used by `parseMapsPath` (every maps
+    scan in Zygote), both mountinfo parsers, the CFI shadow, module and self scans in `clean.cpp`, and
+    `config_prop::scan`. LSPlt's `MapInfo::Scan` is no longer called from the injector.
+  - Teardown apart from "munmap is safe", **ported**: `HookContext::teardown`. A failed
+    `RegisterNatives` on the way back cleared `should_unmap`, and with it skipped the PLT restore and
+    the maps cleanup. Leaf apps and system_server now run it and stay mapped, with `g_hook` kept because
+    the natives still point here. A child zygote still forks through those natives and is left alone.
+  - CFI shadow pages: nothing to take. The slots are already cleared right before the `munmap`, only
+    where bionic made the page readable, and module slots are undone per image.
+  - The `.text` detour of `libandroid_runtime.so` instead of `RegisterNatives` (arm64), **left out**. It
+    replaces executable pages of Zygote with an anonymous copy; a mistake there is a boot loop, and it
+    is hours old. `debug_bisect` J (no `RegisterNatives` in the child) changed no detector verdict in
+    our device runs, and stock Zygote writes the same ArtMethod entries at startup.
+  - Self-unmap of non-resident ZN_OTHER processes, left out: the path is opt-in here (`zn_services`),
+    and processes with no planned module are never injected.
+- `53db836`, Magisk's timed policies, **ported**: `policies.until` is read and compared with the clock
+  on every request, and an answer that rests on a timed grant is not put into the shared cache, so no
+  timer is needed. The rest of the commit (multiuser modes) is left out.
+- The inode in `anonymize_by_identity` was the one `0b23c50` missed here: it is 64-bit now too.
+
+Left out: `230a745` (`exclude_unmount=0` overriding the root manager's list; here the switch only
+adds), `091bb65` (KernelSU UAPI v7 snapshot; forks may use those ioctl numbers for something else, and
+the daemon asks the kernel live), `38a9b5c` (companion hash check; the installer verifies hashes, and an
+update applies at reboot), `98da38d` and `b9e6b8b` (its Rust daemon's build).

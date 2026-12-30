@@ -2,9 +2,11 @@
 # The release workflow renders it into the group post's caption; keep it short (Telegram caption
 # limit is 1024 characters). Format: a title line, "## <emoji> Section" lines, "- " bullets, a
 # footer line. The title must start its own line and name this release's version.
-@title 🧬 KriZygisk v4.9.6 — полная поддержка FinaSU
-## 🧩 FinaSU
-- FinaSU видит KriZygisk: у модулей Zygisk больше нет метки «Сначала включите Zygisk», кнопки WebUI и «Действие» снова работают
-- Встроенный Zygisk FinaSU, если он включён, уступает место KriZygisk
-- WebUI правильно называет менеджер FinaSU, даже если приложение KernelSU Next ещё установлено
-@footer ⚠️ Только один Zygisk. С v2.7–v4.9.5 обновляется поверх: одна перезагрузка, настройки сохраняются.
+@title 🧬 KriZygisk v4.9.7 — меньше следов в памяти приложений
+## 🧹 Память
+- Текст карты памяти, таблицы монтирований и config.prop больше не остаётся в освобождённой памяти приложений
+- Хуки снимаются и следы скрываются, даже если исходные нативные методы Android вернуть не удалось
+- 32-битные ABI: скрываются и отображения модулей с очень большим номером файла
+## ⏱️ Magisk
+- Root, выданный на время, перестаёт считаться выданным по окончании срока
+@footer ⚠️ Только один Zygisk. С v2.7–v4.9.6 обновляется поверх: одна перезагрузка, настройки сохраняются.

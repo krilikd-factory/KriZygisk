@@ -1,5 +1,20 @@
 # KriZygisk
 
+## v4.9.7
+
+- 🧹 The text of the memory map, the mount table and `config.prop` no longer stays in freed app memory.
+- 🛡️ Hooks are removed and traces hidden in apps and system_server even if Android's original native methods could not be put back.
+- ⏱️ Magisk: root granted for a limited time stops counting when it ends.
+- 🧮 32-bit ABIs: module mappings with a very large file number are hidden too.
+
+---
+
+- 🧹 Текст карты памяти, таблицы монтирований и `config.prop` больше не остаётся в освобождённой памяти приложений.
+- 🛡️ Хуки снимаются и следы скрываются в приложениях и system_server, даже если исходные нативные методы Android вернуть не удалось.
+- ⏱️ Magisk: root, выданный на время, перестаёт считаться выданным по окончании срока.
+- 🧮 32-битные ABI: отображения модулей с очень большим номером файла тоже скрываются.
+
+---
 ## v4.9.6
 
 - 🧩 FinaSU sees KriZygisk: Zygisk modules no longer carry "Zygisk required", and their WebUI and Action buttons work again. If FinaSU's built-in Zygisk is switched on, it steps aside for KriZygisk.

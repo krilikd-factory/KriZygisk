@@ -13,6 +13,7 @@
 #include <atomic>
 #include <algorithm>
 #include <array>
+#include <cinttypes>
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -34,7 +35,9 @@
 #include "fwd_config.hpp"
 #include "dl.hpp"
 #include "fossil.hpp"
+#include "line_reader.hpp"
 #include "logging.hpp"
+#include "module.hpp"
 #include "solist.hpp"
 #include "zygisk.hpp"
 
@@ -241,11 +244,9 @@ static inline uintptr_t cfi_shadow_offset(uintptr_t addr) {
 }
 
 static bool find_cfi_shadow(CfiShadowRange *out) {
-    FILE *fp = fopen("/proc/self/maps", "re");
-    if (fp == nullptr) return false;
-    char line[512];
+    LineReader maps("/proc/self/maps");
     CfiShadowRange run, best;
-    while (fgets(line, sizeof(line), fp) != nullptr) {
+    while (const char *line = maps.next()) {
         if (strstr(line, "[anon:cfi shadow]") == nullptr) continue;
         unsigned long start = 0, end = 0;
         char perms[5] = {};
@@ -266,7 +267,6 @@ static bool find_cfi_shadow(CfiShadowRange *out) {
         }
         if (run.end - run.start > best.end - best.start) best = run;
     }
-    fclose(fp);
     if (best.end == 0) return false;
     *out = std::move(best);
     return true;
@@ -433,7 +433,7 @@ void clear_cfi_shadow_for_unmap(uintptr_t base, size_t size) {
     struct Self {
         std::vector<lsplt::MapInfo> maps;
         uintptr_t base, end;
-    } self{lsplt::MapInfo::Scan(), base, base + size};
+    } self{scan_map_infos(), base, base + size};
     // Cannot tell which granules are shared: leave them as bionic set them.
     if (self.maps.empty()) return;
     const uintptr_t dst = shadow.start + cfi_shadow_offset(base);
@@ -979,15 +979,14 @@ static int anonymize_by_identity(const MapIdentity *ids, size_t count, bool priv
                                  bool clear_write_permission) {
     MapRange ranges[64];
     int nr = 0;
-    FILE *fp = fopen("/proc/self/maps", "re");
-    if (fp == nullptr) return 0;
-    char line[512];
-    while (nr < 64 && fgets(line, sizeof(line), fp) != nullptr) {
+    LineReader maps("/proc/self/maps");
+    const char *line;
+    while (nr < 64 && (line = maps.next()) != nullptr) {
         unsigned long start = 0, end = 0;
         unsigned int dev_major = 0, dev_minor = 0;
-        unsigned long inode = 0;
+        uint64_t inode = 0;  // wider than unsigned long on the 32-bit ABIs
         char perms[5] = {};
-        if (sscanf(line, "%lx-%lx %4s %*s %x:%x %lu", &start, &end, perms,
+        if (sscanf(line, "%lx-%lx %4s %*s %x:%x %" SCNu64, &start, &end, perms,
                    &dev_major, &dev_minor, &inode) != 6)
             continue;
         const dev_t dev = makedev(dev_major, dev_minor);
@@ -1001,7 +1000,6 @@ static int anonymize_by_identity(const MapIdentity *ids, size_t count, bool priv
                    (perms[2] == 'x' ? PROT_EXEC : 0);
         ranges[nr++] = {start, end, prot};
     }
-    fclose(fp);
 
     // Scrub::kHeader, never kHeaderAndPhdrs: a module's soinfo can still be live and
     // dl_iterate_phdr would hand a walker its zeroed program headers (same choice the former
@@ -1024,10 +1022,9 @@ int spoof_virtual_maps(const char *path_substr, bool private_only, bool clear_wr
     MapRange ranges[64];
     int nr = 0;
 
-    FILE *fp = fopen("/proc/self/maps", "re");
-    if (fp == nullptr) return 0;
-    char line[512];
-    while (nr < 64 && fgets(line, sizeof(line), fp) != nullptr) {
+    LineReader maps("/proc/self/maps");
+    const char *line;
+    while (nr < 64 && (line = maps.next()) != nullptr) {
         if (strstr(line, path_substr) == nullptr) continue;
         unsigned long start = 0, end = 0;
         char perms[5] = {};
@@ -1038,7 +1035,6 @@ int spoof_virtual_maps(const char *path_substr, bool private_only, bool clear_wr
                    (perms[2] == 'x' ? PROT_EXEC : 0);
         ranges[nr++] = {start, end, prot};
     }
-    fclose(fp);
 
     int done = anonymize_ranges(ranges, nr, clear_write_permission,
                                 scrub_phdrs ? Scrub::kHeaderAndPhdrs : Scrub::kHeader);

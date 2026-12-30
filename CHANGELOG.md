@@ -7,6 +7,18 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk v4.9.7
+
+**Less of KriZygisk left in app memory, cleanup that no longer depends on one step, and timed Magisk grants that end on time.**
+
+- 🧹 No file text left in memory
+- 🛡️ Cleanup that does not depend on one step
+- ⏱️ Timed root in Magisk
+- 🧮 32-bit
+- ✅ Tested
+
+[Full notes](docs/release-notes/v4.9.7.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/v4.9.7)
+
 ## 🧬 KriZygisk v4.9.6
 
 **FinaSU sees KriZygisk: Zygisk modules get their WebUI and Action buttons back, and the WebUI names the manager correctly.**
