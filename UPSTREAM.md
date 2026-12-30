@@ -1512,3 +1512,8 @@ Left out: `230a745` (`exclude_unmount=0` overriding the root manager's list; her
 adds), `091bb65` (KernelSU UAPI v7 snapshot; forks may use those ioctl numbers for something else, and
 the daemon asks the kernel live), `38a9b5c` (companion hash check; the installer verifies hashes, and an
 update applies at reboot), `98da38d` and `b9e6b8b` (its Rust daemon's build).
+
+`154b8e2` (CI build #346, the follow-up to #117): nothing to take. It moves the failed-`munmap` check of
+the ZN_OTHER self-unmap to the branch that runs, and keeps `g_hook` while `libandroid_runtime.so`'s
+`.text` is still detoured into it; KriZygisk has neither the self-unmap nor the detour, and keeps
+`g_hook` for its own case (`natives_stuck`). The rest renames variables and wipes the detour's fields.
