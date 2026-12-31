@@ -24,12 +24,12 @@ Material) has text or controls. The owner asked for that on 30.12.2026, with scr
 
 | | place on the 1672x941 cover | what is around it on the card |
 |---|---|---|
-| mark | hexagon 149x168 px, centred at x 930, y 308 | the author line on the left, the switch on the right, the description below |
-| name and "for every root" | x 600-1160, y 562-722; baselines at y 650 and 712 | the two round buttons on the left, the delete button on the right, the description above |
+| mark | hexagon 172x194 px, centred at x 864, y 315 | the author line on the left, the switch on the right, the description below |
+| name and "for every root" | x 571-1157, y 520-718; baselines at y 642 and 708 | the two round buttons on the left, the delete button on the right, the description above |
 | double helix | centre line y 704, dimmed behind the name | behind and under the buttons |
 
-Under the veil only broad, light shapes are left of the picture. So the letters are near white, the mark
-stands in a lit aura with rays behind it, and the helix is heavier than on the GitHub banner, with coloured
+Under the veil only broad, light shapes are left of the picture. So the letters are white on a darkened patch, the mark
+is lit up and stands in an aura with rays behind it, and the helix is heavier than on the GitHub banner, with coloured
 base pairs in the colours of the lights of ASB's saucer. The cards of KRINTEGRITY, KriSUSFS and
 AutoSystemBoost follow the same grid. It is set twice, here in `build_svg.py` and in AutoSystemBoost
 `docs/assets/brand/build_module_covers.py` (`CARD_*`): change both.
