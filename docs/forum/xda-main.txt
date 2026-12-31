@@ -61,6 +61,7 @@ KriZygisk is a standalone, ptrace-based Zygisk for any root manager. It loads Ma
 [TABLE]
 [TR][TH][/TH][TH]Licence[/TH][TH]Magisk Zygisk API[/TH][TH]Zygisk Next API[/TH][/TR]
 [TR][TD][B]KriZygisk[/B][/TD][TD]GPL-3.0[/TD][TD]✅[/TD][TD]✅[/TD][/TR]
+[TR][TD]NyaZygisk (direct parent of KriZygisk)[/TD][TD]GPL-3.0[/TD][TD]✅[/TD][TD]✅[/TD][/TR]
 [TR][TD]Zygisk Next[/TD][TD]closed[/TD][TD]✅[/TD][TD]✅[/TD][/TR]
 [TR][TD]NeoZygisk[/TD][TD]GPL-3.0[/TD][TD]✅[/TD][TD]—[/TD][/TR]
 [TR][TD]ReZygisk[/TD][TD]AGPL-3.0[/TD][TD]✅[/TD][TD]—[/TD][/TR]

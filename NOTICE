@@ -1,5 +1,6 @@
 KriZygisk
-Copyright (C) 2025-2026 krilikd (https://github.com/krilikd) and KriZygisk contributors
+Copyright (C) 2026 krilikd (https://github.com/krilikd) for the changes made in KriZygisk
+Copyright of the inherited code stays with its authors; they are listed in UPSTREAM.md.
 
 KriZygisk is a modified version of NyaZygisk, which is a modified version of NeoZygisk.
 It is free software under the GNU General Public License v3.0 (see LICENSE). Every
@@ -12,7 +13,7 @@ Based on
   NeoZygisk   https://github.com/JingMatrix/NeoZygisk JingMatrix             GPL-3.0
   Zygisk Next (open-source era) by Nullptr and 5ec1cff, from which NeoZygisk grew
 
-Modified by krilikd since 2025: KRILIKD exec gate client, crash protection and boot guard,
+Modified by krilikd since December 2026: KRILIKD exec gate client, crash protection and boot guard,
 module status and diagnostics, the WebUI, the installer, size work and the other changes
 listed in UPSTREAM.md and docs/CHANGELOG.md, with dates in that history.
 

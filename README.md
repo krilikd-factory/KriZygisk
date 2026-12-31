@@ -40,7 +40,9 @@
 
 KriZygisk injects into Zygote with `ptrace`. It loads **Magisk Zygisk API** modules (such as LSPosed) and **Zygisk Next API** modules (`zn_modules.txt`) from one implementation. It can also replace Magisk's built-in Zygisk.
 
-What sets it apart:
+🌱 **Where it comes from.** KriZygisk is a fork of [NyaZygisk](https://github.com/HSSkyBoy/NyaZygisk) v2.6 by NkBe (HSSkyBoy), itself a fork of [NeoZygisk](https://github.com/JingMatrix/NeoZygisk) by JingMatrix, which grew from the open-source Zygisk Next by Nullptr and 5ec1cff. Most of the injection core is their work; authors and ported changes are named in [UPSTREAM.md](UPSTREAM.md#upstream-authors).
+
+What it adds:
 
 > 🛟 **Keeps your phone booting.** If a module crashes Zygote or system_server, KriZygisk turns off only that module until reboot; the rest keep working. If boots still fail twice in a row, the next one starts without Zygisk.
 >
@@ -99,13 +101,15 @@ Sources and tests for every item are in [UPSTREAM.md](UPSTREAM.md).
 
 ## 🆚 How it compares
 
-| | Zygisk Next | **KriZygisk** | NeoZygisk | ReZygisk | MeowZygisk | ZNNext |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| License | closed | **GPL-3.0** | GPL-3.0 | AGPL-3.0 | GPL-3.0 / AGPL-3.0¹ | GPL-3.0 |
-| Magisk Zygisk API | ✅ | ✅ v5 | ✅ v5 | ✅ v5 | ✅ v5 | ❌ |
-| Zygisk Next API | ✅ | ✅ v4 | ❌ | ❌ | ❌ | ✅ v4 |
-| HyperOS Runtime API | ✅ | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
-| Both APIs in one module | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| | Zygisk Next | [**NyaZygisk**](https://github.com/HSSkyBoy/NyaZygisk) | **KriZygisk** | NeoZygisk | ReZygisk | MeowZygisk | ZNNext |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| License | closed | **GPL-3.0** | **GPL-3.0** | GPL-3.0 | AGPL-3.0 | GPL-3.0 / AGPL-3.0¹ | GPL-3.0 |
+| Magisk Zygisk API | ✅ | ✅ v5 | ✅ v5 | ✅ v5 | ✅ v5 | ✅ v5 | ❌ |
+| Zygisk Next API | ✅ | ✅ v4 | ✅ v4 | ❌ | ❌ | ❌ | ✅ v4 |
+| HyperOS Runtime API | ✅ | ✅ v1 | ✅ v1 | ❌ | ❌ | ❌ | ✅ |
+| Both APIs in one module | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+
+This table is based on the one [NyaZygisk published first](https://github.com/HSSkyBoy/NyaZygisk/commit/729360dd6f3d2150b9a9a35d28506e5848c67e00) (18 October 2026). KriZygisk inherits both APIs and the HyperOS runtime from NyaZygisk, its direct parent.
 
 Android 17 and 18: CI runs the full emulator check on API 28, 30, 33–36, 37.0 and 37.2 (30, 33, 34 and 35 required, the rest experimental), including Android 17 QPR2 with 16 KB pages and ZN modules built for 4 KB pages. 40 Pixel 8 builds, from the Android 17 betas to 17 QPR3 Beta 5.1 plus Android 18 Beta 1, are checked from their system images, and a weekly CI job reads the newest betas; GrapheneOS 17 QPR2 is matched against its source. Neither 17 QPR3 nor 18 has run on a phone yet. Evidence: [docs/A17_EVIDENCE.md](docs/A17_EVIDENCE.md).
 

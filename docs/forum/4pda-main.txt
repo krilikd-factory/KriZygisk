@@ -85,6 +85,7 @@ KriZygisk загружает модули в приложения и систе�
 [spoiler=🆚 Чем отличается от других]
 [b]KriZygisk[/b] — код открыт (GPL-3.0); Magisk Zygisk API и Zygisk Next API; HyperOS Runtime API
 [b]Zygisk Next[/b] — код закрыт; Magisk Zygisk API и Zygisk Next API; HyperOS Runtime API
+[b]NyaZygisk[/b] (прямой родитель KriZygisk) — код открыт (GPL-3.0); Magisk Zygisk API и Zygisk Next API; HyperOS Runtime API
 [b]NeoZygisk, ReZygisk, MeowZygisk[/b] — код открыт; только Magisk Zygisk API
 [b]ZNNext[/b] — код открыт; только Zygisk Next API; HyperOS Runtime API
 [i]По исходникам и описаниям проектов на момент проверки. Подробная таблица — в [url="https://github.com/krilikd-factory/KriZygisk/blob/main/docs/README.ru.md#-сравнение"]README[/url].[/i]

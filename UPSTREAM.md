@@ -12,6 +12,19 @@ upstream authors.
 | Base version | NyaZygisk v2.6; KriZygisk versions: `v2.6-kri.1`, then its own line from `v2.7` |
 | License | GNU GPL v3.0 (unchanged; see `LICENSE`). Copyright stays with the original authors for their code. |
 
+## Upstream authors
+
+KriZygisk started from NyaZygisk v2.6. These people wrote the 401 commits of its history up to that
+tag (name as in the commit, number of commits): Nullptr (109), JingMatrix (98), 5ec1cff (82), NkBe (64), Neko Beillc (33), HSSkyBoy (6), baaad (2), Stone (1), nafh4x (1), 小潼 (1), JingaMatrix (1), Ylarod (1), LoveSy (1), Howard Wu (1).
+
+`main` starts on 2026-12-15 with one commit that holds the whole tree, so `git log`, `git blame`
+and GitHub's contributor list on `main` do not show them. That commit is not a claim of authorship.
+Their commits are on the branch `history-2026-12-15` and in the
+[NyaZygisk repository](https://github.com/HSSkyBoy/NyaZygisk/commits/main).
+
+Changes ported later are listed below by the hash of the original commit. For NyaZygisk the author
+is NkBe unless the original commit names someone else.
+
 ## Intentional differences
 
 1. **Identity.** Name, version suffix, ZIP names (`KriZygisk-…-release.zip` / `-debug.zip`
