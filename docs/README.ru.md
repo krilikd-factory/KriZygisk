@@ -380,7 +380,7 @@ KriZygisk развивается и тестируется в свободное
 - [Magisk](https://github.com/topjohnwu/Magisk) и [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext) — Zygisk и ZN API.
 - [ZNNext](https://github.com/VeryBaaad/ZNNext), [Dobby](https://github.com/LSPosed/Dobby), [rv64hook](https://github.com/eirv/riscv64-inline-hook), [YukiPLT](https://github.com/Rouyashiki/YukiPLT), [LSPlt](https://github.com/LSPosed/LSPlt), [xz-embedded](https://github.com/tukaani-project/xz-embedded).
 
-KriZygisk разрабатывает [krilikd](https://github.com/krilikd). Он вырос из NyaZygisk, который сам форк NeoZygisk; все исходные уведомления об авторских правах сохранены, а их полная история коммитов — в ветке [`history-2026-12-15`](https://github.com/krilikd-factory/KriZygisk/tree/history-2026-12-15), см. [NOTICE](../NOTICE). KriZygisk — не релиз upstream и не одобрен авторами upstream. Основа, ссылки на upstream и все намеренные отличия — в [UPSTREAM.md](../UPSTREAM.md).
+KriZygisk разрабатывает [krilikd](https://github.com/krilikd). Он вырос из NyaZygisk, который сам форк NeoZygisk; все исходные уведомления об авторских правах сохранены, а их исходные коммиты входят в историю `main`; ранние коммиты KriZygisk — в ветке [`history-2026-12-15`](https://github.com/krilikd-factory/KriZygisk/tree/history-2026-12-15), см. [NOTICE](../NOTICE). KriZygisk — не релиз upstream и не одобрен авторами upstream. Основа, ссылки на upstream и все намеренные отличия — в [UPSTREAM.md](../UPSTREAM.md).
 
 ## ⚖️ Лицензия
 
