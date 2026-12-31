@@ -9,8 +9,11 @@
 - Хост-тесты загрузчика: `bash loader/test/<набор>/run.sh` (наборы в `loader/test`, полный список — в CI `ci.yml`).
 - Бюджет размера: `module/test/size_budget/check.py <release.zip>`.
 
-## Авторство: один контрибьютор — krilikd
-- Каждый коммит — от `krilikd <240499721+krilikd@users.noreply.github.com>`, и автор, и коммиттер:
+## Авторство: свои коммиты — krilikd, исходная история — её авторов
+- История NyaZygisk до точки форка `8612bc4` влита в `main` со своими авторами; её не убирать и не переписывать.
+- Перенос чужой правки: в тексте коммита и в `UPSTREAM.md` назвать исходный коммит и автора строкой
+  `Original commit: <репозиторий>@<хеш> by <автор>`. NyaZygisk в таблице сравнения и в начале README сохранять.
+- Каждый новый коммит — от `krilikd <240499721+krilikd@users.noreply.github.com>`, и автор, и коммиттер:
   `git -c user.name=krilikd -c user.email=240499721+krilikd@users.noreply.github.com commit …`.
 - Никаких строк `Co-Authored-By`, `Claude-Session`, `Signed-off-by` от других; никаких упоминаний ассистента
   и идентификаторов моделей в коммитах, коде и документации.

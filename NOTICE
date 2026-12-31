@@ -5,8 +5,8 @@ Copyright of the inherited code stays with its authors; they are listed in UPSTR
 KriZygisk is a modified version of NyaZygisk, which is a modified version of NeoZygisk.
 It is free software under the GNU General Public License v3.0 (see LICENSE). Every
 copyright and license notice of the work it is based on is kept in the source files. The
-full commit history up to 15.12.2026, with every original author, is kept on the branch
-history-2026-12-15 of this repository and in the release tags.
+original commits, with every author, are part of the history of the branch main; the branch
+history-2026-12-15 keeps the history of KriZygisk before 15.12.2026.
 
 Based on
   NyaZygisk   https://github.com/HSSkyBoy/NyaZygisk   NkBe (HSSkyBoy)        GPL-3.0

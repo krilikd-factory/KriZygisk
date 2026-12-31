@@ -380,7 +380,7 @@ KriZygisk is built and tested in my free time. If it is useful to you, you can s
 - [Magisk](https://github.com/topjohnwu/Magisk) and [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext) — Zygisk and the ZN API.
 - [ZNNext](https://github.com/VeryBaaad/ZNNext), [Dobby](https://github.com/LSPosed/Dobby), [rv64hook](https://github.com/eirv/riscv64-inline-hook), [YukiPLT](https://github.com/Rouyashiki/YukiPLT), [LSPlt](https://github.com/LSPosed/LSPlt), [xz-embedded](https://github.com/tukaani-project/xz-embedded).
 
-KriZygisk is developed by [krilikd](https://github.com/krilikd). It grew from NyaZygisk, itself a fork of NeoZygisk; every original copyright notice is kept and their full commit history is on the branch [`history-2026-12-15`](https://github.com/krilikd-factory/KriZygisk/tree/history-2026-12-15), see [NOTICE](NOTICE). KriZygisk is not an upstream release and is not endorsed by the upstream authors. The base, upstream links and every intentional difference are in [UPSTREAM.md](UPSTREAM.md).
+KriZygisk is developed by [krilikd](https://github.com/krilikd). It grew from NyaZygisk, itself a fork of NeoZygisk; every original copyright notice is kept and their original commits are part of the history of `main`; the early commits of KriZygisk are on the branch [`history-2026-12-15`](https://github.com/krilikd-factory/KriZygisk/tree/history-2026-12-15), see [NOTICE](NOTICE). KriZygisk is not an upstream release and is not endorsed by the upstream authors. The base, upstream links and every intentional difference are in [UPSTREAM.md](UPSTREAM.md).
 
 ## ⚖️ License
 
