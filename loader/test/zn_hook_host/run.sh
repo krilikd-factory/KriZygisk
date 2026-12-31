@@ -38,6 +38,7 @@ user libfx_user_a.so 1
 user libfx_user_b.so 2
 user libfx_reload.so 3
 user libfx_noplt.so 6 -fno-plt
+user libfx_pointer.so 8 -DFX_POINTER
 user libfx_c1.so 4
 user libfx_c2.so 5
 # APS2 (DT_ANDROID_RELA) importer: not loadable by glibc; parsed from memory only.

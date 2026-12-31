@@ -148,11 +148,12 @@ def released(tag):
 def next_version(cur, release_exists, _released_tag):
     if not release_exists:
         return cur
-    m = re.fullmatch(r"v(\d+)\.(\d+)(?:\.(\d+))?", cur)
+    m = re.fullmatch(r"([vV])(\d+)(?:\.(\d+))?(?:\.(\d+))?", cur)
     if not m:
-        raise SystemExit(f"verName {cur} is not vX.Y or vX.Y.Z: give the version input")
-    major, minor, patch = int(m[1]), int(m[2]), int(m[3] or 0)
-    return f"v{major}.{minor}.{patch + 1}"
+        raise SystemExit(f"verName {cur} is not vX, vX.Y or vX.Y.Z: give the version input")
+    if m[3] is None:  # V5 -> V5.1
+        return f"{m[1]}{m[2]}.1"
+    return f"{m[1]}{m[2]}.{m[3]}.{int(m[4] or 0) + 1}"
 
 
 def plural_ru(n):
@@ -170,9 +171,9 @@ def cmd_bump(a):
         raise SystemExit("nothing new to release")
     gradle = os.path.join(ROOT, "build.gradle.kts")
     src = open(gradle).read()
-    cur = re.search(r'val verName by extra\("(v[^"]*)"\)', src)[1]
+    cur = re.search(r'val verName by extra\("([vV][^"]*)"\)', src)[1]
     tag = a.version or next_version(cur, released(cur), a.release)
-    if not re.fullmatch(r"v[0-9A-Za-z.\-]+", tag):
+    if not re.fullmatch(r"[vV][0-9A-Za-z.\-]+", tag):
         raise SystemExit(f"bad version {tag}")
     if released(tag):
         raise SystemExit(f"release {tag} already exists: give another version")

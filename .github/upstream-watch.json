@@ -2,32 +2,32 @@
   "_doc": "Upstreams watched weekly by .github/workflows/upstream-watch.yml. 'reviewed' is the last commit already compared with KriZygisk (UPSTREAM.md says what was taken and why); move it forward after a review and the issue closes itself once nothing is left. An upstream with \"track\": \"releases\" (closed source) is followed by its published releases instead: 'reviewed' is then the last release tag read.",
   "YukiZygisk": {
     "repo": "Rouyashiki/YukiZygisk",
-    "reviewed": "bc3c142",
-    "reviewed_on": "2026-12-24",
+    "reviewed": "6e2772f",
+    "reviewed_on": "2026-12-31",
     "why": "Standalone Zygisk with its own LKM (KernelSU, YukiSU, APatch): inline engine (BTI, W^X), ZN chains, mount namespace order, pure-Zygisk switch, kernel injection; module exception boundary (8e8ad33) taken as an idea in v3.9."
   },
   "YukiSU": {
     "repo": "Rouyashiki/YukiSU",
-    "reviewed": "0b9331e",
-    "reviewed_on": "2026-12-24",
+    "reviewed": "3b01487",
+    "reviewed_on": "2026-12-31",
     "why": "Its ksud stages the built-in YukiZygisk and, with it on, disables other Zygisk modules (KriZygisk included, found by its binaries since 13612e3); the installer warns about it."
   },
   "NyaZygisk": {
     "repo": "HSSkyBoy/NyaZygisk",
-    "reviewed": "d1ecf28",
-    "reviewed_on": "2026-12-24",
+    "reviewed": "154b8e2",
+    "reviewed_on": "2026-12-31",
     "why": "Direct parent of KriZygisk. v2.7 and the init bridge rewrite reviewed (UPSTREAM.md); ZN native service injection (b0e1477) is the open gap."
   },
   "ReZygisk": {
     "repo": "PerformanC/ReZygisk",
-    "reviewed": "d856648",
-    "reviewed_on": "2026-12-24",
+    "reviewed": "9c6b5cf",
+    "reviewed_on": "2026-12-31",
     "why": "Independent open Zygisk (AGPL-3.0: ideas only, no code): signed CI builds, GrapheneOS/WSA/Tango, narrower SELinux rules, heap hygiene (bfa54ef taken)."
   },
   "NeoZygisk": {
     "repo": "JingMatrix/NeoZygisk",
     "reviewed": "cc0bbba",
-    "reviewed_on": "2026-12-24",
+    "reviewed_on": "2026-12-31",
     "why": "Grandparent: reaches KriZygisk through NyaZygisk. #168, #170, #175 and #181 are in; #178 needs nothing (KriZygisk's hot install never restarts zygote)."
   },
   "ZygiskNext": {
@@ -39,8 +39,8 @@
   },
   "ZNNext": {
     "repo": "VeryBaaad/ZNNext",
-    "reviewed": "c6d4fcf",
-    "reviewed_on": "2026-12-24",
+    "reviewed": "cbcc64c",
+    "reviewed_on": "2026-12-31",
     "why": "Zygisk Next-compatible loader (id zygisknextsu) that loads ZN modules itself; hook API fixes (pltHook alignment, inlineUnhook ownership) ported in v3.8; its custom linker backends (3d3ea73) not needed; the no-memfd fallback (65fbc29) taken as an idea in v4.0."
   }
 }

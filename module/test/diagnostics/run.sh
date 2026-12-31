@@ -221,7 +221,8 @@ ok "usage error" '! run bogus 2>/dev/null'
 # strings in libzygisk.so. The fake library knows two of the three: an unknown (future) layout
 # of nativeSpecializeAppProcess must say "none". A same-named method of another class is ignored.
 mkdir -p "$T/m/lib64"; cp "$SCRIPT" "$T/m/diagnostics.sh"; cp "${SCRIPT%/*}/bootlib.sh" "$T/m/"
-printf 'x\0(III[II[[IILjava/lang/String;Ljava/lang/String;[I[IZLjava/lang/String;Ljava/lang/String;ZZ[Ljava/lang/String;[Ljava/lang/String;ZZZ)I\0(II[II[[IJJ)I\0' > "$T/m/lib64/libzygisk.so"
+# Strings are packed as '*', as in the real library.
+printf 'x\0(III[II[[II**[I[IZ**ZZ[*[*ZZZ)I\0(II[II[[IJJ)I\0' > "$T/m/lib64/libzygisk.so"
 printf '#!/bin/sh\necho "$@" >> "%s/dexdump.args"\ncat "%s/dexdump_zygote.txt"\n' "$T" "$HERE/fixtures" > "$T/bin/dexdump"; chmod +x "$T/bin/dexdump"
 rm -f "$T/getprop.log"
 sg=$(KZ_FRAMEWORK=/fw.jar $SH "$T/m/diagnostics.sh" sigs)

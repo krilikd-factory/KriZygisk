@@ -101,7 +101,7 @@ jobs:
       # against module/test/size_budget/baseline.json. Before upload and Telegram: a build that
       # grew stops here. A smaller build passes; refresh the baseline with --update in the commit.
       - name: Installed size budget
-        run: python3 module/test/size_budget/check.py module/build/outputs/release/KriZygisk-v*-release.zip
+        run: python3 module/test/size_budget/check.py module/build/outputs/release/KriZygisk-[vV]*-release.zip
 
       # K1: a separate one-time module for an arm64 phone (tools/bti_probe): does an inline hook
       # survive on BTI-guarded libc pages, stock and with the fix this repository would ship.
@@ -128,7 +128,7 @@ jobs:
           CM=$(ls -d "$ANDROID_HOME"/cmake/*/bin 2>/dev/null | sort -V | tail -1)
           [ -n "$CM" ] && export PATH="$CM:$PATH"
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" tools/test_modules/build.sh "$RUNNER_TEMP/test_modules"
-          for z in module/build/outputs/release/KriZygisk-v*.zip; do
+          for z in module/build/outputs/release/KriZygisk-[vV]*.zip; do
             if unzip -l "$z" | grep -qE 'kz_test|test_modules'; then echo "::error::$z carries a test module"; exit 1; fi
           done
 
@@ -143,8 +143,8 @@ jobs:
         if: success()
         id: prepare_artifacts
         run: |
-          RELEASE_ZIP=$(find module/build/outputs/release -type f -name 'KriZygisk-v*-release.zip')
-          DEBUG_ZIP=$(find module/build/outputs/release -type f -name 'KriZygisk-v*-debug.zip')
+          RELEASE_ZIP=$(find module/build/outputs/release -type f -name 'KriZygisk-[vV]*-release.zip')
+          DEBUG_ZIP=$(find module/build/outputs/release -type f -name 'KriZygisk-[vV]*-debug.zip')
           # Exactly one of each: a stale or missing ZIP must fail here, not upload the wrong file.
           [ "$(printf '%s\n' "$RELEASE_ZIP" | grep -c .)" = 1 ] && [ "$(printf '%s\n' "$DEBUG_ZIP" | grep -c .)" = 1 ] || { echo "::error::expected one KriZygisk release and one debug ZIP"; exit 1; }
           (cd "$(dirname "$RELEASE_ZIP")" && sha256sum -c "$(basename "$RELEASE_ZIP").sha256" && sha256sum -c "$(basename "$DEBUG_ZIP").sha256")
@@ -500,12 +500,12 @@ jobs:
           set -euo pipefail
           ./gradlew --no-daemon zipRelease -Dorg.gradle.jvmargs=-Xmx2048m
           mkdir -p "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
-          cp module/build/outputs/release/KriZygisk-v*-release.zip "$RUNNER_TEMP/a/"
+          cp module/build/outputs/release/KriZygisk-[vV]*-release.zip "$RUNNER_TEMP/a/"
           copy="$RUNNER_TEMP/elsewhere/KriZygisk"
           mkdir -p "$copy"
           tar --exclude=./loader/build --exclude=./module/build --exclude=./build --exclude=./.gradle -cf - . | tar -xf - -C "$copy"
           (cd "$copy" && ./gradlew --no-daemon zipRelease -Dorg.gradle.jvmargs=-Xmx2048m)
-          cp "$copy"/module/build/outputs/release/KriZygisk-v*-release.zip "$RUNNER_TEMP/b/"
+          cp "$copy"/module/build/outputs/release/KriZygisk-[vV]*-release.zip "$RUNNER_TEMP/b/"
           cd "$RUNNER_TEMP"
           sha256sum a/*.zip b/*.zip
           if cmp a/*.zip b/*.zip; then
@@ -533,7 +533,7 @@ jobs:
       - name: Download the release build
         uses: actions/download-artifact@v8
         with:
-          pattern: KriZygisk-v*-release
+          pattern: KriZygisk-[vV]*-release
           path: release-artifact
           merge-multiple: true
 
@@ -604,7 +604,7 @@ jobs:
       - name: Download the release build
         uses: actions/download-artifact@v8
         with:
-          pattern: KriZygisk-v*-release
+          pattern: KriZygisk-[vV]*-release
           path: release-artifact
           merge-multiple: true
 

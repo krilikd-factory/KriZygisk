@@ -179,8 +179,8 @@ const I18N = {
     safe_retry: "Попробовать снова",
     rival_title: "Включён другой Zygisk",
     rival_hint: "KriZygisk не запущен: {p}. Удалите лишний в менеджере рута и перезагрузитесь.",
-    apply_hint: "KriZygisk активен — работает прошлая версия. Применить обновление без полной перезагрузки: быстрый перезапуск Android (≈20 с).",
-    apply_hint_reboot: "KriZygisk активен — работает прошлая версия. Перезагрузите когда удобно, чтобы применить обновление.",
+    apply_hint: "Обновление установлено, KriZygisk и модули работают как прежде. Новая версия включится после быстрого перезапуска Android (≈20 с). Полная перезагрузка не нужна.",
+    apply_hint_reboot: "Обновление установлено, KriZygisk и модули работают как прежде. Новая версия включится при следующей перезагрузке, когда вам удобно.",
     apply_now: "Применить",
     apply_confirm: "Нажмите ещё раз",
     apply_started: "Перезапуск Android…",
@@ -398,8 +398,8 @@ const I18N = {
     safe_retry: "Try again",
     rival_title: "Another Zygisk is on",
     rival_hint: "KriZygisk did not start: {p}. Remove one in your root manager, then reboot.",
-    apply_hint: "KriZygisk is active — the previous version is running. Apply the update without a full reboot: a quick Android restart (~20 s).",
-    apply_hint_reboot: "KriZygisk is active — the previous version is running. Reboot when convenient to apply the update.",
+    apply_hint: "Update installed; KriZygisk and your modules keep working. The new version starts after a quick Android restart (~20 s). No full reboot needed.",
+    apply_hint_reboot: "Update installed; KriZygisk and your modules keep working. The new version starts at the next reboot, whenever it suits you.",
     apply_now: "Apply",
     apply_confirm: "Tap again to confirm",
     apply_started: "Restarting Android…",
@@ -941,15 +941,71 @@ async function diagTap(id, command, done) {
   }
 }
 
+// The rite over the page while the report is built: under a pair of compasses the zygote divides
+// into seven cells, they close into the Flower of Life, and the eye opens in the triangle; it stays
+// shut when there is no report. It only shows what goes on: a tap closes it, the report goes on.
+const RITE_MIN = 2300;
+function openRite(key) {
+  const turn = (n, r, shape) => Array.from({ length: n }, (_, i) => shape((i * 2 * Math.PI) / n - Math.PI / 2, r, i)).join("");
+  const at = (angle, r) => `${(r * Math.cos(angle)).toFixed(1)} ${(r * Math.sin(angle)).toFixed(1)}`;
+  const line = (n, from, to) => turn(n, 0, (g, _, i) => `<path d="M${at(g, from)}L${at(g, i % 2 ? to : to + (to - from) / 2)}"/>`);
+  const cell = (g, r, i) => {
+    const [x, y] = at(g, r).split(" ");
+    return `<g class="rite-cell" style="--x:${x}px;--y:${y}px;--i:${i + 1}"><circle r="44"/><circle class="core" r="4"/></g>`;
+  };
+  const petals = turn(6, 88, (g, r) => `<circle cx="${at(g, r).replace(" ", '" cy="')}" r="44"/>`) +
+    turn(6, 76.2, (g, r) => `<circle cx="${at(g + Math.PI / 6, r).replace(" ", '" cy="')}" r="44"/>`);
+  const veil = document.createElement("div");
+  veil.className = "rite";
+  veil.id = "rite";
+  veil.setAttribute("role", "status");
+  veil.innerHTML = `<svg viewBox="-200 -200 400 400" aria-hidden="true">
+<g class="rite-rays">${line(48, 142, 172)}</g>
+<g class="rite-ring"><circle r="136"/><circle r="142"/>${line(12, 136, 128)}</g>
+<g class="rite-ring back"><circle r="152" stroke-dasharray="2 13.9"/></g>
+<g class="rite-flower">${petals}</g>
+<g class="rite-cells"><g class="rite-cell first"><circle r="44"/><circle class="core" r="4"/></g>${turn(6, 44, cell)}</g>
+<g class="rite-tool"><circle cy="-112" r="6"/><path d="M-3 -106L-40 6M3 -106L40 6M-22 -50A60 60 0 0 0 22 -50"/></g>
+<circle class="rite-wave" r="70"/>
+<g class="rite-sign"><path class="tri" d="M0 -84L78 52H-78Z"/><g class="lid"><path d="M-40 8Q0 -30 40 8Q0 46 -40 8Z"/><circle cy="8" r="14"/><circle class="core" cy="8" r="6"/></g><path class="shut" d="M-40 8Q0 34 40 8M-24 17L-30 27M0 21V33M24 17L30 27"/></g>
+</svg><p></p>`;
+  const text = veil.lastChild;
+  text.textContent = t(key);
+  const close = () => {
+    veil.classList.add("gone");
+    setTimeout(() => veil.remove(), 260);
+  };
+  veil.addEventListener("click", close);
+  document.body.append(veil);
+  const born = Date.now();
+  // `end` is good, slow or bad; the cells are always given the time to divide.
+  return (end, doneKey) => setTimeout(() => {
+    veil.classList.add("done", end);
+    text.textContent = t(doneKey);
+    setTimeout(close, 2100);
+  }, Math.max(0, RITE_MIN - (Date.now() - born)));
+}
+
 // Builds the report archive on request only (diagnostics.sh export) and shows where it went.
-const createReport = () => diagTap("btn-report", "export", (result) => {
-  const path = String(result.stdout || "").trim().split("\n").pop();
-  const good = result.code === 0 && /^\/[A-Za-z0-9_./-]+\.tar\.gz$/.test(path);
-  $("v-report").textContent = good ? path : "";
-  // 124: the bridge stopped waiting, the shell still writes the archive; not a failure.
-  const slow = result.code === 124;
-  showToast(good ? "report_saved" : slow ? "report_slow" : "report_failed", !good && !slow);
-});
+const createReport = async () => {
+  if (!getExec() || $("btn-report").disabled) return;
+  const finish = openRite("report_button");
+  let end = "bad", key = "report_failed";
+  try {
+    await diagTap("btn-report", "export", (result) => {
+      const path = String(result.stdout || "").trim().split("\n").pop();
+      const good = result.code === 0 && /^\/[A-Za-z0-9_./-]+\.tar\.gz$/.test(path);
+      $("v-report").textContent = good ? path : "";
+      // 124: the bridge stopped waiting, the shell still writes the archive; not a failure.
+      const slow = result.code === 124;
+      key = good ? "report_saved" : slow ? "report_slow" : "report_failed";
+      end = good ? "good" : slow ? "slow" : "bad";
+      showToast(key, end === "bad");
+    });
+  } finally {
+    finish(end, key);
+  }
+};
 
 // Copies the Action button's text (diagnostics.sh status: states, versions and module ids; it
 // prints no exclusion list, serial, IMEI, account or network identifier) to the clipboard.
@@ -1590,7 +1646,7 @@ function unifiedStatusCommand() {
     `base64 < ${CONFIG_DIR}/boot_guard.status 2>/dev/null`,
     'echo "---AP---"',
     // ksud runs only when an update waits for a restart: its help text says if soft reboot exists.
-    `{ if [ -f ${MODULE_DIR}/.apply_pending ]; then echo pending=1; command -v ksud >/dev/null 2>&1 && ksud 2>&1 | grep -q soft-reboot && echo soft=1; fi; } | base64`,
+    `{ if [ -f ${MODULE_DIR}/.apply_pending ]; then echo pending=1; K=ksud; command -v ksud >/dev/null 2>&1 || K=/data/adb/ksud; $K 2>&1 | grep -q soft-reboot && echo soft=1; fi; } | base64`,
     'echo "---SC---"',
     `(cd ${CONFIG_DIR} && grep -H . scope.prop scope.auto) 2>/dev/null | base64`,
     'echo "---LS---"',
@@ -1878,7 +1934,7 @@ async function applyUpdate() {
   }
   button.disabled = true;
   showToast("apply_started");
-  try { await exec("ksud soft-reboot >/dev/null 2>&1 &"); } finally { button.disabled = false; }
+  try { await exec("K=ksud; command -v ksud >/dev/null 2>&1 || K=/data/adb/ksud; $K soft-reboot >/dev/null 2>&1 &"); } finally { button.disabled = false; }
 }
 
 function clearSafeMode() {

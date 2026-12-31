@@ -437,6 +437,8 @@ svg {
   line-height: 1.35;
 }
 .banner-warn { background: var(--warn-bg); color: var(--warn); }
+/* Nothing is wrong, something can be done (an update waiting for a restart). */
+.banner-info { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
 .banner[hidden] { display: none; }
 
 /* Toggles */
@@ -1046,6 +1048,63 @@ html[data-theme="glass"] .toggle-row input:checked ~ .switch::after {
   60% { transform: scale(1.1); }
   100% { transform: scale(1); }
 }
+
+/* The report's rite (openRite in script.js). Its own night in every theme; opacity and transform
+ * only. The resting state is the finished picture, so it reads without motion too. */
+.rite {
+  --g: #E7BF6A;
+  --e: #3EE6B0;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 44%, #0B4335 0, #03150F 46%, #000 78%);
+  color: #F6FFFB;
+  animation: arrive 0.3s ease-out;
+  transition: opacity 0.24s;
+}
+.rite.gone { opacity: 0; pointer-events: none; }
+.rite svg { width: min(88vw, 58vh, 420px); height: auto; overflow: visible; fill: none; stroke: var(--g); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rite svg * { transform-origin: 0 0; }
+.rite p { margin: 0; max-width: 320px; min-height: 3em; text-align: center; font-size: 17px; font-weight: 600; letter-spacing: 0.02em; }
+.rite.good p { color: #FFE9A8; }
+.rite.bad p { color: #FF9E94; }
+.rite-ring { opacity: 0.75; animation: rite-turn 26s linear infinite; }
+.rite-ring.back { animation: rite-turn 18s linear infinite reverse; }
+.rite-rays { opacity: 0.16; }
+.rite-flower { stroke: var(--e); opacity: 0.28; stroke-width: 1.4; animation: arrive 1.1s 1.5s ease-out backwards; }
+.rite-cell { stroke: var(--e); transform: translate(var(--x, 0), var(--y, 0)); animation: rite-divide 0.75s calc(0.3s + var(--i, 0) * 0.17s) var(--ease) backwards; }
+.rite-cell.first { animation: rite-born 0.5s var(--ease) backwards; }
+.rite-cell .core, .rite-sign .core { fill: var(--g); stroke: none; }
+.rite-cells { animation: rite-breathe 2.6s 1.9s ease-in-out infinite; }
+.rite-tool { stroke-width: 4; animation: rite-turn 4.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+.rite-tool circle { fill: #03150F; }
+.rite-sign, .rite-wave { opacity: 0; }
+.rite-sign .shut { display: none; }
+.rite.done .rite-tool { opacity: 0; transition: opacity 0.25s; }
+.rite.done .rite-cells { opacity: 0.22; transition: opacity 0.5s; }
+.rite.done .rite-sign { opacity: 1; stroke-width: 4; }
+.rite.done .tri { fill: rgba(3, 21, 15, 0.72); animation: rite-rise 0.55s var(--ease) backwards; }
+.rite.done .lid { animation: rite-open 0.5s 0.4s var(--ease) backwards; }
+.rite.good .rite-rays { opacity: 0.95; animation: rite-shine 1.6s 0.55s ease-out backwards; }
+.rite.good .rite-wave { animation: rite-wave 1.1s 0.5s ease-out; }
+.rite.slow .rite-rays { opacity: 0.4; }
+.rite.bad { --g: #C98A5A; --e: #6F8F84; }
+.rite.bad .lid { display: none; }
+.rite.bad .shut { display: block; animation: arrive 0.5s 0.4s backwards; }
+@keyframes rite-turn { to { transform: rotate(360deg); } }
+@keyframes rite-born { from { opacity: 0; transform: scale(0.1); } }
+@keyframes rite-divide { from { opacity: 0; transform: translate(0, 0) scale(0.6); } }
+@keyframes rite-breathe { 50% { transform: scale(1.05); } }
+@keyframes rite-rise { from { opacity: 0; transform: translateY(46px) scale(0.7); } }
+@keyframes rite-open { from { opacity: 0; transform: translateY(8px) scaleY(0.02); } }
+@keyframes rite-shine { from { opacity: 0; transform: scale(0.72) rotate(-14deg); } }
+@keyframes rite-wave { from { opacity: 0.95; transform: scale(0.6); } to { opacity: 0; transform: scale(2.5); } }
 
 @media (prefers-reduced-motion: reduce) {
   *,

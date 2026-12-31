@@ -9,6 +9,7 @@
 //   flags      getFlags() (PROCESS_ON_DENYLIST shown as "denylist")
 //   companion  connectCompanion(): the root companion answers its uid (0)
 //   fd         exemptFd(): a descriptor opened in preAppSpecialize is still open afterwards
+//   fdsan      the app keeps the fdsan level Zygote had (bionic's fork() switches it off)
 //   jni        hookJniNativeMethods(): android.os.Process.getUidForName("kztest_jni") -> 4243
 //   plt        pltHookRegister/Commit on libandroid_runtime.so: getgrnam("kztest_plt") as
 //              reached through Process.getGidForName -> 4242
@@ -26,6 +27,8 @@
 #include "api.hpp"
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "KZTest", __VA_ARGS__)
+
+extern "C" __attribute__((weak)) int android_fdsan_get_error_level();
 
 namespace {
 
@@ -114,6 +117,8 @@ public:
         LOG("flags ok 0x%x%s", flags_, (flags_ & zygisk::PROCESS_ON_DENYLIST) ? " denylist" : "");
         LOG("companion %s uid=%d", companion_ok_ && companion_uid_ == 0 ? "ok" : "FAIL", (int) companion_uid_);
         LOG("fd %s exempt=%d", fd_ >= 0 && fd_exempt_ && fcntl(fd_, F_GETFD) != -1 ? "ok" : "FAIL", fd_exempt_);
+        const int fdsan = android_fdsan_get_error_level ? android_fdsan_get_error_level() : -1;
+        LOG("fdsan %s level=%d", fdsan != 0 ? "ok" : "FAIL", fdsan);
         jclass p = env_->FindClass("android/os/Process");
         jint uid = -1, gid = -1;
         if (p) {
