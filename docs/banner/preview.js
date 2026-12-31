@@ -18,6 +18,8 @@ const M = modFile ? JSON.parse(fs.readFileSync(modFile, 'utf8')) : { name: '-<b>
 const LOOKS = {
   miuix: { w: 871, pad: 31, top: 36, name: 30, line: 21, desc: 25, dl: 28, g1: 2, g2: 2, g3: 31, btn: 68, bw: 68, bg: 15, del: 193, end: 30, r: 30, veil: '28,40,34', sw: [653, 42, 95, 54], bar: [787, 63, 30, 14] },
   miuix_large: { w: 865, pad: 35, top: 40, name: 34, line: 25, desc: 29, dl: 32, g1: 2, g2: 4, g3: 50, btn: 75, bw: 75, bg: 17, del: 217, end: 34, r: 36, veil: '0,28,14', sw: [622, 48, 105, 60], bar: [772, 72, 34, 14] },
+  // Material at the page scale 0.9 of the owner's theme, measured on the screenshot of 31.12.2026
+  material_90: { w: 855, pad: 35, top: 42, name: 30, line: 22, desc: 26, dl: 35, g1: 5, g2: 21, g3: 28, btn: 69, bw: 100, bg: 24, del: 183, end: 33, r: 42, veil: '22,49,39', sw: [646, 47, 101, 62], bar: [770, 71, 32, 14] },
   material: { w: 848, pad: 39, top: 47, name: 34, line: 25, desc: 29, dl: 39, g1: 12, g2: 28, g3: 30, btn: 78, bw: 112, bg: 26, del: 204, end: 38, r: 40, veil: '0,46,24', sw: [616, 52, 111, 68], bar: [754, 78, 34, 16] },
 };
 (async () => {
@@ -33,10 +35,10 @@ const LOOKS = {
       <div style="position:absolute;inset:0;background:url(${img}) center/cover no-repeat"></div>
       <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(${L.veil},.92),rgba(${L.veil},.78),rgba(${L.veil},.45))"></div>
       ${abs(L.sw, '#7cff7c')}${abs(L.bar, '#8fbf98')}
-      <div style="position:relative;padding:${L.top}px ${L.pad}px ${L.end}px"><div class="t" style="font-size:${L.name}px;line-height:38px"><span>${M.name}</span> ${M.meta && look !== 'material' ? badge : ''}</div>
+      <div style="position:relative;padding:${L.top}px ${L.pad}px ${L.end}px"><div class="t" style="font-size:${L.name}px;line-height:38px"><span>${M.name}</span> ${M.meta && !look.startsWith('material') ? badge : ''}</div>
       <div class="t" style="font-size:${L.line}px;line-height:32px;margin-top:${L.g1}px"><span>${M.version}, ${M.author}</span></div>
       <div class="t" style="font-size:${L.desc}px;line-height:${L.dl}px;margin-top:${L.g2}px;white-space:normal;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">${desc}</div>
-      ${M.meta && look === 'material' ? badge : ''}
+      ${M.meta && look.startsWith('material') ? badge : ''}
       <div style="display:flex;margin-top:${L.g3}px">${btn(L.bw, 0)}${btn(L.bw, L.bg + 'px')}${btn(L.del, 'auto')}</div></div></div>`);
     await p.evaluate(() => document.fonts.ready);
     const r = await p.evaluate(([zones, W, H]) => {

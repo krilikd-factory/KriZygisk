@@ -19,11 +19,11 @@ from build_icon import HEXAGON, place
 GITHUB = "--github" in sys.argv or "--post" in sys.argv
 POST = "--post" in sys.argv     # Telegram release banner: the GitHub layout, helix and icon raised for the pills
 W, H = 1672, 941
-NAME_STRETCH = 1.15                                        # vertical only, around the baseline
-NAME_X, NAME_SIZE, NAME_SPACING = 571, 104, -3
-NAME_BASE, SUB_BASE, SUB_SIZE = 650, 712, 34               # baselines of the name and of the line under it
-NAME_W, NAME_TOP, NAME_H = 530, 562, 160                   # the box of both lines, for preview.js
-ICON_CX, ICON_CY, ICON_H = 836, 308, 168                   # the mark, on the axis of the name: centre and height of its hexagon
+NAME_STRETCH = 1.3                                        # vertical only, around the baseline
+NAME_X, NAME_SIZE, NAME_SPACING = 571, 129, -3
+NAME_BASE, SUB_BASE, SUB_SIZE = 642, 708, 38               # baselines of the name and of the line under it
+NAME_W, NAME_TOP, NAME_H = 586, 520, 198                   # the box of both lines, for preview.js
+ICON_CX, ICON_CY, ICON_H = 864, 315, 194                   # the mark, on the axis of the name: centre and height of its hexagon
 ICON_W = round(ICON_H * HEXAGON[0] / HEXAGON[1])
 ICON_X, ICON_Y = ICON_CX - ICON_W // 2, ICON_CY - ICON_H // 2    # its box, for preview.js
 HY, AMP, PERIOD = (585 if POST else 690 if GITHUB else 704), 92, 420   # helix centre line (the card: under the description), amplitude, length of one turn
@@ -133,15 +133,19 @@ def card_line(text, base, size, spacing, stretch=1.0, length=''):
     <text {a} fill="url(#cardGlass)" stroke="#FFFFFF" stroke-opacity=".75" stroke-width="1.6">{text}</text></g>'''
 
 CARD_PARTS = f'''<defs>
-    <linearGradient id="cardGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".45" stop-color="#EAFFF7"/><stop offset="1" stop-color="#35F0B4"/></linearGradient>
-    <radialGradient id="aura"><stop offset="0" stop-color="#2BFFC0" stop-opacity=".7"/><stop offset=".5" stop-color="#19E6A8" stop-opacity=".32"/><stop offset="1" stop-color="#19E6A8" stop-opacity="0"/></radialGradient>
+    <linearGradient id="cardGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".6" stop-color="#FFFFFF"/><stop offset="1" stop-color="#8DFFDC"/></linearGradient>
+    <!-- the veil of the manager leaves about a fifth of the light: the mark is lit up to stay readable under it -->
+    <filter id="bright" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="1.3"/><feFuncG type="linear" slope="1.3"/><feFuncB type="linear" slope="1.3"/></feComponentTransfer></filter>
+    <radialGradient id="shade"><stop offset="0" stop-color="#010604" stop-opacity=".9"/><stop offset=".6" stop-color="#010604" stop-opacity=".7"/><stop offset="1" stop-color="#010604" stop-opacity="0"/></radialGradient>
+    <radialGradient id="aura"><stop offset="0" stop-color="#19E6A8" stop-opacity=".1"/><stop offset=".42" stop-color="#19E6A8" stop-opacity=".42"/><stop offset="1" stop-color="#19E6A8" stop-opacity="0"/></radialGradient>
   </defs>
+  <ellipse cx="{ICON_CX}" cy="{NAME_BASE - 45}" rx="430" ry="170" fill="url(#shade)"/>
+  <circle cx="{ICON_CX}" cy="{ICON_CY}" r="235" fill="url(#aura)"/>
   <g font-family="Inter Display, Inter, sans-serif" font-weight="900" text-anchor="middle">
     {card_line('KriZygisk', NAME_BASE, NAME_SIZE, NAME_SPACING, NAME_STRETCH)}
     {card_line('for every root', SUB_BASE, SUB_SIZE, 3)}
   </g>
-  <circle cx="{ICON_CX}" cy="{ICON_CY}" r="235" fill="url(#aura)"/>
-  <g id="icon">{place(ICON_CX, ICON_CY, ICON_H)}</g>'''
+  <g id="icon" filter="url(#bright)">{place(ICON_CX, ICON_CY, ICON_H)}</g>'''
 
 # GitHub banner: name and subtitle centred on the vertical axis, icon on the helix crossing at x 840.
 GI, GX, GY = (268 if POST else 288), 840, HY      # height and centre of the hexagon
