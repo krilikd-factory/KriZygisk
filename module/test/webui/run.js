@@ -646,22 +646,25 @@ async function open(browser, opt) {
       ok(r.cmds.length === 1 && r.cmds[0] === 'sh /data/adb/modules/krizygisk/diagnostics.sh export' && r.out === '/sdcard/Download/KriZygisk-report-20261130-120000.tar.gz', 'report on tap ' + JSON.stringify(r));
       await ctx.close();
     }
+    const riteTexts = (k) => [...fs.readFileSync(path.join(__dirname, '../../src/webroot/script.js'), 'utf8').matchAll(new RegExp(`\\b${k}:\\s*"([^"]+)"`, 'g'))].map((m) => m[1]);
     // The rite over the page while the report is built: one at a time, says how it ended, leaves by itself or on a tap.
     for (const [end, report, text] of [['good', undefined, 'report_saved'], ['bad', { code: 1, stdout: '' }, 'report_failed'], ['slow', { code: 124, stdout: '' }, 'report_slow']]) {
       const { p, ctx } = await open(browser, { report, wait: 400, clock: true });
       await p.clock.runFor(600);
       await p.click('.tabbar button[data-tab="device"]'); await p.click('#btn-report'); await p.clock.runFor(300);
+      // The release script is wrapped: the texts come from the built-in table, not from the page's t().
+      const said = riteTexts(text);
       const look = () => p.evaluate((k) => { const all = document.querySelectorAll('.rite'), e = all[0];
-        return { n: all.length, cls: e ? e.className : '', said: !!e && e.lastChild.textContent === t(k), cells: e ? e.querySelectorAll('.rite-cell').length : 0 }; }, text);
+        return { n: all.length, cls: e ? e.className : '', said: !!e && k.includes(e.lastChild.textContent), cells: e ? e.querySelectorAll('.rite-cell').length : 0 }; }, said);
       const during = await look();
-      await p.evaluate(() => createReport()); await p.clock.runFor(2200);
+      await p.evaluate(() => document.getElementById('btn-report').click()); await p.clock.runFor(2200);
       const done = await look();
       await p.clock.runFor(2500);
       const after = await look();
       ok(during.n === 1 && during.cells === 7 && !/done/.test(during.cls) && new RegExp(`done ${end}`).test(done.cls) && done.said && !after.n,
         `report rite (${end}): shown once, tells the result, gone afterwards ` + JSON.stringify([during, done, after]));
       if (end === 'good') {
-        await p.evaluate(() => createReport()); await p.clock.runFor(100);
+        await p.evaluate(() => document.getElementById('btn-report').click()); await p.clock.runFor(100);
         await p.click('#rite'); await p.clock.runFor(400);
         ok(!(await look()).n, 'report rite: a tap closes it');
       }
