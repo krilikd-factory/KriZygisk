@@ -1538,8 +1538,8 @@ the ZN_OTHER self-unmap to the branch that runs, and keeps `g_hook` while `liban
 
 - **YukiPLT** `8cec3e9` -> `a6930d1`, "add permissive multi-slot symbol hook and atomic rebind APIs"
   (Original commit: Rouyashiki/YukiPLT@a6930d1 by Anan). `zn_hook.cpp` uses both: `yukiplt_c_hook_symbol` takes the
-  JUMP_SLOT, GLOB_DAT and ABSOLUTE slots of a symbol at once (the strict calls stay as a fallback, LSPlt
-  after them), `yukiplt_c_rebind` moves a live hook and keeps the handle's real original.
+  JUMP_SLOT, GLOB_DAT and ABSOLUTE slots of a symbol at once, with LSPlt as the fallback (the strict
+  one-slot calls are gone: kept beside the new one they cost about 30 KB), `yukiplt_c_rebind` moves a live hook and keeps the handle's real original.
 - **ByteHook** (Nk-Be/bhook) `025976e` -> `82387ec`: dlclose is watched in builds without ShadowHook,
   the order of static constructors is guarded.
 - **fdsan**, the idea of ReZygisk `bd3bb77` (AGPL-3.0: no code taken): bionic's `fork()` switches fdsan off in

@@ -814,6 +814,8 @@ bool yukipltInstall(const PltImage& img, const char* symbol, void* got_target, v
 
     // Every slot of the symbol at once (JUMP_SLOT, GLOB_DAT, absolute), like LSPlt: a library
     // that calls through its PLT and also keeps the pointer in its data is hooked in both.
+    // YukiPLT's strict one-slot calls are not kept as a fallback: LSPlt is one already, and they
+    // would add about 30 KB to libzygisk.
     yukiplt_c_handle handle{0};
     yukiplt_c_slot_report reports[kYukiReports]{};
     size_t slot_count = 0;
@@ -821,19 +823,6 @@ bool yukipltInstall(const PltImage& img, const char* symbol, void* got_target, v
     options.struct_size = sizeof(options);
     err = yukiplt_c_hook_symbol(&image, symbol, got_target, orig_out, &options, &handle, reports,
                                 kYukiReports, &slot_count, nullptr);
-    if (err.code != YUKIPLT_C_SUCCESS && handle.token == 0) {
-        // Slots it finds ambiguous: the strict calls, which take one slot.
-        const yukiplt_c_selector sel = YUKIPLT_C_SELECTOR(symbol);
-        err = yukiplt_c_hook(&image, &sel, got_target, orig_out, &handle, reports);
-        if (err.code == YUKIPLT_C_SYMBOL_NOT_FOUND) {
-            // GLOB_DAT + APS2 packed relocations (e.g. -fno-plt targets).
-            handle.token = 0;
-            reports[0] = {};
-            const yukiplt_c_function_selector fsel = YUKIPLT_C_FUNCTION_SELECTOR(symbol);
-            err = yukiplt_c_hook_function(&image, &fsel, got_target, orig_out, &handle, reports);
-        }
-        slot_count = 1;
-    }
     auto releaseHandle = [](yukiplt_c_handle& h) {
         if (h.token == 0) return;
         yukiplt_c_unhook(&h, nullptr, 0);
