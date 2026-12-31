@@ -49,7 +49,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(sed -n 's/^val verName by extra("\(v[^"]*\)").*/\1/p' build.gradle.kts | head -n 1)
+          tag=$(sed -n 's/^val verName by extra("\([vV][^"]*\)").*/\1/p' build.gradle.kts | head -n 1)
           [ -n "$tag" ] || { echo "::error::verName not found in build.gradle.kts"; exit 1; }
           notes="docs/release-notes/$tag.md"
           [ -s "$notes" ] || { echo "::error::$notes is missing"; exit 1; }
@@ -128,7 +128,7 @@ jobs:
           set -euo pipefail
           ./gradlew --no-daemon zipRelease
           cd module/build/outputs/release
-          set -- KriZygisk-v*-release.zip
+          set -- KriZygisk-[vV]*-release.zip
           [ "$#" = 1 ] && [ -f "$1" ] || { echo "::error::expected exactly one release ZIP"; exit 1; }
           sha256sum -c "$1.sha256"
           echo "zip=$PWD/$1" >> "$GITHUB_OUTPUT"

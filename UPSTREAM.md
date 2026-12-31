@@ -1533,3 +1533,25 @@ update applies at reboot), `98da38d` and `b9e6b8b` (its Rust daemon's build).
 the ZN_OTHER self-unmap to the branch that runs, and keeps `g_hook` while `libandroid_runtime.so`'s
 `.text` is still detoured into it; KriZygisk has neither the self-unmap nor the detour, and keeps
 `g_hook` for its own case (`natives_stuck`). The rest renames variables and wipes the detour's fields.
+
+## Upstream follow-up of 2026-12-31 (V5: hook engines, fdsan)
+
+- **YukiPLT** `8cec3e9` -> `a6930d1`, "add permissive multi-slot symbol hook and atomic rebind APIs"
+  (Original commit: Rouyashiki/YukiPLT@a6930d1 by Anan). `zn_hook.cpp` uses both: `yukiplt_c_hook_symbol` takes the
+  JUMP_SLOT, GLOB_DAT and ABSOLUTE slots of a symbol at once (the strict calls stay as a fallback, LSPlt
+  after them), `yukiplt_c_rebind` moves a live hook and keeps the handle's real original.
+- **ByteHook** (Nk-Be/bhook) `025976e` -> `82387ec`: dlclose is watched in builds without ShadowHook,
+  the order of static constructors is guarded.
+- **fdsan**, the idea of ReZygisk `bd3bb77` (AGPL-3.0: no code taken): bionic's `fork()` switches fdsan off in
+  the child. The level was read after our fork, so "off" was what got restored. It is read before it now.
+- ZNNext `57798b6` (descriptor leaks in its module host): nothing to take, it is about its own host code.
+
+Read up to the same day, nothing more to take:
+
+- YukiZygisk `6e2772f` and YukiSU `3b01487`: the kernel commits concern their own LKM. `6a19584` (multi-slot
+  PLT hooks, chaining, atomic rebind) is what YukiPLT `a6930d1` brings here; chains were in already.
+- ReZygisk `9c6b5cf`: GrapheneOS 17 QPR2 layouts (`cd78630`) are in; the status buffer (`cafb72f`), the status
+  update on STOPPING (`75d27a7`) and the module index on removal (`9c6b5cf`) are faults of its own code, not here.
+- ZNNext `cbcc64c`: it has a Zygisk of its own now (`7ac6680`). The installer already names `zygisknextsu`
+  among the modules that must not run next to KriZygisk.
+- NyaZygisk `154b8e2`, NeoZygisk `cc0bbba`: no newer commits.

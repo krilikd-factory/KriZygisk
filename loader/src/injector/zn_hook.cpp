@@ -683,7 +683,7 @@ struct PltChain {
     bool uses_stub = false;
     void* real_orig = nullptr;
     StubSlot head_slot;
-    // Slots the backend wrote (LSPlt: the whole FindPltAddr set; YukiPLT: the slot its
+    // Slots the backend wrote (LSPlt: the whole FindPltAddr set; YukiPLT: the slots its
     // hook report named). Used to check the chain is still installed.
     std::vector<uintptr_t> lsplt_slots;
     std::vector<uintptr_t> yuki_slots;
@@ -694,11 +694,9 @@ struct PltChain {
     // is what makes LSPlt drop its private GOT copy and return the original pages.
     bool lsplt_active = false;
     void* lsplt_base = nullptr;
-    bool yuki_handoff = false;  // a direct chain YukiPLT handed over to LSPlt
-    // YukiPLT took the slot again with a handler of this chain in it (to point it at the
-    // head stub, or at the next handler of a chain kept in the GOT). Its unhook would write
-    // that handler back, so the final restore goes another way.
-    bool yuki_retargeted = false;
+    // A direct chain YukiPLT could not move, so LSPlt patches over it. yuki_handle stays: it
+    // knows the real function and writes it back once LSPlt's patch is undone.
+    bool yuki_handoff = false;
     // The chain began with a hook in the GOT itself, whose unhook token is the real function.
     bool lazy = false;
 #ifndef __riscv
@@ -797,6 +795,8 @@ bool chainLspltPatch(PltChain& chain, const PltImage& img, const char* symbol, v
 }
 
 #ifndef __riscv
+constexpr size_t kYukiReports = 8;
+
 bool yukipltInstall(const PltImage& img, const char* symbol, void* got_target, void** orig_out,
                     PltChain& chain) {
     // Mark YukiPLT touched before the first C API entry point because even
@@ -812,16 +812,27 @@ bool yukipltInstall(const PltImage& img, const char* symbol, void* got_target, v
         return false;
     }
 
+    // Every slot of the symbol at once (JUMP_SLOT, GLOB_DAT, absolute), like LSPlt: a library
+    // that calls through its PLT and also keeps the pointer in its data is hooked in both.
     yukiplt_c_handle handle{0};
-    yukiplt_c_slot_report report{};
-    const yukiplt_c_selector sel = YUKIPLT_C_SELECTOR(symbol);
-    err = yukiplt_c_hook(&image, &sel, got_target, orig_out, &handle, &report);
-    if (err.code == YUKIPLT_C_SYMBOL_NOT_FOUND) {
-        // Retry with opt-in GLOB_DAT + APS2 packed relocation scan (e.g. -fno-plt targets).
-        handle.token = 0;
-        report = {};
-        const yukiplt_c_function_selector fsel = YUKIPLT_C_FUNCTION_SELECTOR(symbol);
-        err = yukiplt_c_hook_function(&image, &fsel, got_target, orig_out, &handle, &report);
+    yukiplt_c_slot_report reports[kYukiReports]{};
+    size_t slot_count = 0;
+    yukiplt_c_symbol_hook_options options{};
+    options.struct_size = sizeof(options);
+    err = yukiplt_c_hook_symbol(&image, symbol, got_target, orig_out, &options, &handle, reports,
+                                kYukiReports, &slot_count, nullptr);
+    if (err.code != YUKIPLT_C_SUCCESS && handle.token == 0) {
+        // Slots it finds ambiguous: the strict calls, which take one slot.
+        const yukiplt_c_selector sel = YUKIPLT_C_SELECTOR(symbol);
+        err = yukiplt_c_hook(&image, &sel, got_target, orig_out, &handle, reports);
+        if (err.code == YUKIPLT_C_SYMBOL_NOT_FOUND) {
+            // GLOB_DAT + APS2 packed relocations (e.g. -fno-plt targets).
+            handle.token = 0;
+            reports[0] = {};
+            const yukiplt_c_function_selector fsel = YUKIPLT_C_FUNCTION_SELECTOR(symbol);
+            err = yukiplt_c_hook_function(&image, &fsel, got_target, orig_out, &handle, reports);
+        }
+        slot_count = 1;
     }
     auto releaseHandle = [](yukiplt_c_handle& h) {
         if (h.token == 0) return;
@@ -851,24 +862,35 @@ bool yukipltInstall(const PltImage& img, const char* symbol, void* got_target, v
     chain.yuki_handle = handle;
     chain.real_orig = orig;
     chain.yuki_slots.clear();
-    if (report.address != 0) chain.yuki_slots.push_back(report.address);
+    for (size_t i = 0; i < std::min(slot_count, kYukiReports); ++i) {
+        if (reports[i].address != 0) chain.yuki_slots.push_back(reports[i].address);
+    }
     return true;
 }
 
-// The slot holds a value this chain put there (a handler or the head stub). YukiPLT gives
-// up what it knows about the slot and takes it again as it is, writing `value` in one
-// compare-and-swap: the slot never passes through the real function or through another
-// module's handler. chain.real_orig stays the real function.
-bool yukiRetarget(const PltImage& img, const char* symbol, void* value, PltChain& chain) {
-    void* const real_orig = chain.real_orig;
-    void* seen = nullptr;
-    if (chain.yuki_handle.token != 0) {
-        yukiplt_c_abandon(&chain.yuki_handle);
-        chain.yuki_handle.token = 0;
+// Moves the chain's slots from the value it put there (a handler or the head stub) to `value`,
+// all or none, each in one compare-and-swap: no slot passes through the real function or another
+// module's handler. YukiPLT keeps the real function for its unhook. On failure the slots hold
+// what they held and the handle stays valid.
+bool yukiRetarget(const char* symbol, void* value, PltChain& chain) {
+    const yukiplt_c_error err =
+        yukiplt_c_rebind(&chain.yuki_handle, value, nullptr, nullptr, 0, nullptr);
+    if (err.code == YUKIPLT_C_SUCCESS) return true;
+    LOGW("ZN pltHook %s: YukiPLT could not move the slot (%s, errno=%d)", symbol,
+         yukiplt_c_error_name(err.code), err.sys_errno);
+    return false;
+}
+
+// Puts the real function back and forgets the slots.
+bool yukiRestore(const char* symbol, PltChain& chain) {
+    const yukiplt_c_error err = yukiplt_c_unhook(&chain.yuki_handle, nullptr, 0);
+    if (err.code != YUKIPLT_C_SUCCESS && err.code != YUKIPLT_C_IMAGE_INVALIDATED) {
+        LOGE("ZN pltHook %s: yukiplt_c_unhook failed: %s (errno=%d)", symbol,
+             yukiplt_c_error_name(err.code), err.sys_errno);
+        return false;
     }
-    const bool ok = yukipltInstall(img, symbol, value, &seen, chain);
-    chain.real_orig = real_orig;
-    return ok;
+    chain.yuki_handle.token = 0;
+    return true;
 }
 
 const char* pltEngineName(PltEngine e) {
@@ -937,16 +959,8 @@ bool installPltBackend(const PltImage& img, const char* symbol, void* got_target
 bool uninstallPltBackend(const PltKey& key, const PltImage& img, PltChain& chain) {
     const char* sym = key.symbol.c_str();
 #ifndef __riscv
-    if (chain.backend == PltEngine::kYukiPlt && chain.yuki_handle.token != 0 &&
-        !chain.yuki_retargeted) {
-        const yukiplt_c_error err = yukiplt_c_unhook(&chain.yuki_handle, nullptr, 0);
-        if (err.code != YUKIPLT_C_SUCCESS && err.code != YUKIPLT_C_IMAGE_INVALIDATED) {
-            LOGE("ZN pltHook %s: yukiplt_c_unhook failed: %s (errno=%d)", sym,
-                 yukiplt_c_error_name(err.code), err.sys_errno);
-            return false;
-        }
-        chain.yuki_handle.token = 0;
-        return true;
+    if (chain.backend == PltEngine::kYukiPlt && chain.yuki_handle.token != 0) {
+        return yukiRestore(sym, chain);
     }
     if (chain.backend == PltEngine::kByteHook && chain.bh_stub != nullptr) {
         if (bytehook_unhook(chain.bh_stub) != 0) {
@@ -956,27 +970,19 @@ bool uninstallPltBackend(const PltKey& key, const PltImage& img, PltChain& chain
         chain.bh_stub = nullptr;
         return true;
     }
-    // YukiPLT writes real_orig itself where its own unhook would not: when it took the
-    // slot with a handler in it (yuki_retargeted; the slot holds the head stub, which the
-    // caller has routed to real_orig, or the last handler), or after a hand-over to LSPlt.
-    bool yuki_restore = chain.yuki_retargeted;
-    if (chain.yuki_handoff && (chain.lsplt_base != chain.real_orig || !chain.lsplt_active)) {
-        // LSPlt took this slot over from YukiPLT while it held a handler (lsplt_base),
-        // and treats that as the original. Writing real_orig through LSPlt would leave
-        // its private GOT copy and the moved page mapped for the process lifetime. So
-        // undo LSPlt's patch (its pages go back), then let YukiPLT write real_orig and
-        // relinquish the slot.
+    if (chain.yuki_handoff) {
+        // LSPlt patched over a slot of YukiPLT that held a handler (lsplt_base), and treats
+        // that as the original. Writing real_orig through LSPlt would leave its private GOT
+        // copy and the moved page mapped for the process lifetime. So undo LSPlt's patch (its
+        // pages go back), then let YukiPLT write the real function.
         const std::vector<uintptr_t> slots = findSlots(img, sym);
-        if (!chain.lsplt_active ||
-            chainLspltPatch(chain, img, sym, chain.lsplt_base, nullptr, slots, nullptr)) {
-            if (currentTarget(slots) == chain.real_orig) return true;
-            yuki_restore = true;
+        if ((!chain.lsplt_active ||
+             chainLspltPatch(chain, img, sym, chain.lsplt_base, nullptr, slots, nullptr)) &&
+            yukiRestore(sym, chain)) {
+            return true;
         }
-    }
-    if (yuki_restore && yukiRetarget(img, sym, chain.real_orig, chain)) {
         yukiplt_c_abandon(&chain.yuki_handle);
         chain.yuki_handle.token = 0;
-        return true;
     }
 #endif
     const std::vector<uintptr_t> slots = findSlots(img, sym);
@@ -1008,11 +1014,9 @@ bool chainInstalled(const PltChain& chain, const PltImage& img) {
 // Forget a chain whose slots are no longer ours, without writing to them.
 void dropStaleChain(const PltKey& key, PltChain& chain) {
 #ifndef __riscv
-    if (chain.backend == PltEngine::kYukiPlt) {
-        if (chain.yuki_handle.token != 0) yukiplt_c_abandon(&chain.yuki_handle);
-        chain.yuki_handle.token = 0;
-        return;
-    }
+    if (chain.yuki_handle.token != 0) yukiplt_c_abandon(&chain.yuki_handle);
+    chain.yuki_handle.token = 0;
+    if (chain.backend == PltEngine::kYukiPlt) return;
     if (chain.backend == PltEngine::kByteHook) {
         chain.bh_stub = nullptr;
         return;
@@ -1386,7 +1390,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
                     void* restore_to = chain.nodes[0].direct_prev;
 #ifndef __riscv
                     if (chain.backend == PltEngine::kYukiPlt) {
-                        if (!yukiRetarget(img, symbol, restore_to, chain)) return false;
+                        if (!yukiRetarget(symbol, restore_to, chain)) return false;
                     } else
 #endif
                     if (!chainLspltPatch(chain, img, symbol, restore_to, chain.nodes[0].handler,
@@ -1453,8 +1457,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
 #ifndef __riscv
         if (chain.backend == PltEngine::kYukiPlt) {
             // YukiPLT keeps a slot it owns, with stubs or without.
-            const bool moved = yukiRetarget(img, symbol, stubs ? head_slot.code : hook, chain);
-            chain.yuki_retargeted = moved;
+            const bool moved = yukiRetarget(symbol, stubs ? head_slot.code : hook, chain);
             if (moved && !stubs) {
                 pushFront(chain.nodes, PltNode{hook, {}, prev_head});
                 LOGD("ZN pltHook %s: direct-chained handler %p (depth=%zu)", symbol, hook,
@@ -1463,8 +1466,7 @@ bool pltHook(void* base, const char* symbol, void* hook, void** original) {
             }
             on_stubs = moved;
             if (!moved) {
-                // YukiPLT gave the slot up and could not take it again. It still holds the
-                // head handler; LSPlt takes it below and the chain stays in the GOT, since
+                // The slot still holds the head handler; LSPlt takes it below and the chain stays in the GOT, since
                 // LSPlt's way back from a handler passes through that handler.
                 chain.backend = PltEngine::kLsplt;
                 chain.yuki_handoff = true;

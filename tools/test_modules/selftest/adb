@@ -62,7 +62,7 @@ case "$c" in
     if [ -f "$ST/excl" ]; then exit 0
     elif [ -f "$ST/deny" ]; then log "flags ok 0x2 denylist"
     else log "flags ok 0x0"; fi
-    log "companion ok uid=0"; log "fd ok exempt=1"; log "jni ok getUidForName=4243"
+    log "companion ok uid=0"; log "fd ok exempt=1"; log "fdsan ok level=1"; log "jni ok getUidForName=4243"
     log "plt ok getGidForName=4242 commit=1"; log "unload ok 4321" ;;
   *) : ;;
 esac

@@ -1,5 +1,20 @@
 # KriZygisk
 
+## V5
+
+- 🪝 YukiPLT and ByteHook updated. YukiPLT now also catches calls made through a pointer a library keeps in its data.
+- 🛡️ fdsan, Android's file descriptor guard, is no longer left off in apps.
+- 👁️ The Report button plays a rite while the archive is built; the report no longer shows the signature table as missing.
+- 🔄 The notice about an installed update is calm and says a quick Android restart is enough where the root manager supports it.
+
+---
+
+- 🪝 YukiPLT и ByteHook обновлены. YukiPLT теперь ловит и вызовы через указатель, который библиотека хранит в своих данных.
+- 🛡️ fdsan, защита файловых дескрипторов Android, больше не остаётся выключенной в приложениях.
+- 👁️ Кнопка «Отчёт» показывает ритуал, пока собирается архив; отчёт больше не пишет, что таблицы сигнатур нет.
+- 🔄 Надпись об установленном обновлении стала спокойной и говорит, что достаточно быстрого перезапуска Android, если его умеет root-менеджер.
+
+---
 ## v4.9.7
 
 - 🧹 The text of the memory map, the mount table and `config.prop` no longer stays in freed app memory.

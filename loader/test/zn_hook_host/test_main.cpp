@@ -453,6 +453,25 @@ static void t_globdat(PltEngine e) {
     CHECK(slotValue(s) == pristine);
 }
 
+// C1.3 a library that calls through its PLT and also keeps the pointer in its data: both ways
+// are hooked, move to the stubs with a second module, and get the real function back.
+static void t_two_ways(PltEngine e) {
+    zn::hook::setPltEngine(e);
+    Lib u = openLib(fx("libfx_pointer.so"));
+    auto other = reinterpret_cast<int (*)(int)>(dlsym(u.handle, "fx_user_other_way"));
+    CHECK(other != nullptr);
+    if (other == nullptr) return;
+    CHECK(hook(u.base, (void*)h1, 1));
+    CHECK(u.call(1) == 102 && other(1) == 102);
+    CHECK(hook(u.base, (void*)h2, 2));
+    CHECK(u.call(1) == 1102 && other(1) == 1102);
+    CHECK(unhook(u.base, 1));
+    CHECK(u.call(1) == 1002 && other(1) == 1002);
+    CHECK(unhook(u.base, 2));
+    CHECK(u.call(1) == 2 && other(1) == 2);
+    CHECK(!zn::hook::hasActiveHooks());
+}
+
 // C1.4 missing symbol: clean failure, no chain, no residual state.
 static void t_missing_symbol(PltEngine e) {
     zn::hook::setPltEngine(e);
@@ -1567,6 +1586,7 @@ int main(int argc, char** argv) {
         const std::string n = engineName(e);
         tests.push_back({"jmprel_chain/" + n, [e] { t_jmprel_chain(e); }});
         tests.push_back({"globdat/" + n, [e] { t_globdat(e); }});
+        tests.push_back({"two_ways/" + n, [e] { t_two_ways(e); }});
         tests.push_back({"aps2/" + n, [e] { t_aps2(e); }});
         tests.push_back({"missing_symbol/" + n, [e] { t_missing_symbol(e); }});
         tests.push_back({"two_files/" + n, [e] { t_two_files(e); }});

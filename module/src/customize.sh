@@ -457,7 +457,7 @@ elif [ "$KSU" ] && [ -d "/data/adb/modules/$MODID" ] && [ "$krz_self" = 1 ]; the
   # mixes versions. A userspace restart ("soft reboot", ~20 s, no kernel reboot) then starts
   # the new ones: KriZygisk's WebUI offers it, or enable "Soft reboot after module flash" in
   # KernelSU Next's developer settings. A manager without hot install installs as before.
-  krz_done="🔄  $(krz_t "Update: a quick userspace restart applies it (no full reboot)" "Обновление: включится быстрым перезапуском системы (без полной перезагрузки)")"
+  krz_done="🔄  $(krz_t "Update installed. The new version starts after a quick Android restart: button in the WebUI, no full reboot" "Обновление установлено. Новая версия включится после быстрого перезапуска Android: кнопка в WebUI, полная перезагрузка не нужна")"
   touch "$MODPATH/.hot_upgrade"
   # The running (old) monitor leaves a newer module.prop alone, so the card says it here. The
   # block names Monitor: the new monitor's parser strips it at its first start.

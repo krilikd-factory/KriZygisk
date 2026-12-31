@@ -92,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/hook_deps.py bump --release "$RELEASE" --version "$VERSION"
-          tag=$(sed -n 's/^val verName by extra("\(v[^"]*\)").*/\1/p' build.gradle.kts | head -n 1)
+          tag=$(sed -n 's/^val verName by extra("\([vV][^"]*\)").*/\1/p' build.gradle.kts | head -n 1)
           names=$(python3 -c 'import json; print(", ".join(r["name"] for r in json.load(open("hook-deps.json"))["libs"] if r["status"]=="new"))')
           git config user.name "krilikd"
           git config user.email "240499721+krilikd@users.noreply.github.com"

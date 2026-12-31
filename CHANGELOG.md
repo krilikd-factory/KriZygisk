@@ -7,6 +7,18 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk V5
+
+**New hook engines that also catch calls through stored pointers, fdsan working again in apps, and a report with a rite of its own.**
+
+- 🪝 Hook engines
+- 🛡️ fdsan works in apps again
+- 👁️ The report
+- 🔄 Update notice
+- ✅ Tested
+
+[Full notes](docs/release-notes/V5.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/V5)
+
 ## 🧬 KriZygisk v4.9.7
 
 **Less of KriZygisk left in app memory, cleanup that no longer depends on one step, and timed Magisk grants that end on time.**

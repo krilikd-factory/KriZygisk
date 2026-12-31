@@ -92,7 +92,7 @@ jobs:
 
       - name: Read version
         id: v
-        run: echo "ver=$(sed -n 's/^val verName by extra("\(v[^"]*\)").*/\1/p' build.gradle.kts | head -n 1)" >> "$GITHUB_OUTPUT"
+        run: echo "ver=$(sed -n 's/^val verName by extra("\([vV][^"]*\)").*/\1/p' build.gradle.kts | head -n 1)" >> "$GITHUB_OUTPUT"
 
       - name: Build release zip
         run: ./gradlew zipRelease -Porg.gradle.parallel=true -Porg.gradle.vfs.watch=true -Dorg.gradle.jvmargs=-Xmx2048m
@@ -100,7 +100,7 @@ jobs:
       - name: Locate zip
         id: zip
         run: |
-          z=$(find module/build/outputs/release -type f -name 'KriZygisk-v*-release.zip' | head -1)
+          z=$(find module/build/outputs/release -type f -name 'KriZygisk-[vV]*-release.zip' | head -1)
           [ -n "$z" ] || { echo "::error::release zip not found"; exit 1; }
           echo "path=$z" >> "$GITHUB_OUTPUT"
 

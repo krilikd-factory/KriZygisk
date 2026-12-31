@@ -530,7 +530,8 @@ sigs() {
 /: \(in /{z=index($0,"internal/os/Zygote;)");n="";next}
 z&&/^ *name *:/&&$2~/^native(ForkAndSpecialize|SpecializeAppProcess|ForkSystemServer)$/{n=$2;next}
 n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
-    grep -qF "$t" "$lib" 2>/dev/null && m=known || m=none
+    # The library keeps '*' for each String (jni_sig_pack.hpp).
+    grep -qF "$(echo "$t" | sed 's/Ljava\/lang\/String;/*/g')" "$lib" 2>/dev/null && m=known || m=none
     echo "$n $t $m"
   done
 }

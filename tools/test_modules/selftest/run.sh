@@ -23,12 +23,12 @@ printf '# Boot up\n' > "$W/setup.sh"  # the line e2e.sh adds KriZygisk's SELinux
 cd "$W"
 run() { PATH="$W/bin:$PATH" FAKE_ST="$W/st" bash "$HERE/../e2e.sh" kz.zip mods m.apk setup.sh "$1" > "$1.log" 2>&1; }
 run good || { cat good.log; echo "FAIL e2e.sh fails on a working device"; exit 1; }
-[ "$(grep -c '^ok ' good/result.txt)" = 27 ] || { cat good/result.txt; echo "FAIL expected 27 checks"; exit 1; }
+[ "$(grep -c '^ok ' good/result.txt)" = 28 ] || { cat good/result.txt; echo "FAIL expected 28 checks"; exit 1; }
 # The same device updated from the previous release: four more checks, and the old version's
 # monitor still running next to the new one fails the run.
 cp kz.zip prev.zip; rm -f st/*
 KZ_PREV_ZIP=prev.zip run update || { cat update.log; echo "FAIL the update run fails on a working device"; exit 1; }
-[ "$(grep -c '^ok ' update/result.txt)" = 31 ] || { cat update/result.txt; echo "FAIL expected 31 checks with an update"; exit 1; }
+[ "$(grep -c '^ok ' update/result.txt)" = 32 ] || { cat update/result.txt; echo "FAIL expected 32 checks with an update"; exit 1; }
 rm -f st/*
 if FAKE_OLDMON=1 KZ_PREV_ZIP=prev.zip run oldmon; then echo "FAIL two monitors after an update went unnoticed"; exit 1; fi
 grep -q '^FAIL update: monitors running: ' oldmon/result.txt || { cat oldmon/result.txt; echo "FAIL oldmon run fails for the wrong reason"; exit 1; }
