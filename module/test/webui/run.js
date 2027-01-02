@@ -1191,6 +1191,10 @@ async function open(browser, opt) {
     await p.click('#sheet label:has(input[value="10200"]) .switch');
     await p.click('#sheet [data-act="save"]'); await p.waitForTimeout(150);
     ok((await cmds()).includes('scope scope.prop lsposed set -10123,-10200') && !(await p.evaluate(() => document.getElementById('sheet').open)), 'all except selected saved as -ids');
+    // On to "all except": the two rows ticked by "only selected" must not be saved as exclusions.
+    await p.click('#module-list .module[data-mod="znmod"]'); await p.click('#sc-mode button[data-m="+"]'); await p.click('#sc-mode button[data-m="-"]');
+    ok(await p.evaluate(() => !document.querySelector('#sheet input:checked')), 'all except starts with the system rows off');
+    await p.click('#sheet [data-act="close"]');
     // From "all" to "only selected" the module stays in system_server and the shell unless taken out.
     await p.click('#module-list .module[data-mod="znmod"]'); await p.click('#sc-mode button[data-m="+"]');
     await p.click('#sheet label:has(input[value="10123"]) .switch'); await p.click('#sheet [data-act="save"]'); await p.waitForTimeout(150);
@@ -1224,9 +1228,11 @@ async function open(browser, opt) {
     const { p, ctx, errs } = await open(browser, { status: { ms }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
     const r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module')].map((m) => [...m.querySelectorAll('[data-server]')].map((b) => b.textContent).join('|')));
     ok(r[0].startsWith('system_server: ') && r[1] === '', 'system_server failure beside Loaded: ' + JSON.stringify(r));
-    const both = await p.evaluate(() => mergeModules([{ id: 'a', name: 'A' }], [{ id: 'a', type: 'zygisk', target: '', companion: false }, { id: 'a', type: 'next', target: 'name=artd', companion: true }]));
-    ok(both.length === 1 && both[0].both && both[0].type === 'next' && both[0].companion, 'both kinds are one entry: ' + JSON.stringify(both));
-    ok(await p.evaluate((m) => moduleInfo(m, snapshot.moduleStatus, snapshot.scope).type, both[0]) === 'Zygisk + ZN → name=artd', 'both kinds are named');
+    if (!WRAPPED) {
+      const both = await p.evaluate(() => mergeModules([{ id: 'a', name: 'A' }], [{ id: 'a', type: 'zygisk', target: '', companion: false }, { id: 'a', type: 'next', target: 'name=artd', companion: true }]));
+      ok(both.length === 1 && both[0].both && both[0].type === 'next' && both[0].companion, 'both kinds are one entry: ' + JSON.stringify(both));
+      ok(await p.evaluate((m) => moduleInfo(m, snapshot.moduleStatus, snapshot.scope).type, both[0]) === 'Zygisk + ZN → name=artd', 'both kinds are named');
+    }
     ok(!errs.length, 'no page errors: ' + errs);
     await ctx.close();
   }
