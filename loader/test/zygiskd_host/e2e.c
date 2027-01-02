@@ -621,6 +621,21 @@ static void report_module_loads_names_the_reject_cause(void) {
     stop(&w);
 }
 
+// What a module did in system_server outlives the reports of apps.
+static void report_module_loads_keeps_system_server(void) {
+    struct world w = world();
+    start(&w);
+    const char *names[] = {"modA"};
+    const uint8_t bad[] = {2}, good[] = {1};
+    char *ms = join(w.cfgdir, "modules.status");
+    CHECK(zkd_report_module_loads("system_server", names, bad, NULL, 1));
+    CHECK(zkd_report_module_loads("app", names, good, NULL, 1));
+    char *t = get(ms);
+    CHECK(t && strstr(t, "server.modA=dlopen_failed\n"), "%s", t);
+    free(t), free(ms);
+    stop(&w);
+}
+
 static size_t count_of(const char *t, const char *needle) {
     size_t n = 0;
     for (const char *p = t ? t : ""; (p = strstr(p, needle)) != NULL; p += strlen(needle)) n++;
@@ -1665,6 +1680,7 @@ const struct test_case tests_e2e[] = {
         {"e2e::several_root_solutions_are_named", several_root_solutions_are_named},
         {"e2e::unread_magisk_db_is_not_cached", unread_magisk_db_is_not_cached},
         {"e2e::report_module_loads_writes_status", report_module_loads_writes_status},
+        {"e2e::report_module_loads_keeps_system_server", report_module_loads_keeps_system_server},
         {"e2e::report_module_loads_names_the_reject_cause", report_module_loads_names_the_reject_cause},
         {"e2e::report_module_loads_notes_once", report_module_loads_notes_once},
         {"e2e::module_scope_and_hot_enable", module_scope_and_hot_enable},

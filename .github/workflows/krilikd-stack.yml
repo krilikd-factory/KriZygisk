@@ -10,6 +10,7 @@ on:
     branches: ['**']
     paths:
       - 'module/src/krilikd_stack.sh'
+      - 'loader/test/krilikd_caps_host/fixtures/**'
       - '.github/workflows/krilikd-stack.yml'
 permissions:
   contents: read
@@ -24,7 +25,7 @@ jobs:
         run: |
           set -eu
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/krilikd-factory/KRILIKD-KERNEL.git "$RUNNER_TEMP/k"
-          git -C "$RUNNER_TEMP/k" sparse-checkout set docs/stack
+          git -C "$RUNNER_TEMP/k" sparse-checkout set docs/stack docs/fixtures/krilikd
           src="$RUNNER_TEMP/k/docs/stack"
           if [ ! -f "$src/krilikd_stack.sh" ]; then
             echo "::warning::KRILIKD-KERNEL main has no docs/stack yet; nothing to compare with"
@@ -33,5 +34,10 @@ jobs:
           rc=0
           for f in module/src/krilikd_stack.sh; do
             cmp "$f" "$src/${f##*/}" || { echo "::error file=$f::differs from KRILIKD-KERNEL docs/stack/${f##*/}"; rc=1; }
+          done
+          # The samples of /sys/kernel/krilikd/caps the host tests read.
+          for f in index.json caps/broken.txt caps/current.txt caps/empty.txt caps/older.txt caps/unknown_keys.txt; do
+            c="loader/test/krilikd_caps_host/fixtures/$f"
+            cmp "$c" "$RUNNER_TEMP/k/docs/fixtures/krilikd/$f" || { echo "::error file=$c::differs from KRILIKD-KERNEL docs/fixtures/krilikd/$f"; rc=1; }
           done
           exit $rc

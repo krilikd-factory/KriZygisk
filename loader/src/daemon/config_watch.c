@@ -33,6 +33,9 @@
 #define LIST_DIR_MASK                                                                              \
     (IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_MOVED_FROM | IN_DELETE_SELF | IN_MOVE_SELF |    \
      IN_ONLYDIR)
+// packages.list itself, so writes to the other files of /data/system wake nobody. Its
+// replacement by rename takes the old inode's link (IN_ATTRIB): the new file is watched then.
+#define LIST_FILE_MASK (IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF)
 #define FILE_EVENTS (IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_MOVED_FROM)
 // magisk.db stays open in magiskd: its writes are IN_MODIFY, a journal comes and goes.
 #define DB_EVENTS (FILE_EVENTS | IN_MODIFY | IN_CREATE)
@@ -159,8 +162,14 @@ static void arm_list(struct zd_watcher *w) {
     drop_list(w);
     int fd = w->init();
     if (fd < 0) return;
-    if (w->list_name && (w->list_wd = add_watch(fd, w->list_dir, LIST_DIR_MASK)) >= 0)
-        atomic_store(&w->status->list_watch, LW_ACTIVE);
+    if (w->list_name) {
+        char *p = path_join(w->list_dir, w->list_name);
+        w->list_wd = add_watch(fd, p, LIST_FILE_MASK);
+        free(p);
+        // Missing: its directory, until it is back.
+        if (w->list_wd < 0) w->list_wd = add_watch(fd, w->list_dir, LIST_DIR_MASK);
+        if (w->list_wd >= 0) atomic_store(&w->status->list_watch, LW_ACTIVE);
+    }
     if (w->db_dir && (w->db_wd = add_watch(fd, w->db_dir, DB_DIR_MASK)) >= 0)
         atomic_store(&w->status->db_watch, LW_ACTIVE);
     if (w->list_wd >= 0 || w->db_wd >= 0) w->list_ino = fd;
@@ -215,11 +224,11 @@ struct zd_actions zd_watch_classify_list(const uint8_t *buf, size_t n, int list_
         bool db = ev.wd == db_wd && db_wd >= 0;
         if (ev.mask & IN_Q_OVERFLOW) a.overflow = true;
         else if ((ev.wd != list_wd || list_wd < 0) && !db) a.ignored++;
-        else if (ev.mask & SELF_GONE) a.rewatch = true;
+        else if (ev.mask & (SELF_GONE | IN_ATTRIB)) a.rewatch = true;
         else if (db ? (starts_lit(raw, nl, "magisk.db") || starts_lit(raw, nl, ".allowlist") ||
                       starts_lit(raw, nl, "package_config")) &&
                              (ev.mask & DB_EVENTS)
-                    : eq_lit(raw, nl, list_name) && (ev.mask & FILE_EVENTS))
+                    : (nl == 0 || eq_lit(raw, nl, list_name)) && (ev.mask & FILE_EVENTS))
             a.relevant++;
         else a.ignored++;
     }
@@ -339,7 +348,7 @@ static void run(struct zd_watcher *w) {
         }
 #endif
         if (list_acts.rewatch) {
-            // The directory of packages.list went away: one attempt to watch it again, else
+            // packages.list was replaced or went away: one attempt to watch it again, else
             // the lazy check covers it.
             atomic_fetch_add_explicit(&st->rewatch_total, 1, memory_order_relaxed);
             if (w->list_ino >= 0) close(w->list_ino);

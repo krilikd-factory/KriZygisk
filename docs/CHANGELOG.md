@@ -1,5 +1,23 @@
 # KriZygisk
 
+## V6
+
+- 🔎 LSPosed and Vector: the Action button and the report say whether their service runs and whether the module got into system_server. That is what "Not installed" in the LSPosed manager depends on.
+- 🧩 "Only selected" in a module's app choice keeps system_server and the shell switched on by default, so LSPosed no longer drops out of the system unnoticed.
+- 🐧 KRILIKD kernel: the Device page shows its build, components and the exec gate state with the reason; the report carries the same. The root tile names SukiSU Nova.
+- 🪝 ByteHook: a hook it could not place goes to LSPlt instead of being reported as done. LSPlt restores every slot of a function.
+- 🧾 `status.json` no longer loses dashes and repeated lines on the phone.
+- 💤 The daemon no longer wakes up for every file the system saves in `/data/system`.
+
+**Русский**
+
+- 🔎 LSPosed и Vector: кнопка «Действие» и отчёт пишут, работает ли их служба и попал ли модуль в system_server. От этого зависит надпись «Не установлен» в менеджере LSPosed.
+- 🧩 «Только выбранные» в выборе приложений модуля по умолчанию оставляет включёнными system_server и shell, поэтому LSPosed больше не выпадает из системы незаметно.
+- 🐧 Ядро KRILIKD: страница «Устройство» показывает его сборку, компоненты и состояние шлюза exec с причиной; то же есть в отчёте. Плитка root называет SukiSU Nova.
+- 🪝 ByteHook: хук, который он не смог поставить, переходит к LSPlt, а не считается готовым. LSPlt возвращает все места функции.
+- 🧾 `status.json` на телефоне больше не теряет дефисы и повторяющиеся строки.
+- 💤 Служба больше не просыпается на каждый файл, который система сохраняет в `/data/system`.
+
 ## V5
 
 - 🪝 YukiPLT and ByteHook updated. YukiPLT now also catches calls made through a pointer a library keeps in its data.

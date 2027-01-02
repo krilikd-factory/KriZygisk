@@ -419,7 +419,7 @@ where `zygisk::AppSpecializeArgs` puts it.
 - **inotify for config.prop and packages.list (`34d188f`), packages.list part only.** The
   config.prop half is covered by our watcher (section 3 above), which has no timed fallback;
   upstream's 2 s fallback poll, `exclude::init(work_dir)` and stat-skipping in `lookup()` are not
-  taken. New: `config_watch` also watches `packages.list`'s directory, on a second inotify
+  taken. New: `config_watch` also watches `packages.list` (its directory while it is missing), on a second inotify
   descriptor, so a PMS rewrite reconciles at once instead of on the next cache miss (an app id
   handed to another package kept its cached answer until then). Best effort: if that watch is
   unavailable the lazy check covers it as before; `watcher.status` shows `app_list_watch`.
@@ -1365,7 +1365,7 @@ Second pass (2026-12-22, through `c30d9e3`; bionic and KernelSU-Next read in sou
 - `43d3c01` (`ksu` memfd_file rules): not needed, KernelSU-Next grants them itself (`selinux/rules.c`).
 - Left: `a5b3a5e`'s on-disk ELF with another inode (overlayfs reports other inodes than maps; the
   dynamic-symbol fallback would lose `.symtab`-only linker symbols), `2763211`/`d382eca` (before
-  `init_agent` stops being experimental), `71b2320` second GOT slot in LSPlt (needs its own test).
+  `init_agent` stops being experimental), `71b2320` second GOT slot in LSPlt (taken in V6, see the end).
 
 Not applicable: Rust monitor, zn-config and companion internals (`3ee3b6e`, `ea1bfdb`, `2d3c961`,
 `9c4c698`, `dbce6fa`, `9046618`, `f2bedbc`), `hide_cmdline` (`a65a04a`), CI and release
@@ -1561,3 +1561,21 @@ Read up to the same day, nothing more to take:
 The Action status names the enabled neighbours of the stack (KRILIKD-KERNEL, KriSUSFS, KRINTEGRITY, ASB) and
 known conflicts. `module/src/krilikd_stack.sh` is a copy of KRILIKD-KERNEL `docs/stack`; without neighbours
 there is no row. The installed module is 3,596 bytes larger per ABI (one 4 KiB block), accepted by the owner.
+
+## V6: hook engines (2027-01-02)
+
+Checked against their upstreams: YukiPLT `a6930d1`, LSPlt `a89012e`, Dobby `c1da031` and rv64hook
+`aabeea0` are the newest commits. ByteHook stays at `82387ec`: the newer code of its main branch
+wants ShadowHook and a shared library by default, and KriZygisk links it statically without either.
+
+- **LSPlt, every slot is restored.** `RestoreFunction()` stopped after the first slot of a mapping and
+  dropped the request. `loader/src/external/lsplt_restore.cmake` changes that loop at configure time;
+  the submodule stays as it is, and a changed upstream stops the build. Test: `restore_every_slot/lsplt`.
+  Original commit: HSSkyBoy/LSPlt@4086933 by NkBe
+- **ByteHook without a match.** It returns a stub even when it found nothing, so `installPltBackend` reads
+  the slots and falls back to LSPlt. NyaZygisk `e732d05` (NkBe) solves the same with a callback context.
+  Test: `bytehook_nomatch/standin`.
+- Looked at and not taken: HSSkyBoy/Dobby `a4b512b` (on ARM its gain is the switched-off error log only).
+- Dobby is built with `LOGGING_DISABLE` in release builds: libzygisk is 1.4 to 2.5 KB smaller on the
+  ABIs that have it. The installed module still grows by 3.3 to 5.7 KB per ABI (the LSPosed rows, the
+  KRILIKD kernel rows and the system_server report), accepted by the owner.

@@ -573,15 +573,14 @@ void ZygiskContext::run_modules_pre(uid_t uid) {
     }
 
     // Report once per daemon start or module refresh: the daemon sets the private flag
-    // until a report arrives. system_server has no app flags of its own here, so it asks
-    // (from the shared-memory cache). Besides that, one app start in 64 (by pid) reports on
+    // until a report arrives. system_server always reports, once per Zygote: an app may have
+    // answered the daemon first, and only system_server can say what its modules did. Besides that, one app start in 64 (by pid) reports on
     // its own to keep the per-module cost current; a daemon that did not ask takes it without
     // clearing its flag cache. pid & 63 == 1 never meets the launch sample (pid & 15 == 0),
     // so this round trip and its status write stay out of launch.status.
     if (size > 0) {
         const bool server = (flags & SERVER_FORK_AND_SPECIALIZE) != 0;
-        const uint32_t want = server ? zygiskd::GetProcessFlags(1000) : info_flags;
-        if ((want & PROCESS_WANT_MODULE_REPORT) || (!server && (getpid() & 63) == 1)) {
+        if (server || (info_flags & PROCESS_WANT_MODULE_REPORT) || (getpid() & 63) == 1) {
             std::vector<const char *> names(size);
             for (size_t i = 0; i < size; i++) names[i] = ms[i].name.c_str();
             // post*Specialize is not in the cost: it runs under the app uid, which the daemon refuses.

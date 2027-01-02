@@ -917,7 +917,9 @@ bool installPltBackend(const PltImage& img, const char* symbol, void* got_target
                                  bytehookHookedCallback, orig_out);
         if (stub != nullptr) {
             void* orig = __atomic_load_n(orig_out, __ATOMIC_ACQUIRE);
-            if (orig != nullptr) {
+            // ByteHook returns a stub whether or not it found the image (a path inside an APK never
+            // matches) or the slot, and *orig_out held `prev` before the call: look at the slots.
+            if (orig != nullptr && currentTarget(slots) == got_target) {
                 chain.backend = PltEngine::kByteHook;
                 chain.bh_stub = stub;
                 chain.real_orig = orig;

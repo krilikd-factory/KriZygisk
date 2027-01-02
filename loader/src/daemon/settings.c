@@ -92,6 +92,19 @@ static void clean_name(struct sb *b, const char *s) {
     }
 }
 
+char *zd_server_status_text(const struct zd_load_entry *r, size_t nr) {
+    struct sb b = {0};
+    sb_adds(&b, "");
+    for (size_t i = 0; i < nr; i++) {
+        struct sb id = {0};
+        clean_name(&id, r[i].name);
+        char *s = sb_take(&id);
+        if (s && *s) sb_addf(&b, "server.%s=%s\n", s, zd_load_result_str(r[i].code));
+        free(s);
+    }
+    return sb_take(&b);
+}
+
 char *zd_modules_status_text(const char *process, const struct zd_load_entry *r, size_t nr,
                              const struct strv *suspended, const struct strv *dormant) {
     struct sb b = {0};

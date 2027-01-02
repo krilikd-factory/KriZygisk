@@ -2,7 +2,10 @@ project(external)
 
 option(LSPLT_BUILD_SHARED OFF)
 add_subdirectory(lsplt/lsplt/src/main/jni)
-
+include(lsplt_restore.cmake)
+set(kz_lsplt "${CMAKE_CURRENT_SOURCE_DIR}/lsplt/lsplt/src/main/jni")
+kz_lsplt_restore("${kz_lsplt}/lsplt.cc" "${CMAKE_CURRENT_BINARY_DIR}/kz_lsplt.cc")
+set_property(TARGET lsplt_static PROPERTY SOURCES "${CMAKE_CURRENT_BINARY_DIR}/kz_lsplt.cc" "${kz_lsplt}/elf_util.cc")
 
 if(NOT ANDROID_ABI STREQUAL "riscv64")
     # Pinned explicitly (NyaZygisk a4c3e23 does the same): newer bhook defaults to ShadowHook and a
@@ -36,6 +39,7 @@ if(NOT ANDROID_ABI STREQUAL "riscv64")
     option(DOBBY_BUILD_SHARED OFF)
     option(DOBBY_GENERATE_SHARED OFF)
     add_subdirectory(dobby)
+    target_compile_definitions(dobby PRIVATE $<$<NOT:$<CONFIG:Debug>>:LOGGING_DISABLE>)
 else()
     # rv64hook's trampoline is only a template: AllocSecondTrampoline (riscv64_support.cc) copies
     # it into memory it allocates and runs the copy, so where the template sits in libzygisk does

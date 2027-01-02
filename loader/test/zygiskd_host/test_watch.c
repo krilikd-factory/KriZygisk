@@ -824,7 +824,7 @@ static void packages_list_watch_reconciles_on_change(void) {
     save_list_atomic(e.list, sb_str(&nl));
     sb_free(&nl);
     CHECK(wait_batches(r, 2, 2000), "packages.list change not seen by the watcher");
-    CHECK(last(r).trig == TRIG_EVENTS && rc_is(last(r).rc, RC_APPLIED, 0));
+    CHECK(last(r).trig == TRIG_FULL && rc_is(last(r).rc, RC_APPLIED, 0));
     CHECK(zd_store_generation(r->store) > g0);
 
     // An in-place write (close after write) counts too.
@@ -837,6 +837,43 @@ static void packages_list_watch_reconciles_on_change(void) {
     char *text = zd_watch_render_status(&r->status, &st, zd_store_generation(r->store));
     CHECK(strstr(text, "app_list_watch=active\n") != NULL, "%s", text);
     free(text), free(xml), free(tmp);
+    finish(r);
+    env_free(&e);
+}
+
+// Writes to the other files of /data/system wake nobody; the list is followed across a
+// replacement, a removal (its directory is watched then) and its return.
+static void packages_list_watch_follows_the_file(void) {
+    struct env e = env("plf");
+    put(e.cfg, "exclude_apps=com.example.beta\n");
+    struct running *r = start(&e);
+    CHECK(wait_batches(r, 1, 2000));
+    uint64_t w0 = atomic_load(&r->status.wakeups_total);
+    char *other = xasprintf("%s/appops.xml", e.t);
+    for (int i = 0; i < 50; i++) save_list_atomic(other, "x"), sleep_ms(2);
+    CHECK(atomic_load(&r->status.wakeups_total) == w0, "other files woke the watcher");
+    for (int i = 0; i < 2; i++) {
+        uint64_t b = batches(r);
+        CHECK(unlink(e.list) == 0);
+        CHECK(wait_batches(r, b + 1, 2000), "removal %d not seen", i);
+        b = batches(r);
+        save_list_atomic(e.list, LIST);
+        CHECK(wait_batches(r, b + 1, 2000), "return %d not seen", i);
+        b = batches(r);
+        save_list_atomic(e.list, LIST);
+        CHECK(wait_batches(r, b + 1, 2000), "replacement %d not seen", i);
+    }
+    // A burst: the last content wins.
+    for (int i = 0; i < 300; i++) {
+        struct sb nl = {0};
+        sb_addf(&nl, "com.example.beta %d 0 /d x none\n", 10100 + i);
+        save_list_atomic(e.list, sb_str(&nl));
+        sb_free(&nl);
+    }
+    sleep_ms(1500);
+    CHECK(zd_store_lookup(r->store, 10399).unmount == 1);
+    CHECK(atomic_load(&r->status.list_watch) == LW_ACTIVE);
+    free(other);
     finish(r);
     env_free(&e);
 }
@@ -983,6 +1020,7 @@ const struct test_case tests_watch[] = {
         {"tests::b11_19_change_after_registration_not_lost", b11_19_change_after_registration_not_lost},
         {"tests::classify_truncated_and_names", classify_truncated_and_names},
         {"tests::debounce_wait_does_not_spin", debounce_wait_does_not_spin},
+        {"tests::packages_list_watch_follows_the_file", packages_list_watch_follows_the_file},
         {"tests::packages_list_watch_reconciles_on_change", packages_list_watch_reconciles_on_change},
         {"tests::packages_list_watch_unavailable_keeps_config_watch", packages_list_watch_unavailable_keeps_config_watch},
         {"tests::classify_list_names_and_self_gone", classify_list_names_and_self_gone},

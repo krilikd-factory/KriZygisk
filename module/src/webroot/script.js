@@ -656,7 +656,7 @@ document.addEventListener("DOMContentLoaded", () => {
       updatePltEngineButtons();
       const result = await queueConfigWrite("plt_engine", () => newEngine);
       if (result && result.code === 0) {
-        showToast("saved");
+        showToast("kh_saved_reboot");
       } else {
         showToast("save_failed", true);
       }
@@ -1250,7 +1250,12 @@ function parseModuleScan(rawText) {
 // Merges the filesystem scan (names, versions) with the daemon's view
 // (ZN type, targets, companions) keyed by module id.
 function mergeModules(scanned, reported) {
-  const byId = new Map(reported.map((m) => [m.id, m]));
+  // A module that is both (LSPosed: a Zygisk library plus ZN targets) comes as two entries.
+  const byId = new Map();
+  reported.forEach((m) => {
+    const o = byId.get(m.id);
+    byId.set(m.id, o && o.type !== m.type ? { ...(m.type === "next" ? m : o), both: true, companion: m.companion || o.companion } : m);
+  });
   const merged = scanned.map((mod) => {
     const info = byId.get(mod.id);
     byId.delete(mod.id);
@@ -1259,6 +1264,7 @@ function mergeModules(scanned, reported) {
       type: info ? info.type : "zygisk",
       target: info ? info.target : "",
       companion: info ? info.companion : false,
+      both: Boolean(info && info.both),
     };
   });
   byId.forEach((info) => {
@@ -1275,11 +1281,13 @@ const MODULE_STATES = new Set(["loaded", "dlopen_failed", "no_entry", "rejected"
   "rejected_unregistered", "rejected_incomplete", "suspended", "skipped"]);
 // cost.<id>=<µs> (load + specialize, averaged by the daemon) goes to out.cost, mem.<id>=<KB>
 // (its writable pages, the daemon's estimate) to out.mem. dormant.<id>=1 (the module's own
-// zygisk/dormant: not loaded into apps) replaces its last verdict.
+// zygisk/dormant: not loaded into apps) replaces its last verdict. server.<id>=<code>: what it did
+// in system_server (out.server); the module= lines may come from an app.
 function parseModuleStatus(statusText, crashText) {
   const out = new Map();
   out.cost = new Map();
   out.mem = new Map();
+  out.server = new Map();
   out.dormant = [];
   String(statusText || "").split("\n").forEach((line) => {
     const m = /^module=([A-Za-z0-9._+@-]{1,128})\|([a-z_]+)$/.exec(line.trim());
@@ -1288,6 +1296,8 @@ function parseModuleStatus(statusText, crashText) {
     if (c) out.cost.set(c[1], c[2] / 1000);
     const k = /^mem\.([A-Za-z0-9._+@-]{1,128})=(\d{1,9})$/.exec(line.trim());
     if (k) out.mem.set(k[1], k[2]);
+    const s = /^server\.([A-Za-z0-9._+@-]{1,128})=([a-z_]+)$/.exec(line.trim());
+    if (s && MODULE_STATES.has(s[2])) out.server.set(s[1], s[2]);
     const z = /^dormant\.([A-Za-z0-9._+@-]{1,128})=1$/.exec(line.trim());
     if (z) out.dormant.push(z[1]);
   });
@@ -1345,13 +1355,16 @@ function renderModules(modules) {
 // manager's hot "disable" switch; a companion), its type and the daemon's cost and memory.
 function moduleInfo(mod, states, sc) {
   const b = (cls, key) => `<span class="badge badge-${cls}">${escapeHtml(t(key))}</span>`, auto = scopeOf("auto", mod.id, sc);
+  const srv = states.server.get(mod.id);
   const cost = states.cost.get(mod.id), mem = states.mem.get(mod.id);
   return {
     state: moduleStateBadge(states.get(mod.id)),
     // Most severe first: a hold or a trial run, then off, then the informational ones.
     flags: [auto.includes("+0") && b("bad", "integrity_badge"), auto.includes("-1000") && b("warn", "canary_badge"), mod.off && b("warn", "mod_off"),
+      // Loaded in an app, not in system_server: for LSPosed that reads "not installed".
+      srv && srv !== "loaded" && states.get(mod.id) === "loaded" && !auto.includes("-1000") && `<span class="badge badge-warn" data-server="${srv}">system_server: ${escapeHtml(t(`ms_${srv}`))}</span>`,
       sc.prop.has(mod.id) && b("zygisk", "scope_badge"), mod.companion && b("warn", "companion")].filter(Boolean).join(""),
-    type: mod.type === "next" ? "ZN" + (mod.target && mod.target !== "zygote" ? " → " + mod.target : "") : "Zygisk",
+    type: mod.type === "next" ? (mod.both ? "Zygisk + ZN" : "ZN") + (mod.target && mod.target !== "zygote" ? " → " + mod.target : "") : "Zygisk",
     cost: cost ? t("cost", { n: cost.toFixed(1) }) : "",
     mem: mem ? t("mod_mem", { n: mem }) : "",
   };
@@ -1401,6 +1414,9 @@ function sheet(html) {
 
 const sheetActions = (acts) => `<div class="actions">${acts.map(([act, key]) => `<button type="button" class="button" data-act="${act}">${escapeHtml(t(key))}</button>`).join("")}</div>`;
 
+// Not apps, but a module chosen "only for" some apps is out of these two as well: LSPosed works from
+// system_server, and its manager opens inside the shell.
+const SCOPE_SYSTEM = [{ appId: 1000, label: "system_server" }, { appId: 2000, label: "shell" }];
 // User apps, one per app id (packages sharing it share the filter), by name.
 function scopeApps() {
   const seen = new Set();
@@ -1408,17 +1424,18 @@ function scopeApps() {
     .sort((a, b) => (a.label || a.pkg).localeCompare(b.label || b.pkg));
 }
 
-let scopeMod = "";
+let scopeMod = "", scopeMode = "";
 async function openScope(id) {
   await needApps();
   const mod = snapshot.modules.find((m) => m.id === id) || { name: id };
   const tk = scopeOf("prop", id), auto = scopeOf("auto", id), held = auto.includes("+0") ? "integrity_badge" : auto.includes("-1000") ? "canary_badge" : "";
   const mode = tk.some((x) => x[0] === "+") ? "+" : tk.some((x) => x[0] === "-") ? "-" : "";
   scopeMod = id;
+  scopeMode = mode;
   const i = moduleInfo(mod, snapshot.moduleStatus, snapshot.scope);
   sheet(`<h3>${escapeHtml(mod.name)}</h3><p class="module-meta"><span class="badge ${mod.type === "next" ? "badge-next" : "badge-zygisk"}">${escapeHtml(i.type)}</span>${i.state}${i.flags}${escapeHtml([mod.version, mod.abi, i.cost, i.mem].filter(Boolean).join(" · "))}</p>${mod.desc ? `<p class="hint">${escapeHtml(mod.desc)}</p>` : ""}${held ? `<p class="hint">${escapeHtml(t(held))}</p>${sheetActions([["allow", "allow"]])}` : ""}<div class="segmented" id="sc-mode">${["", "+", "-"].map((m, i) =>
     `<button type="button" data-m="${m}" aria-pressed="${m === mode}">${escapeHtml(t(["scope_all", "scope_only", "scope_except"][i]))}</button>`).join("")}</div>` +
-    `<div class="list sheet-list"${mode ? "" : " hidden"}>${scopeApps().map((a) => `<label class="toggle-row slim"><span class="strong">${escapeHtml(a.label || a.pkg)}</span>` +
+    `<div class="list sheet-list"${mode ? "" : " hidden"}>${SCOPE_SYSTEM.concat(scopeApps()).map((a) => `<label class="toggle-row slim"><span class="strong">${escapeHtml(a.label || a.pkg)}</span>` +
     `<input type="checkbox" value="${a.appId}"${tk.includes(mode + a.appId) ? " checked" : ""}><span class="switch" aria-hidden="true"></span></label>`).join("")}</div>` +
     sheetActions([["close", "cancel"], ["save", "save"]]));
 }
@@ -1484,6 +1501,12 @@ function sheetClick(event) {
   if (b.dataset.m !== undefined) {
     $$("#sc-mode button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     $("sheet").querySelector(".sheet-list").hidden = !b.dataset.m;
+    // "Only selected" keeps the module in the system unless the user takes it out; "all except" starts without them.
+    if (b.dataset.m !== scopeMode) SCOPE_SYSTEM.forEach((a) => {
+      $("sheet").querySelector(`input[value="${a.appId}"]`).checked = scopeOf("prop", scopeMod).includes(b.dataset.m + a.appId) ||
+        (b.dataset.m === "+" && !scopeOf("prop", scopeMod).some((x) => x[0] === "+"));
+    });
+    scopeMode = b.dataset.m;
   } else if (b.dataset.app) {
     const sus = snapshot.modules.filter((m) => !m.off && ID_RE.test(m.id) && !scopeOf("auto", m.id).includes("+0")).map((m) => m.id);
     if (!sus.length) { $("sheet").close(); showToast("modules_none", true); return; }
@@ -1565,6 +1588,7 @@ function parseSectionOutput(stdout) {
     modules: decodeBase64Utf8(sections.MODULES),
     watch: decodeBase64Utf8(sections.WATCH),
     hiding: decodeBase64Utf8(sections.KH),
+    krk: decodeBase64Utf8(sections.KRK),
     crash: decodeBase64Utf8(sections.CP),
     moduleStatus: decodeBase64Utf8(sections.MS),
     asb: decodeBase64Utf8(sections.ASB),
@@ -1590,12 +1614,12 @@ function unifiedStatusCommand() {
     // FinaSU: its ksud carries its own Zygisk (the KernelSU Next app may still be installed next to it).
     // KernelSU Next: its manager's data dir, the same sign the daemon uses (root_impl.c).
     'if pidof magiskd >/dev/null 2>&1; then r=Magisk',
-    'elif [ -d /data/adb/ksu ]; then r=KernelSU; if grep -qa -m 1 folkzygisk /data/adb/ksud 2>/dev/null; then r=FinaSU; elif [ -d /data/user_de/0/com.rifsxd.ksunext ]; then r=KSUN; fi',
+    'elif [ -d /data/adb/ksu ]; then r=KernelSU; if grep -qa -m 1 folkzygisk /data/adb/ksud 2>/dev/null; then r=FinaSU; elif [ -d /data/user_de/0/com.rifsxd.ksunext ]; then r=KSUN; elif [ -d /data/user_de/0/me.weishu.kernelsu ]; then :; elif [ -d /data/user_de/0/com.sukisu.nova ]; then r="SukiSU Nova"; elif [ -d /data/user_de/0/com.sukisu.ultra ]; then r="SukiSU Ultra"; fi',
     'elif pidof fpd >/dev/null 2>&1; then r=FolkPatch',
     'elif pidof apd >/dev/null 2>&1; then r=APatch',
     'fi',
     'echo "root=$r"',
-    'case $r in *Patch) v=$(apd -V 2>/dev/null) ;; KernelSU|KSUN|FinaSU) v=$(ksud -V 2>/dev/null) ;; Magisk) v=$(magisk -v 2>/dev/null) ;; esac',
+    'case $r in *Patch) v=$(apd -V 2>/dev/null) ;; KernelSU|KSUN|FinaSU|SukiSU*) v=$(ksud -V 2>/dev/null) ;; Magisk) v=$(magisk -v 2>/dev/null) ;; esac',
     'v=${v%%"\n"*}',  // the first line: a real newline between the shell's quotes
     '[ -n "$v" ] && echo "version_text=$v"',
     '} | base64',
@@ -1638,6 +1662,9 @@ function unifiedStatusCommand() {
     `base64 < ${WATCH_STATUS_PATH} 2>/dev/null`,
     'echo "---KH---"',
     `base64 < ${KH_STATUS_PATH} 2>/dev/null`,
+    // The KRILIKD kernel's own answers: what it was built with, and whether the exec gate has a node.
+    'echo "---KRK---"',
+    `{ cat /sys/kernel/krilikd/caps; [ -e /dev/krilikd_exec_gate ] && echo node=1; sed 's/^/lkm=/' ${CONFIG_DIR}/exec_gate_lkm; } 2>/dev/null | base64`,
     'echo "---CP---"',
     `base64 < ${CONFIG_DIR}/crash_protection.status 2>/dev/null`,
     'echo "---MS---"',
@@ -1730,6 +1757,8 @@ async function refresh(showSuccessToast) {
       modules: mergeModules(parseModuleScan(sections.modules), parseDaemonModules(data)),
       watch: parseProp(sections.watch),
       hiding: parseProp(sections.hiding),
+      krk: parseProp(sections.krk),
+      gateOff: /^exec_gate=(off|0)$/m.test(sections.config),
       crash: sections.crash,
       moduleStatus: parseModuleStatus(sections.moduleStatus, sections.crash),
       mem: parseMemory(sections.mem),
@@ -1852,6 +1881,7 @@ function renderOverview() {
   renderModules(modules);
   renderWatch(snapshot.watch, snapshot.launch);
   renderHiding(snapshot.hiding);
+  renderKrilikd(snapshot);
   renderMemory(snapshot.mem);
 }
 
@@ -1964,8 +1994,57 @@ function renderFailure() {
   renderModules([]);
   renderWatch({}, {});
   renderHiding({});
+  renderKrilikd({ krk: {}, data: {}, rom: {} });
   renderMemory(null);
   renderSafeMode({});
+}
+
+// The KRILIKD kernel on the Device page. Texts are Russian and English only, like the stack card of
+// the neighbours (KRILIKD-kernel docs/stack): every other language shows English.
+const KRK_TEXT = {
+  ru: { name: "Ядро KRILIKD", caps: "Контракт", parts: "Компоненты", gate: "Шлюз exec",
+    newer: "новее модуля: обновите KriZygisk", older: "нет: ядро старше контракта", bad: "файл повреждён",
+    on: "в работе", none: "не собран в ядро", off: "выключен в config.prop", no_node: "собран, но нет узла", open: "узел не открылся",
+    protocol: "другая версия протокола", refused: "ядро отказало", safe: "выключен ядром: Zygote часто падал" },
+  en: { name: "KRILIKD kernel", caps: "Contract", parts: "Components", gate: "Exec gate",
+    newer: "newer than the module: update KriZygisk", older: "none: the kernel is older than it", bad: "damaged file",
+    on: "in use", none: "not built into the kernel", off: "off in config.prop", no_node: "built in, but no device node", open: "the node did not open",
+    protocol: "another protocol version", refused: "refused by the kernel", safe: "switched off by the kernel: Zygote kept crashing" },
+};
+
+// /sys/kernel/krilikd/caps by the kernel's rules (docs/krilikd-caps.md; tested on its samples):
+// "ok" for contract 1 with a proper stack_id, "newer" for a later contract, "older" for a KRILIKD
+// kernel from before the file, "bad" for anything else, "" for another kernel.
+function krkState(k, kernel) {
+  if (k.contract === undefined) return /KRILIKD/i.test(kernel) || (k.node && !/^loaded/.test(k.lkm || "")) ? "older" : "";
+  if (/^\d{1,4}$/.test(k.contract) && +k.contract > 1) return "newer";
+  return k.contract === "1" && /^(unknown|k-[0-9a-f]{12})$/i.test(k.stack_id || "unknown") ? "ok" : "bad";
+}
+
+function renderKrilikd({ krk, gateOff, monitorMode, data, rom }) {
+  const T = KRK_TEXT[currentLang] || KRK_TEXT.en;
+  const state = krkState(krk, `${data.device_kernel} ${rom.uname_r}`);
+  $("krk").hidden = !state;
+  $("l-kh").textContent = state ? T.name : t("kernel_hiding");
+  $("v-kh-current").hidden = !!state;
+  $("v-krk").hidden = !state;
+  if (!state) return;
+  const tokens = state === "ok" ? (krk.tokens || "").split(" ").filter((x) => /^[A-Z0-9_]{1,16}$/.test(x)) : [];
+  const why = monitorMode === "exec_gate" ? "on" : data.monitor_gate_fallback || (/safemode/.test(monitorMode) ? "safe" : gateOff ? "off"
+    : state === "ok" && !tokens.includes("EXECGATE") && !krk.node ? "none" : "");
+  const good = state === "ok";
+  $("v-krk").textContent = good ? krk.stack_id || "-" : state === "newer" ? krk.contract : "!";
+  const rows = [[T.caps, good ? "1" : `${state === "newer" ? `${krk.contract}, ` : ""}${T[state]}`, good ? "" : "warn"],
+    [T.gate, T[why] || "-", why === "on" ? "good" : why && why !== "off" && why !== "none" ? "warn" : ""]];
+  if (tokens.length) rows.push([T.parts, tokens.map((x) => (x === "ARB" && krk.arb === "off" ? "ARB (off)" : x)).join(" · "), ""]);
+  rows.push([t("kernel_hiding"), "", ""]);  // the heading of the switch below
+  $("krk").replaceChildren(...rows.map(([k, v, tone]) => {
+    const row = document.createElement("div"), a = document.createElement("span"), b = document.createElement("span");
+    row.className = "kv-row"; a.className = "label"; b.className = "kv-value";
+    a.textContent = k; b.textContent = v; b.dataset.tone = tone;
+    row.append(a, b);
+    return row;
+  }));
 }
 
 // kernel_hiding.status: fixed codes from the daemon; the SUSFS version is shown only when it has

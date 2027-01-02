@@ -158,6 +158,7 @@ static pthread_mutex_t g_results_lock = PTHREAD_MUTEX_INITIALIZER;
 static char *g_reporter;
 static struct zd_load_entry *g_results;
 static size_t g_nresults;
+static char *g_server; // "server.<id>=<result>" lines of this Zygote's system_server (g_results_lock)
 static int g_kmsg = -1;
 
 static struct {
@@ -271,6 +272,11 @@ static void write_modules_status(void) {
         if (atomic_load(&g_snap->m[i].dormant)) strv_push(&dormant, g_snap->m[i].name);
     pthread_mutex_unlock(&g_snap_lock);
     char *text = zd_modules_status_text(g_reporter ? g_reporter : "", g_results, g_nresults, &sus, &dormant);
+    if (g_server) {
+        char *all = xasprintf("%s%s", text, g_server);
+        free(text);
+        text = all;
+    }
     write_replace(ZD_CONFIG_DIR, "modules.status", text, strlen(text));
     pthread_mutex_unlock(&g_results_lock);
     free(text);
@@ -1881,6 +1887,11 @@ static bool handle_report_module_loads(int fd, bool cost) {
         notes[nn++] = xasprintf("Module `%s` did not load in %s: %s", results[i].name, reporter, what);
         notes[nn++] = xasprintf("module %s did not load in %s: %s", results[i].name, reporter, what);
     }
+    // Apps report later and replace the results: system_server's stay apart, as it reported them.
+    if (strcmp(reporter, "system_server") == 0) {
+        free(g_server);
+        g_server = zd_server_status_text(results, nr);
+    }
     // A process outside a module's scope says nothing new about it: keep the last real verdict and cost.
     for (size_t i = 0; i < nr; i++)
         for (size_t k = 0; k < g_nresults; k++) {
@@ -1997,6 +2008,10 @@ static bool handle(int fd) {
             }
             snap_put(s);
             zn_companions_clear();
+            pthread_mutex_lock(&g_results_lock);
+            free(g_server);
+            g_server = NULL;
+            pthread_mutex_unlock(&g_results_lock);
             pthread_mutex_lock(&g_zn_state_lock);
             for (size_t i = 0; i < g_zn_states_n; i++) free(g_zn_states[i].path);
             g_zn_states_n = 0;

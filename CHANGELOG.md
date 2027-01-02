@@ -7,6 +7,18 @@ Newest first. Each entry links to its full release notes (English and Russian) a
 GitHub release with the ZIP. The short list that root managers show is
 [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
+## 🧬 KriZygisk V6
+
+**Says why LSPosed shows "Not installed", knows the KRILIKD kernel, and hooks that are really in place.**
+
+- 🔎 LSPosed and Vector
+- 🧩 App choice of a module
+- 🐧 KRILIKD kernel
+- 🪝 Hook engines
+- 🧾 Status and battery
+
+[Full notes](docs/release-notes/V6.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/V6)
+
 ## 🧬 KriZygisk V5
 
 **New hook engines that also catch calls through stored pointers, fdsan working again in apps, and a report with a rite of its own.**

@@ -321,7 +321,7 @@ Read-only, fixed codes only, in the work directory `/data/system_de/kzd/`. Every
 | `scope.prop`, `scope.auto` | WebUI, diagnostics | per-app choice of each module; holds set by the integrity check and trial run |
 | `events.log` | daemon, diagnostics | `<unix seconds> <text>` lines, capped at 32 KB |
 
-Rules for readers: a missing file means that component did not run (not an error); unknown keys are ignored; a file older than this boot is stale. A new key is added without changing `schema`; removing a key or changing its meaning raises it. `diagnostics.sh json` prints the status files as one JSON document on request (`status.json`, kept in the work directory); nothing updates it in the background.
+Rules for readers: a missing file means that component did not run (not an error); unknown keys are ignored; a file older than this boot is stale, except one dated before 2001 (mtime below 1000000000): it was written before the clock was set, its age is unknown. A new key is added without changing `schema`; removing a key or changing its meaning raises it. `diagnostics.sh json` prints the status files as one JSON document on request (`status.json`, kept in the work directory); nothing updates it in the background.
 
 </details>
 
