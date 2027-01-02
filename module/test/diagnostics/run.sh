@@ -656,5 +656,18 @@ awk '/^for krz_f in "\$WORK_DIR"\/\*; do/{p=1} p{print} p&&/^done/{exit}' "$HERE
 WORK_DIR="$PM/old" $SH "$PM/fix.sh"
 ok "PM3 the installer repairs old files, keeps 0600 and follows no link" '[ "$(cd "$PM/old" && stat -c %a module_hashes spoof.prop | tr "\n" " ")" = "644 600 " ] && [ "$(stat -c %a "$PM/target")" = 666 ]'
 
+# The KRILIKD stack row (krilikd_stack.sh): enabled neighbours with versions and conflicts; no row without them.
+nb() { mkdir -p "$T/stk/modules/$1"; printf 'id=%s\nversion=%s\n' "$1" "$2" > "$T/stk/modules/$1/module.prop"; }
+mkdir -p "$T/stk/modules"
+KZ_MODULES_DIR="$T/stk/modules" st; ok "STK1 no row without neighbours" '! grep -q "KRILIKD stack" <<<"$out"'
+nb krisusfs V4; nb AutoSystemBoost V68; nb krintegrity V8; : > "$T/stk/modules/krintegrity/disable"
+KZ_MODULES_DIR="$T/stk/modules" st
+ok "STK2 enabled neighbours only" 'grep -q -- "- KRILIKD stack KriSUSFS V4, ASB V68 *$\|- KRILIKD stack KriSUSFS V4, ASB V68 [^(,]" <<<"$(flat "$out")"'
+nb krizygisk V5; nb rezygisk 1
+KZ_MODULES_DIR="$T/stk/modules" st; ok "STK3 a conflict is named" 'grep -q "ASB V68 (two_zygisk)" <<<"$(flat "$out")"'
+rm -rf "$T/alone"; mkdir -p "$T/alone"; cp "$HERE/../../src/diagnostics.sh" "$HERE/../../src/bootlib.sh" "$T/alone/"
+out=$(KZ_MODULES_DIR="$T/stk/modules" $SH "$T/alone/diagnostics.sh" status 2>&1) || true
+ok "STK4 without the reader the status is complete" 'grep -q "Crash protection" <<<"$out" && ! grep -q "KRILIKD stack\|krilikd_stack" <<<"$out"'
+
 echo "diagnostics: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

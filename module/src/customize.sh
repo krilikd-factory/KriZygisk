@@ -267,6 +267,7 @@ extract "$ZIPFILE" 'uninstall.sh'              "$MODPATH"
 extract "$ZIPFILE" 'emulated-soft-reboot.sh'   "$MODPATH"
 extract "$ZIPFILE" 'diagnostics.sh'            "$MODPATH"
 extract "$ZIPFILE" 'bootlib.sh'                "$MODPATH"
+extract "$ZIPFILE" 'krilikd_stack.sh'          "$MODPATH"
 extract "$ZIPFILE" 'boot-completed.sh'         "$MODPATH"
 extract "$ZIPFILE" 'action.sh'                 "$MODPATH"
 # Debug builds only: the automatic detector log collector (module/src/autodiag.sh).

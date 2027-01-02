@@ -84,6 +84,17 @@ kcaps() {
   case " $V " in *" EXECGATE "*) g=yes ;; *) g=no ;; esac
   echo "KRILIKD caps contract $c, EXECGATE $g"
 }
+# The enabled neighbours of the KRILIKD FACTORY stack in one line; false when there are none
+# (krilikd_stack.sh, KRILIKD-kernel docs/stack/STACK.md).
+stack() {
+  KS_ADB="$ADB_DIR" sh "${0%/*}/krilikd_stack.sh" 2>/dev/null | $AWK -F= '
+    $1 == "contract" { c = $2 } { v[$1] = $2 }
+    END { if (c != 1) exit 1
+      n = split("krisusfs KriSUSFS krintegrity KRINTEGRITY asb ASB", p, " ")
+      for (i = 1; i < n; i += 2) if (v[p[i] ".state"] == "enabled") o = o (o ? ", " : "") p[i + 1] " " v[p[i] ".version"]
+      if (!o) exit 1
+      print o (v["notes"] ? " (" v["notes"] ")" : "") }'
+}
 # FILE's lines into $F (each ends with a newline).
 slurp() {
   F=
@@ -494,6 +505,7 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
     [ "$tv" ] && row - "$(L 'Загрузка' 'Boot')" "$tv"
     [ "$lv" ] && row - "$(L 'Запуски' 'App starts')" "$lv"
     kc=$(kcaps) && row - "$(L 'Ядро' 'Kernel')" "$kc"
+    sk=$(stack) && row - "$(L 'Стек KRILIKD' 'KRILIKD stack')" "$sk"
     echo
     if [ -f "$msf" ]; then
       echo "$(L 'Модули' 'Modules') ${reporter:-system_server}: $mcount"

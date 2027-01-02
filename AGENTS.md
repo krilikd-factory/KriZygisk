@@ -7,6 +7,8 @@
 ## Проверки
 - Сборка: `./gradlew zipRelease zipDebug`.
 - Хост-тесты загрузчика: `bash loader/test/<набор>/run.sh` (наборы в `loader/test`, полный список — в CI `ci.yml`).
+- Контракт стека: `module/src/krilikd_stack.sh` — копия эталона из KRILIKD-KERNEL `docs/stack`: правь
+  сначала эталон, потом копии (CI `krilikd-stack.yml`).
 - Бюджет размера: `module/test/size_budget/check.py <release.zip>`.
 
 ## Авторство: в `main` только коммиты krilikd
