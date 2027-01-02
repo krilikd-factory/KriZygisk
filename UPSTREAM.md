@@ -1555,3 +1555,9 @@ Read up to the same day, nothing more to take:
 - ZNNext `cbcc64c`: it has a Zygisk of its own now (`7ac6680`). The installer already names `zygisknextsu`
   among the modules that must not run next to KriZygisk.
 - NyaZygisk `154b8e2`, NeoZygisk `cc0bbba`: no newer commits.
+
+## The KRILIKD stack row (2027-01-02, after V5)
+
+The Action status names the enabled neighbours of the stack (KRILIKD-KERNEL, KriSUSFS, KRINTEGRITY, ASB) and
+known conflicts. `module/src/krilikd_stack.sh` is a copy of KRILIKD-KERNEL `docs/stack`; without neighbours
+there is no row. The installed module is 3,595 bytes larger per ABI (one 4 KiB block), accepted by the owner.
