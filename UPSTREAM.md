@@ -18,11 +18,11 @@ KriZygisk started from NyaZygisk at `8612bc4` (2026-11-24, nine commits after v2
 wrote the 410 commits up to that point (name as in the commit, number of commits):
 Nullptr (109), JingMatrix (98), 5ec1cff (82), NkBe (73), Neko Beillc (33), HSSkyBoy (6), baaad (2), Stone (1), nafh4x (1), 小潼 (1), JingaMatrix (1), Ylarod (1), LoveSy (1), Howard Wu (1).
 
-Their original commits are part of the history of `main`. From 2026-12-15 to 2026-12-31 `main`
-started from one commit of krilikd that held the whole tree (`e039506`), so `git blame` still
-shows krilikd for the lines that came with it. That is not a claim of authorship: the author of an
-inherited line is in `git blame 8612bc4 -- <file>`. KriZygisk's own commits before 2026-12-15 are on
-the branch `history-2026-12-15`.
+Their original commits are on the branch `history-2026-12-15`, with KriZygisk's own commits before
+that date. `main` starts from one commit of krilikd that holds the whole tree (`e039506`), so
+`git blame` and GitHub's contributor list on `main` show krilikd for the lines that came with it.
+That is not a claim of authorship: the author of an inherited line is in
+`git blame 8612bc4 -- <file>`.
 
 Changes ported later are listed below by the hash of the original commit. For NyaZygisk the author
 is NkBe unless the original commit names someone else. From 2026-12-31 the commit message of a

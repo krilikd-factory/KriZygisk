@@ -10,9 +10,7 @@ fun String.execute(currentWorkingDir: File = file("./")): String =
         commandLine = split("\\s".toRegex())
     }.standardOutput.asText.get().trim()
 
-// The fork point in NyaZygisk. Its history is joined to main and is not counted in versionCode.
-val upstreamBase = "8612bc4599278de89cc093b51d42c1c864bec9c4"
-val gitCommitCount = "git rev-list HEAD ^$upstreamBase --count".execute().toInt()
+val gitCommitCount = "git rev-list HEAD --count".execute().toInt()
 val gitCommitHash = "git rev-parse --verify --short HEAD".execute()
 
 // KriZygisk's own module id. Up to v4.8 it was `zygisksu`, the id Zygisk Next and its forks use,
