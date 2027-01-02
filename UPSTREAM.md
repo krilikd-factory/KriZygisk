@@ -1560,4 +1560,4 @@ Read up to the same day, nothing more to take:
 
 The Action status names the enabled neighbours of the stack (KRILIKD-KERNEL, KriSUSFS, KRINTEGRITY, ASB) and
 known conflicts. `module/src/krilikd_stack.sh` is a copy of KRILIKD-KERNEL `docs/stack`; without neighbours
-there is no row. The installed module is 3,595 bytes larger per ABI (one 4 KiB block), accepted by the owner.
+there is no row. The installed module is 3,596 bytes larger per ABI (one 4 KiB block), accepted by the owner.
