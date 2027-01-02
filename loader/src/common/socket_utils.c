@@ -11,9 +11,18 @@
 ssize_t zkd_xread(int fd, void *buf, size_t count) {
     size_t read_sz = 0;
     ssize_t ret;
+    // recv(), like send() in zkd_xwrite, is not counted in the syscr/rchar of /proc/self/io, so
+    // daemon replies leave no trace in an app's read count. Pipes and files fall back to read().
+    bool use_read = false;
+    if (count == 0) return 0;  // recv() with length 0 waits on an empty socket, read() does not
     do {
-        ret = read(fd, (unsigned char *) buf + read_sz, count - read_sz);
+        unsigned char *p = (unsigned char *) buf + read_sz;
+        ret = use_read ? read(fd, p, count - read_sz) : recv(fd, p, count - read_sz, 0);
         if (ret < 0) {
+            if (!use_read && errno == ENOTSOCK) {
+                use_read = true;
+                continue;
+            }
             if (errno == EINTR) continue;
             PLOGE("read");
             return ret;

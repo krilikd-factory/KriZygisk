@@ -93,6 +93,13 @@ if ! mods modules_two 'daemon: \[conn\]118b270000|' || ! mods modules_two 'resul
     sed -n '/^== modules_/,/^== cache_ns/p' "$OUT/extra.txt"
     fail=1
 fi
+# zkd_xread: socket replies through recv(), not counted in the app's syscr; length 0 does not wait.
+if ! grep -A1 '^== xread_not_counted$' "$OUT/extra.txt" | grep -q 'result: m11m21m31m41 syscr+0$' \
+    || ! grep -A1 '^== xread_zero_len$' "$OUT/extra.txt" | grep -q 'result: 0 at once$'; then
+    echo "FAIL: zkd_xread counted reads / zero length"
+    sed -n '/^== xread_/,/^== [^x]/p' "$OUT/extra.txt"
+    fail=1
+fi
 if ! diff -u "$OUT/old.txt" "$OUT/new.txt" > "$OUT/diff.txt"; then
     echo "FAIL: C transcript differs from the C++ reference ($BASE):"
     cat "$OUT/diff.txt"
@@ -113,5 +120,5 @@ if grep 'leaked fds:' "$OUT/new.txt" | grep -vq 'leaked fds: 0$'; then
     grep -B4 'leaked fds: [^0]' "$OUT/new.txt"
     fail=1
 fi
-[ "$fail" -eq 0 ] && echo "common_host: $scenarios scenarios, C == C++ ($BASE), ASan/UBSan clean; 7 new-request checks"
+[ "$fail" -eq 0 ] && echo "common_host: $scenarios scenarios, C == C++ ($BASE), ASan/UBSan clean; 7 new-request checks, socket reads uncounted"
 exit "$fail"

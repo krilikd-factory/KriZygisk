@@ -16,6 +16,7 @@ GitHub release with the ZIP. The short list that root managers show is
 - 🐧 KRILIKD kernel
 - 🪝 Hook engines
 - 🧾 Status and battery
+- 📉 Fewer counted reads at app start
 
 [Full notes](docs/release-notes/V6.md) · [Release](https://github.com/krilikd-factory/KriZygisk/releases/tag/V6)
 

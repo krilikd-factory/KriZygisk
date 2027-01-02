@@ -763,8 +763,66 @@ static void file_scenarios() {
 }
 
 #ifndef OLD_IMPL
+// syscr of the calling thread: what /proc/self/io of an app adds up, without the fake daemon's thread.
+static long thread_syscr() {
+    char b[512];
+    int fd = open("/proc/thread-self/io", O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd >= 0 ? read(fd, b, sizeof(b) - 1) : -1;
+    if (fd >= 0) close(fd);
+    if (n <= 0) return -1;
+    b[n] = 0;
+    const char *p = strstr(b, "syscr: ");
+    return p ? atol(p + 7) : -1;
+}
+
+// Reads the kernel counts for `f` alone, less the read of one measurement.
+static long counted_reads(const std::function<void()> &f) {
+    long a = thread_syscr(), b = thread_syscr();
+    f();
+    long c = thread_syscr();
+    return (c - b) - (b - a);
+}
+
 // Requests the C++ reference never had: checked here against fixed expectations.
 static void extra_scenarios() {
+    // A ReadModules reply for 4 modules is 13 xreads on the daemon socket; recv keeps them out of
+    // the app's syscr.
+    client_only("xread_not_counted", [] {
+        int sv[2];
+        socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv);
+        size_t n = 4;
+        S_xwrite(sv[0], &n, sizeof(n));
+        for (const char *m : {"m1", "m2", "m3", "m4"}) {
+            S_write_string(sv[0], m);
+            uint8_t on = 1;
+            S_xwrite(sv[0], &on, 1);
+        }
+        std::string got;
+        long reads = counted_reads([&] {
+            size_t count = S_read_usize(sv[1]);
+            for (size_t i = 0; i < count; i++) got += S_read_string(sv[1]) + std::to_string(S_read_u8(sv[1]));
+        });
+        close(sv[0]);
+        close(sv[1]);
+        return got + " syscr+" + std::to_string(reads);
+    });
+    // recv() with length 0 waits for data on an empty socket; read() returned 0 at once.
+    client_only("xread_zero_len", [] {
+        int sv[2];
+        socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv);
+        struct timeval tv = {1, 0};
+        setsockopt(sv[1], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        char b[1];
+        struct timespec t0, t1;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        ssize_t r = S_xread(sv[1], b, 0);
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        long ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+        close(sv[0]);
+        close(sv[1]);
+        return std::to_string(r) + (ms < 500 ? " at once" : " after the timeout");
+    });
+
     const std::string name_a = "modA", name_b = "mod_b";
     for (int ack : {1, 0}) {
         scenario(ack ? "zygote_restart" : "zygote_restart_refused", {accept_(), expect(1), send_(u8(ack)), end_()}, [] {

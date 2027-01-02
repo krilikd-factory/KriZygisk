@@ -374,28 +374,42 @@ bool restore_cfi_shadow(const SavedCfiShadow &saved) {
     return true;
 }
 
+// bionic reserves the shadow once and never moves it (a fork keeps it at the same address),
+// so one scan of /proc/self/maps serves every module of an app start, not one scan each.
+// A range the remembered shadow does not cover scans again before giving up. The end is
+// published after the start, so a reader that sees an end also sees its start.
+static uintptr_t s_cfi_start;
+static std::atomic<uintptr_t> s_cfi_end{0};
+
+static uintptr_t remember_cfi_shadow() {
+    CfiShadowRange shadow;
+    if (!find_cfi_shadow(&shadow)) return 0;  // device/process without cross-DSO CFI
+    s_cfi_start = shadow.start;
+    s_cfi_end.store(shadow.end, std::memory_order_release);
+    return shadow.end;
+}
+
+void prime_cfi_shadow() {
+    // Once, in the Zygote: a scan there is not counted in the /proc/self/io of the forked app.
+    static bool tried;
+    if (tried) return;
+    tried = true;
+    if (s_cfi_end.load(std::memory_order_acquire) == 0) remember_cfi_shadow();
+}
+
 // Mark [base, base + size) unchecked in the CFI shadow and return the slots that changed
 // (bit i = i-th slot from the slot of base), or with `undo` set to such a return value,
 // put exactly those slots back to invalid. The shadow pages stay readable, holding zeros
 // again, as bionic leaves them after a dlclose.
 static uint64_t cfi_rewrite(uintptr_t base, size_t size, uint64_t undo) {
-    // bionic reserves the shadow once and never moves it (a fork keeps it at the same address),
-    // so one scan of /proc/self/maps serves every module of an app start, not one scan each.
-    // A range the remembered shadow does not cover scans again before giving up. The end is
-    // published after the start, so a reader that sees an end also sees its start.
-    static uintptr_t s_start;
-    static std::atomic<uintptr_t> s_end{0};
     uintptr_t start = 0, shadow_end = 0, dst = 0, dst_end = 0;
     for (bool fresh = false;; fresh = true) {
-        shadow_end = fresh ? 0 : s_end.load(std::memory_order_acquire);
+        shadow_end = fresh ? 0 : s_cfi_end.load(std::memory_order_acquire);
         if (shadow_end == 0) {
-            CfiShadowRange shadow;
-            if (!find_cfi_shadow(&shadow)) return 0;  // device/process without cross-DSO CFI
-            s_start = shadow.start;
-            s_end.store(shadow_end = shadow.end, std::memory_order_release);
+            if ((shadow_end = remember_cfi_shadow()) == 0) return 0;
             fresh = true;
         }
-        start = s_start;
+        start = s_cfi_start;
         dst = start + cfi_shadow_offset(base);
         dst_end = start + cfi_shadow_offset(base + size - 1) + kCfiShadowEntrySize;
         if (dst >= start && dst_end <= shadow_end && dst_end > dst) break;

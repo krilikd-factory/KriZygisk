@@ -5,6 +5,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <vector>
 
 #include "linker.hpp"
 
@@ -36,6 +38,44 @@ static linker::Image *load(const char *path) {
     return h;
 }
 
+// syscr of this thread, as /proc/self/io of an app adds it up.
+static long thread_syscr() {
+    char b[512];
+    int fd = open("/proc/thread-self/io", O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd >= 0 ? read(fd, b, sizeof(b) - 1) : -1;
+    if (fd >= 0) close(fd);
+    if (n <= 0) return -1;
+    b[n] = 0;
+    const char *p = strstr(b, "syscr: ");
+    return p ? atol(p + 7) : -1;
+}
+
+// Image::Load reads the ELF and program headers in one pread when the table lies in the first
+// 4 KiB; a file too short for either header is refused without touching memory past EOF.
+static void header_reads(const char *path) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    linker::LoadError err{};
+    long a = thread_syscr(), b = thread_syscr();
+    auto *h = static_cast<linker::Image *>(linker::Dlopen(fd, "module", false, &err));
+    long reads = (thread_syscr() - b) - (b - a);
+    CHECK(h != nullptr);
+    if (reads != 1) printf("header reads: %ld\n", reads);
+    CHECK(reads == 1);
+    if (h) CHECK(linker::Dlclose(h));
+
+    std::vector<char> elf(64);
+    CHECK(pread(fd, elf.data(), elf.size(), 0) == 64);
+    close(fd);
+    char tmpl[] = "/tmp/kz_linker_hdr.XXXXXX";
+    int t = mkstemp(tmpl);
+    unlink(tmpl);
+    CHECK(write(t, elf.data(), 40) == 40);  // shorter than an ELF header
+    CHECK(linker::Dlopen(t, "short", false, &err) == nullptr && err == linker::LoadError::kError);
+    CHECK(ftruncate(t, 0) == 0 && pwrite(t, elf.data(), 64, 0) == 64);  // table past EOF
+    CHECK(linker::Dlopen(t, "no-phdrs", false, &err) == nullptr && err == linker::LoadError::kError);
+    close(t);
+}
+
 struct Job { int (*use)(int *); int count, result; };
 
 int main(int, char **argv) {
@@ -44,6 +84,7 @@ int main(int, char **argv) {
         r->fn(r->obj);
         delete r;
     });
+    header_reads(argv[1]);
     auto *plain = load(argv[1]);
     CHECK(plain != nullptr);
     if (!plain) return 1;

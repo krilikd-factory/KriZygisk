@@ -444,6 +444,7 @@ void ZygiskContext::fork_pre() {
     fork_attempted = true;
     const bool yuki_fork = zn::hook::prepareFork();
     if (android_fdsan_get_error_level != nullptr) g_fdsan_level = android_fdsan_get_error_level();
+    prime_cfi_shadow();
     pid = old_fork();
     const int saved_errno = errno;
     if (yuki_fork) {

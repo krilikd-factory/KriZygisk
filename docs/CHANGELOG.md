@@ -8,6 +8,7 @@
 - 🪝 ByteHook: a hook it could not place goes to LSPlt instead of being reported as done. LSPlt restores every slot of a function.
 - 🧾 `status.json` no longer loses dashes and repeated lines on the phone.
 - 💤 The daemon no longer wakes up for every file the system saves in `/data/system`.
+- 📉 Fewer reads counted in `/proc/self/io` at app start: daemon replies come through `recv()`, a module's ELF headers take one read instead of two, and Zygote finds the CFI shadow once before forking, so an app no longer scans its memory map for it when a module is registered (the scans made when libzygisk unloads itself stay). Ordinary and isolated apps gain alike, so this alone does not remove a difference a detector sees between the two. Not yet tried on a phone.
 
 **Русский**
 
@@ -17,6 +18,7 @@
 - 🪝 ByteHook: хук, который он не смог поставить, переходит к LSPlt, а не считается готовым. LSPlt возвращает все места функции.
 - 🧾 `status.json` на телефоне больше не теряет дефисы и повторяющиеся строки.
 - 💤 Служба больше не просыпается на каждый файл, который система сохраняет в `/data/system`.
+- 📉 Меньше чтений, которые считает `/proc/self/io` при запуске приложения: ответы службы приходят через `recv()`, заголовки ELF модуля читаются за один раз вместо двух, а Zygote находит теневую область CFI один раз до форка, и приложению больше не нужно искать её в карте памяти при регистрации модуля (поиск при выгрузке libzygisk остаётся). Обычные и изолированные процессы выигрывают одинаково, поэтому само по себе это не убирает разницу между ними, которую видит детектор. На телефоне ещё не проверено.
 
 ## V5
 
