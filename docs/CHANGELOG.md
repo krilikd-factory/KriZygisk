@@ -1,5 +1,25 @@
 # KriZygisk
 
+## V6
+
+- 🔎 LSPosed and Vector: the Action button and the report say whether their service runs and whether the module got into system_server. That is what "Not installed" in the LSPosed manager depends on.
+- 🧩 "Only selected" in a module's app choice keeps system_server and the shell switched on by default, so LSPosed no longer drops out of the system unnoticed.
+- 🐧 KRILIKD kernel: the Device page shows its build, components and the exec gate state with the reason; the report carries the same. The root tile names SukiSU Nova.
+- 🪝 ByteHook: a hook it could not place goes to LSPlt instead of being reported as done. LSPlt restores every slot of a function.
+- 🧾 `status.json` no longer loses dashes and repeated lines on the phone.
+- 💤 The daemon no longer wakes up for every file the system saves in `/data/system`.
+- 📉 Fewer reads counted in `/proc/self/io` at app start: daemon replies come through `recv()`, a module's ELF headers take one read instead of two, and Zygote finds the CFI shadow once before forking, so an app no longer scans its memory map for it when a module is registered (the scans made when libzygisk unloads itself stay). Ordinary and isolated apps gain alike, so this alone does not remove a difference a detector sees between the two. Not yet tried on a phone.
+
+**Русский**
+
+- 🔎 LSPosed и Vector: кнопка «Действие» и отчёт пишут, работает ли их служба и попал ли модуль в system_server. От этого зависит надпись «Не установлен» в менеджере LSPosed.
+- 🧩 «Только выбранные» в выборе приложений модуля по умолчанию оставляет включёнными system_server и shell, поэтому LSPosed больше не выпадает из системы незаметно.
+- 🐧 Ядро KRILIKD: страница «Устройство» показывает его сборку, компоненты и состояние шлюза exec с причиной; то же есть в отчёте. Плитка root называет SukiSU Nova.
+- 🪝 ByteHook: хук, который он не смог поставить, переходит к LSPlt, а не считается готовым. LSPlt возвращает все места функции.
+- 🧾 `status.json` на телефоне больше не теряет дефисы и повторяющиеся строки.
+- 💤 Служба больше не просыпается на каждый файл, который система сохраняет в `/data/system`.
+- 📉 Меньше чтений, которые считает `/proc/self/io` при запуске приложения: ответы службы приходят через `recv()`, заголовки ELF модуля читаются за один раз вместо двух, а Zygote находит теневую область CFI один раз до форка, и приложению больше не нужно искать её в карте памяти при регистрации модуля (поиск при выгрузке libzygisk остаётся). Обычные и изолированные процессы выигрывают одинаково, поэтому само по себе это не убирает разницу между ними, которую видит детектор. На телефоне ещё не проверено.
+
 ## V5
 
 - 🪝 YukiPLT and ByteHook updated. YukiPLT now also catches calls made through a pointer a library keeps in its data.

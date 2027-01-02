@@ -355,6 +355,8 @@ jobs:
         run: bash loader/test/linker_tls_host/run.sh
       - name: Names of the custom linker's mappings and the image's ELF ident bytes
         run: bash loader/test/vma_name_host/run.sh
+      - name: CFI shadow range found once in the Zygote, not rescanned in each app
+        run: bash loader/test/cfi_cache_host/run.sh
       - name: Thread quiesce
         run: bash loader/test/quiesce_host/run.sh
       - name: Mounts Zygote keeps

@@ -137,6 +137,26 @@ ok "DZ1 dormant modules read as sleeping, each once, no warning" 'grep -qx -- "-
 out=$(KZ_LANG=ru-RU run status) && rc=0 || rc=$?
 ok "DZ2 dormant note in Russian" 'flat "$out" | grep -q "Модуль спит по своей просьбе"'
 healthy
+# LSPosed / Vector: its own service and system_server, whoever reported last.
+mkdir -p "$T/lsm/zygisk_lsposed"; printf '#!/bin/sh\n[ -f "%s/lspd_on" ] && echo 812\n' "$T" > "$T/pidof"; chmod +x "$T/pidof"
+ls_() { printf 'schema=1\nreporter=app\nmodule=zygisk_lsposed|loaded\n%s' "$1" > "$T/work/modules.status"; out=$(KZ_PIDOF="$T/pidof" KZ_MODULES_DIR="$T/lsm" KZ_LANG="${2:-en}" run status) && rc=0 || rc=$?; }
+echo 1 > "$T/props/sys.boot_completed"; : > "$T/lspd_on"; ls_ 'server.zygisk_lsposed=loaded
+'
+ok "LS1 loaded in system_server, service running" 'grep -qx "+ LSPosed          system_server: loaded" <<<"$out" && flat "$out" | grep -q "+ LSPosed service lspd: running" && [ "$(sed -n 2p <<<"$out")" = "Result: working" ] && ! grep -q "Not installed" <<<"$out"'
+rm "$T/lspd_on"; ls_ 'server.zygisk_lsposed=loaded
+'
+ok "LS2 service not running: a warning with the reason" 'flat "$out" | grep -q "x LSPosed service lspd: not running" && flat "$out" | grep -q "may say \"Not installed\"" && grep -qx "Result: working, with warnings" <<<"$out" && [ "$(cw "$out")" -le 44 ]'
+ls_ 'server.zygisk_lsposed=dlopen_failed
+' ru-RU
+ok "LS3 failed in system_server while an app loaded it, in Russian" 'flat "$out" | grep -q "x LSPosed system_server: ошибка (dlopen_failed)" && flat "$out" | grep -q "«Не установлен»" && [ "$(cw "$out")" -le 44 ]'
+: > "$T/lspd_on"; ls_ 'server.zygisk_lsposed=skipped
+'
+ok "LS4 kept out by the app choice" 'flat "$out" | grep -q "! LSPosed system_server: skipped: app choice"'
+rm "$T/lspd_on" "$T/props/sys.boot_completed"; ls_ ''
+ok "LS5 no data yet and still booting: unknown, not a fault" 'grep -qx "? LSPosed          system_server: no data" <<<"$out" && ! grep -q "^x " <<<"$out"'
+: > "$T/lsm/zygisk_lsposed/disable"; ls_ ''
+ok "LS6 a disabled LSPosed has no rows" '! grep -q "LSPosed  " <<<"$out"'
+healthy; st
 # Missing evidence is unknown, never success.
 rm -f "$T/work/module.prop" "$T/work/monitor_mode"; st
 ok "U1 no monitor/zygote evidence: unknown" 'grep -qx "? Monitor          no data" <<<"$out" && grep -qx "? Zygote           no data" <<<"$out" && grep -qx "? Zygote caught by not determined" <<<"$out" && grep -qx "Result: partly unknown" <<<"$out" && ! grep -q "^+ Monitor" <<<"$out" && [ "$rc" = 0 ]'
@@ -361,6 +381,7 @@ ok "CAPS4 a broken contract is not repeated" 'grep -q -- "- Kernel KRILIKD caps 
 KZ_CAPS="$T/no-caps" st
 ok "CAPS5 no caps file: no kernel row" '! grep -q "KRILIKD caps" <<<"$out"'
 rm -rf "$T/x"; arc=$(KZ_CAPS="$CF/current.txt" run export); mkdir -p "$T/x" && tar -xzf "$arc" -C "$T/x"
+ok "CAPS7 report export: the whole caps file and the stack" 'grep -qx "stack_id=k-0123456789ab" "$T/x"/report-*/krilikd.txt && grep -q "^owner.unmount=" "$T/x"/report-*/krilikd.txt'
 ok "CAPS6 report export: the kernel line in system.txt" 'grep -qx "kernel: KRILIKD caps contract 1, EXECGATE yes" "$T/x"/report-*/system.txt'
 ok "ROM1 report export: ColorOS skin, build and device in system.txt" 'grep -qx "rom=fake-ro.build.version.oplusrom.display build=fake-ro.build.display.id device=fake-ro.product.brand/fake-ro.product.model" "$T/x"/report-*/system.txt'
 rm -rf "$T/x" "$arc"
@@ -500,6 +521,13 @@ ok "J2 launch.status numbers" '[ "$(jq_ files/launch.status/p90_us)" = 2100 ] &&
 ok "J2 module lines are an array, quotes and backslashes dropped" '[ "$(jq_ files/modules.status/module)" = "['"'"'modA|loaded'"'"', '"'"'badmodx|no_entry'"'"']" ]'
 ok "J2 monitor_mode as mode, files carry their time" '[ "$(jq_ files/monitor_mode/mode)" = exec_gate ] && [ "$(jq_ files/module.prop/_mtime)" -gt 0 ]'
 ok "J2 exec_gate_lkm as state, a '=' in it kept" '[ "$(jq_ files/exec_gate_lkm/state)" = "failed android14-6.1: insmod: a=b" ]'
+# Android's tr is toybox: no range between two escapes, its "-" is a character of its own to drop.
+ok "J4 no tr range between escapes in the scripts" '! grep -nE "tr .*\\\\[0-7]{3}-" "$HERE"/../../src/*.sh'
+printf 'device_kernel=6.12.69-android16-6-g68\nx=a\002b\rc\033d\te\n' > "$T/work/dash.status"
+printf 'schema=1\nseen=tombstone_00|1|2\nseen=tombstone_01|3|4\n' > "$T/work/seen.status"
+js=$(run json); rm "$T/work/dash.status" "$T/work/seen.status"
+ok "J4 dashes stay, control characters go" '[ "$(jq_ files/dash.status/device_kernel)" = 6.12.69-android16-6-g68 ] && [ "$(jq_ files/dash.status/x)" = abcde ]'
+ok "J5 every seen= line is kept" '[ "$(jq_ files/seen.status/seen)" = "['"'"'tombstone_00|1|2'"'"', '"'"'tombstone_01|3|4'"'"']" ]'
 ok "J3 export carries status.json" 'p=$(run export) && tar -xzOf "$p" --wildcards "*/status.json" | python3 -c "import json,sys; json.load(sys.stdin)"'
 
 # Per-app scope (scope.prop / scope.auto): merged lines, atomic replace, ids compared exactly.
@@ -655,6 +683,19 @@ chmod 666 "$PM/old/module_hashes" "$PM/target"; chmod 600 "$PM/old/spoof.prop"
 awk '/^for krz_f in "\$WORK_DIR"\/\*; do/{p=1} p{print} p&&/^done/{exit}' "$HERE/../../src/customize.sh" > "$PM/fix.sh"
 WORK_DIR="$PM/old" $SH "$PM/fix.sh"
 ok "PM3 the installer repairs old files, keeps 0600 and follows no link" '[ "$(cd "$PM/old" && stat -c %a module_hashes spoof.prop | tr "\n" " ")" = "644 600 " ] && [ "$(stat -c %a "$PM/target")" = 666 ]'
+
+# The KRILIKD stack row (krilikd_stack.sh): enabled neighbours with versions and conflicts; no row without them.
+nb() { mkdir -p "$T/stk/modules/$1"; printf 'id=%s\nversion=%s\n' "$1" "$2" > "$T/stk/modules/$1/module.prop"; }
+mkdir -p "$T/stk/modules"
+KZ_MODULES_DIR="$T/stk/modules" st; ok "STK1 no row without neighbours" '! grep -q "KRILIKD stack" <<<"$out"'
+nb krisusfs V4; nb AutoSystemBoost V68; nb krintegrity V8; : > "$T/stk/modules/krintegrity/disable"
+KZ_MODULES_DIR="$T/stk/modules" st
+ok "STK2 enabled neighbours only" 'grep -q -- "- KRILIKD stack KriSUSFS V4, ASB V68 *$\|- KRILIKD stack KriSUSFS V4, ASB V68 [^(,]" <<<"$(flat "$out")"'
+nb krizygisk V5; nb rezygisk 1
+KZ_MODULES_DIR="$T/stk/modules" st; ok "STK3 a conflict is named" 'grep -q "ASB V68 (two_zygisk)" <<<"$(flat "$out")"'
+rm -rf "$T/alone"; mkdir -p "$T/alone"; cp "$HERE/../../src/diagnostics.sh" "$HERE/../../src/bootlib.sh" "$T/alone/"
+out=$(KZ_MODULES_DIR="$T/stk/modules" $SH "$T/alone/diagnostics.sh" status 2>&1) || true
+ok "STK4 without the reader the status is complete" 'grep -q "Crash protection" <<<"$out" && ! grep -q "KRILIKD stack\|krilikd_stack" <<<"$out"'
 
 echo "diagnostics: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

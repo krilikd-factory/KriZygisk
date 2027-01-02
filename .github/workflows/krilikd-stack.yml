@@ -1,0 +1,43 @@
+name: KRILIKD stack contract
+# The files this module shares with its neighbours are copies of KRILIKD-KERNEL docs/stack. A copy
+# that differs from the original fails here; docs/stack/STACK.md says how to update them.
+on:
+  schedule:
+    - cron: '43 5 * * *'
+  workflow_dispatch:
+  push:
+    # Branches only: a tag push (a release) skips the paths filter.
+    branches: ['**']
+    paths:
+      - 'module/src/krilikd_stack.sh'
+      - 'loader/test/krilikd_caps_host/fixtures/**'
+      - '.github/workflows/krilikd-stack.yml'
+permissions:
+  contents: read
+
+jobs:
+  copies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare with the original
+        run: |
+          set -eu
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/krilikd-factory/KRILIKD-KERNEL.git "$RUNNER_TEMP/k"
+          git -C "$RUNNER_TEMP/k" sparse-checkout set docs/stack docs/fixtures/krilikd
+          src="$RUNNER_TEMP/k/docs/stack"
+          if [ ! -f "$src/krilikd_stack.sh" ]; then
+            echo "::warning::KRILIKD-KERNEL main has no docs/stack yet; nothing to compare with"
+            exit 0
+          fi
+          rc=0
+          for f in module/src/krilikd_stack.sh; do
+            cmp "$f" "$src/${f##*/}" || { echo "::error file=$f::differs from KRILIKD-KERNEL docs/stack/${f##*/}"; rc=1; }
+          done
+          # The samples of /sys/kernel/krilikd/caps the host tests read.
+          for f in index.json caps/broken.txt caps/current.txt caps/empty.txt caps/older.txt caps/unknown_keys.txt; do
+            c="loader/test/krilikd_caps_host/fixtures/$f"
+            cmp "$c" "$RUNNER_TEMP/k/docs/fixtures/krilikd/$f" || { echo "::error file=$c::differs from KRILIKD-KERNEL docs/fixtures/krilikd/$f"; rc=1; }
+          done
+          exit $rc

@@ -354,6 +354,7 @@ static int rwxMappings() {
 // on: one hook per slot, the callback gets the slot's previous value before and after the
 // write, and unhook writes that value back. It is not ByteHook.
 static bool g_fake_bytehook = false;
+static bool g_fake_bytehook_nomatch = false;
 struct FakeBhHook {
     uintptr_t* slot;
     uintptr_t prev;
@@ -370,6 +371,7 @@ extern "C" int bytehook_init(int, bool) { return g_fake_bytehook ? 0 : -1; }
 extern "C" bytehook_stub_t bytehook_hook_single(const char* caller, const char*, const char* sym,
                                                 void* fn, bytehook_hooked_t cb, void* arg) {
     if (!g_fake_bytehook) return nullptr;
+    if (g_fake_bytehook_nomatch) return new FakeBhHook{nullptr, 0};  // real bytehook.c:98-106: a task, no callback
     struct Ctx {
         const char* path;
         const char* sym;
@@ -399,6 +401,7 @@ extern "C" bytehook_stub_t bytehook_hook_single(const char* caller, const char*,
 extern "C" int bytehook_unhook(bytehook_stub_t stub) {
     auto* h = static_cast<FakeBhHook*>(stub);
     if (h == nullptr) return -1;
+    if (h->slot == nullptr) { delete h; return 0; }
     fakeBhWrite(h->slot, h->prev);
     delete h;
     return 0;
@@ -1199,6 +1202,41 @@ static void t_bytehook_eager(bool standin) {
     g_fake_bytehook = false;
 }
 
+static void t_bytehook_nomatch() {
+    g_fake_bytehook = g_fake_bytehook_nomatch = true;
+    zn::hook::setPltEngine(PltEngine::kByteHook);
+    Lib u = openLib(fx("libfx_user_a.so"));
+    auto s = slotsOf(u, "fx_target");
+    const uintptr_t pristine = slotValue(s);
+    const bool ok = hook(u.base, (void*)h1, 1);
+    printf("NOMATCH pltHook=%d call(1)=%d (102 = hooked) slot_changed=%d\n", ok, u.call(1), slotValue(s) != pristine);
+    CHECK(!ok || u.call(1) == 102);
+    CHECK(unhook(u.base, 1));
+    CHECK(u.call(1) == 2);
+    g_fake_bytehook = g_fake_bytehook_nomatch = false;
+}
+
+// LSPlt restore path (CommitHook(maps, true)), as HookContext::restore_plt_hook uses it.
+static void t_lsplt_restore_multi() {
+    for (const char* lib : {"libfx_user_a.so", "libfx_pointer.so"}) {
+        Lib u = openLib(fx(lib));
+        auto s = slotsOf(u, "fx_target");
+        struct stat st{};
+        stat(fx(lib).c_str(), &st);
+        void* old = nullptr;
+        CHECK(lsplt::RegisterHook(st.st_dev, st.st_ino, "fx_target", (void*)h1, &old));
+        auto maps = lsplt::MapInfo::Scan();
+        CHECK(lsplt::CommitHook(maps));
+        for (auto a : s) printf("  %s slot %p = %p\n", lib, (void*)a, *(void**)a);
+        CHECK(lsplt::RegisterHook(st.st_dev, st.st_ino, "fx_target", old, nullptr));
+        const bool ok = lsplt::CommitHook(maps, true);
+        int left = 0;
+        for (auto a : s) left += *(void**)a == (void*)h1;
+        printf("LSPLT_RESTORE %s slots=%zu commit=%d still_hooked=%d\n", lib, s.size(), ok, left);
+        CHECK(!ok || left == 0);
+    }
+}
+
 // L6 ByteHook without stubs (no execmem), as it was before: the second hook hands the slot
 // to LSPlt. The calls are right and the slot comes back; LSPlt's copy of the GOT page is
 // known to stay (it took the slot with a handler in it), so the page is only reported.
@@ -1614,6 +1652,8 @@ int main(int argc, char** argv) {
     tests.push_back({"direct_chain/yukiplt", [] { t_direct_chain_yuki(false); }});
     tests.push_back({"direct_chain_concurrency/yukiplt", [] { t_direct_chain_yuki(true); }});
     tests.push_back({"bytehook_direct_chain/standin", [] { t_bytehook_direct_chain(); }});
+    tests.push_back({"bytehook_nomatch/standin", [] { t_bytehook_nomatch(); }});
+    tests.push_back({"restore_every_slot/lsplt", [] { t_lsplt_restore_multi(); }});
     tests.push_back({"bytehook_eager/standin", [] { t_bytehook_eager(true); }});
     tests.push_back({"bytehook_eager/unavailable", [] { t_bytehook_eager(false); }});
     tests.push_back({"engine_config/reader", [] { t_engine_config(); }});

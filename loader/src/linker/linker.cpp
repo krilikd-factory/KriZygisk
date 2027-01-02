@@ -925,8 +925,18 @@ Image *Image::Load(int fd, const char *name, bool anonymous, LoadError *err) {
         return nullptr;
     }
 
+    // One pread normally brings both headers: each read counts in the app's /proc/self/io.
+    // Only a header or table that the first 4 KiB do not hold is read on its own.
+    alignas(ElfW(Phdr)) uint8_t head[4096];
+    ssize_t got;
+    do {
+        got = pread(fd, head, sizeof(head), 0);
+    } while (got < 0 && errno == EINTR);
+    if (got < 0) got = 0;
     ElfW(Ehdr) ehdr;
-    if (!PreadFull(fd, &ehdr, sizeof(ehdr), 0)) {
+    if (static_cast<size_t>(got) >= sizeof(ehdr)) {
+        memcpy(&ehdr, head, sizeof(ehdr));
+    } else if (!PreadFull(fd, &ehdr, sizeof(ehdr), 0)) {
         LOGE("linker: cannot read ELF header of %s", name);
         *err = LoadError::kError;
         return nullptr;
@@ -943,8 +953,10 @@ Image *Image::Load(int fd, const char *name, bool anonymous, LoadError *err) {
     }
 
     std::vector<ElfW(Phdr)> phdrs(ehdr.e_phnum);
-    if (!PreadFull(fd, phdrs.data(), ehdr.e_phnum * sizeof(ElfW(Phdr)),
-                   static_cast<off_t>(ehdr.e_phoff))) {
+    const size_t table = ehdr.e_phnum * sizeof(ElfW(Phdr));
+    if (ehdr.e_phoff <= static_cast<size_t>(got) && table <= static_cast<size_t>(got) - ehdr.e_phoff) {
+        memcpy(phdrs.data(), head + ehdr.e_phoff, table);
+    } else if (!PreadFull(fd, phdrs.data(), table, static_cast<off_t>(ehdr.e_phoff))) {
         LOGE("linker: cannot read program headers of %s", name);
         *err = LoadError::kError;
         return nullptr;

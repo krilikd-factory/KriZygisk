@@ -69,6 +69,9 @@ bool restore_cfi_shadow(const SavedCfiShadow &saved);
 // checks that land in a module we mapped ourselves (which bionic never
 // registered) are allowed instead of aborting. No-op when no CFI shadow exists.
 uint64_t register_cfi_unchecked(uintptr_t base, size_t size);
+// Once in the Zygote before its first fork: finds the shadow, so a child's first
+// register_cfi_unchecked does not read /proc/self/maps. No-op after the first call.
+void prime_cfi_shadow();
 // Returns the slots it changed; unregister_cfi_unchecked takes them back for the same range
 // when the module is unmapped again.
 void unregister_cfi_unchecked(uintptr_t base, size_t size, uint64_t slots);

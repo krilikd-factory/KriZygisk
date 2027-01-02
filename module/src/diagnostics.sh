@@ -84,6 +84,17 @@ kcaps() {
   case " $V " in *" EXECGATE "*) g=yes ;; *) g=no ;; esac
   echo "KRILIKD caps contract $c, EXECGATE $g"
 }
+# The enabled neighbours of the KRILIKD FACTORY stack in one line; false when there are none
+# (krilikd_stack.sh, KRILIKD-kernel docs/stack/STACK.md).
+stack() {
+  KS_ADB="$ADB_DIR" sh "${0%/*}/krilikd_stack.sh" 2>/dev/null | $AWK -F= '
+    $1 == "contract" { c = $2 } { v[$1] = $2 }
+    END { if (c != 1) exit 1
+      n = split("krisusfs KriSUSFS krintegrity KRINTEGRITY asb ASB", p, " ")
+      for (i = 1; i < n; i += 2) if (v[p[i] ".state"] == "enabled") o = o (o ? ", " : "") p[i + 1] " " v[p[i] ".version"]
+      if (!o) exit 1
+      print o (v["notes"] ? " (" v["notes"] ")" : "") }'
+}
 # FILE's lines into $F (each ends with a newline).
 slurp() {
   F=
@@ -475,6 +486,29 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
     [ "$dz" = ' ' ] || note "$(L 'Модуль спит по своей просьбе (zygisk/dormant): в приложения не загружается, это не ошибка.' 'A module is sleeping at its own request (zygisk/dormant): not loaded into apps; not an error.')"
     printf '%s\n' "$mrows" | grep -q '(rejected' && { WARN=1; note "$(L 'Модуль не зарегистрировался в Zygisk API как надо: вероятно, он для другого Zygisk (например, только ReZygisk) или другой версии API. Обновите его или спросите автора.' 'A module did not register with the Zygisk API correctly: probably made for another Zygisk (e.g. ReZygisk only) or another API version. Update it or ask its author.')"; }
   fi
+  # --- LSPosed / Vector: its manager says "not installed" when its own service does not run or the
+  # module has no part in system_server; an app's report above shows neither.
+  lrows=''; lsbad=''
+  for pair in zygisk_lsposed:lspd:LSPosed zygisk_vector:vectord:Vector; do
+    id=${pair%%:*}; ln=${pair##*:}; ld=${pair#*:}; ld=${ld%:*}
+    [ -d "$MODULES_DIR/$id" ] && [ ! -e "$MODULES_DIR/$id/disable" ] && [ ! -e "$MODULES_DIR/$id/remove" ] || continue
+    sv=$(value "$msf" "server.$id")
+    case "$sv" in
+      loaded) m='+'; v=$(L 'загружен' 'loaded') ;;
+      '') m='?'; v=$ND ;;
+      skipped) m='!'; WARN=1; lsbad=1; v=$(L 'пропущен: выбор приложений' 'skipped: app choice') ;;
+      *) m='x'; WARN=1; lsbad=1; v="$(L 'ошибка' 'error') ($sv)" ;;
+    esac
+    lrows="$lrows$m|$ln|system_server: $v
+"
+    lp=$(${KZ_PIDOF:-pidof} "$ld" 2>/dev/null)
+    if [ "$lp" ]; then m='+'; v=$(L 'работает' 'running')
+    elif [ "$(getprop sys.boot_completed 2>/dev/null)" = 1 ]; then m='x'; WARN=1; lsbad=1; v=$(L 'не запущена' 'not running')
+    else m='?'; v=$(L 'загрузка ещё не завершена' 'boot not completed yet'); fi
+    lrows="$lrows$m|$ln|$(L 'служба' 'service') $ld: $v
+"
+  done
+  [ "$lsbad" ] && note "$(L 'LSPosed или Vector может написать «Не установлен»: его служба не запущена или модуль не попал в system_server (строки выше).' 'LSPosed or Vector may say "Not installed": its service is not running, or the module is not in system_server (rows above).')"
   # --- result ------------------------------------------------------------------------------------
   if [ "$ERR" = 1 ]; then RES=$(L 'ошибка' 'error')
   elif [ "$WARN" = 1 ]; then RES=$(L 'работает, есть предупреждения' 'working, with warnings')
@@ -494,6 +528,7 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
     [ "$tv" ] && row - "$(L 'Загрузка' 'Boot')" "$tv"
     [ "$lv" ] && row - "$(L 'Запуски' 'App starts')" "$lv"
     kc=$(kcaps) && row - "$(L 'Ядро' 'Kernel')" "$kc"
+    sk=$(stack) && row - "$(L 'Стек KRILIKD' 'KRILIKD stack')" "$sk"
     echo
     if [ -f "$msf" ]; then
       echo "$(L 'Модули' 'Modules') ${reporter:-system_server}: $mcount"
@@ -503,6 +538,7 @@ print s}' "$WD/boot_timeline.status" 2>/dev/null)
     else
       echo "$(L 'Модули system_server: нет данных (ещё не сообщены)' 'Modules system_server: no data (not reported yet)')"
     fi
+    printf '%s' "$lrows" | while IFS='|' read -r m l v; do [ "$m" ] && row "$m" "$l" "$v"; done
     if [ -f "$PREV/summary.txt" ]; then
       n=0; for f in "$PREV"/*; do [ -f "$f" ] && [ "${f##*/}" != summary.txt ] && n=$((n + 1)); done
       c=$(value "$PREV/summary.txt" completed)
@@ -538,19 +574,21 @@ n!=""&&/^ *type *:/{print n,$2;n="";if(++c==3)exit}' | while read -r n t; do
 
 # K22: the status files of the work directory as one JSON document (schema 1), printed and kept
 # as status.json; the *.status files stay the source (ASB reads them). Values are strings without
-# quotes, backslashes or control characters; `module` and `suspended` are arrays; `_mtime` older
-# than boot_time means stale. monitor_mode and exec_gate_lkm (no dot) hold one bare value.
+# quotes, backslashes or control characters; `module`, `suspended` and `seen` are arrays; `_mtime` older
+# than boot_time means stale, unless below 1000000000 (written before the clock was set). monitor_mode and exec_gate_lkm (no dot) hold one bare value.
 # The "@" line at the end closes the last file. No bracket regex: Magisk's busybox awk can crash
-# on one when the line has UTF-8 (module.prop), so tr drops those characters.
+# on one when the line has UTF-8 (module.prop), so tr drops those characters, each written out:
+# Android's tr (toybox) knows no range between two escapes; up to V5 it dropped every "-" instead.
 # relative to the work directory
 SF='module.prop monitor_mode exec_gate_lkm *.status'
 status_json() {
-  (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done; echo @) 2>/dev/null | tr -d '"\\\001-\011\013-\037' |
+  (cd "$WD" && for f in $SF; do [ -f $f ] && echo "@$f $(stat -c %Y $f)" && cat $f && echo; done; echo @) 2>/dev/null |
+  tr -d '"\\\001\002\003\004\005\006\007\010\011\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037' |
   $AWK -v b="$(boot_id)" -v t="$(sed -n 's/^btime //p' /proc/stat)" '
 BEGIN{printf "{\"schema\":1,\"boot_id\":\"%s\",\"boot_time\":%d,\"files\":{",b,t}
 {if(/^@/){if(n){printf "%s\"%s\":{%s",c,n,o;for(a in L)printf ",\"%s\":[%s]",a,L[a];printf "}";c=","}delete L;delete S;n=substr($1,2);o="\"_mtime\":"$2+0}
 else if(!index(n,".")){if(NF)o=o",\""(n~/^m/?"mode":"state")"\":\""$0"\""}
-else if(i=index($0,"=")){k=substr($0,1,i-1);v="\""substr($0,i+1)"\"";if(k~/^(module|suspended)$/){L[k]=L[k]S[k]v;S[k]=","}else o=o",\""k"\":"v}}
+else if(i=index($0,"=")){k=substr($0,1,i-1);v="\""substr($0,i+1)"\"";if(k~/^(module|suspended|seen)$/){L[k]=L[k]S[k]v;S[k]=","}else o=o",\""k"\":"v}}
 END{print "}}"}' | tee "$WD/status.json.tmp" && mv "$WD/status.json.tmp" "$WD/status.json"
 }
 
@@ -579,6 +617,8 @@ export_report() {
     echo "abi=$(getprop ro.product.cpu.abi)"
     kc=$(kcaps) && echo "kernel: $kc"
   } > "$tmp/system.txt"
+  # Which KRILIKD build (stack_id, tokens) and which neighbours: the line above names neither.
+  { cat "$CAPS"; KS_ADB="$ADB_DIR" sh "${0%/*}/krilikd_stack.sh"; } > "$tmp/krilikd.txt" 2>/dev/null
   sigs > "$tmp/zygote-sigs.txt" 2>&1
   status_json > "$tmp/status.json" 2>/dev/null
   # The whole buffer, with what it says about itself: an empty logcat.txt can then be told apart
@@ -586,7 +626,7 @@ export_report() {
   logcat -d -v threadtime 2>"$tmp/logcat.err" > "$tmp/logcat.all"; lrc=$?
   # kzd/kzmon/kzcore are this module's own tags since v4.7 (the daemon's is the basename of
   # argv[0]); kzc- is a companion's. "zygisk" stays for the lines of modules and others.
-  grep -iE 'zygisk|kzd[0-9]|kzmon[0-9]|kzcore[0-9]|kzc-|lsplt|bytehook|dobby' "$tmp/logcat.all" | tail -n 1000 > "$tmp/logcat.txt"
+  grep -iE 'zygisk|kzd[0-9]|kzmon[0-9]|kzcore[0-9]|kzc-|lsplt|bytehook|dobby|lspd|vectord' "$tmp/logcat.all" | tail -n 1000 > "$tmp/logcat.txt"
   {
     echo "rc=$lrc"
     echo "lines=$(wc -l < "$tmp/logcat.all" 2>/dev/null | tr -d ' ')"

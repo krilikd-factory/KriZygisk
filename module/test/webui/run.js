@@ -30,8 +30,8 @@ const MEM_LEGACY = 'zygisk-ptrace64 1180\nzygiskd64 1720\nzygiskd64-lsposed 650\
 const APPS = 'package:com.example.app\npackage:org.very.long.package.name.that.keeps.going.and.going.forever.app\npackage:com.shared.one\n---UIDS---\ncom.example.app 10123\norg.very.long.package.name.that.keeps.going.and.going.forever.app 10124\ncom.shared.one 10200\ncom.shared.two 10200\nandroid 1000\n';
 
 function statusOut(o) {
-  o = Object.assign({ prop: PROP, root: 'root=KernelSU\nversion_text=ksud 1.0.0\n', rom: 'ro.build.version.oplusrom.display=ColorOS 16.0\n', config: 'exclude_apps=com.example.app\n', modules: MODULES, watch: WATCH_OK, ls: '', asb: '', kh: '', cp: '', ms: '', bg: '', mm: '', sc: '', mem: MEM }, o || {});
-  return ['PROP', 'ROOT', 'ROM', 'ASB', 'CONFIG', 'MODULES', 'WATCH', 'KH', 'CP', 'MS', 'BG', 'SC', 'LS', 'MM', 'MEM'].map((k) => `---${k}---\n${o[k.toLowerCase()] ? b64(o[k.toLowerCase()]) : ''}`).join('\n') + '\n';
+  o = Object.assign({ prop: PROP, root: 'root=KernelSU\nversion_text=ksud 1.0.0\n', rom: 'ro.build.version.oplusrom.display=ColorOS 16.0\n', config: 'exclude_apps=com.example.app\n', modules: MODULES, watch: WATCH_OK, ls: '', asb: '', kh: '', krk: '', cp: '', ms: '', bg: '', mm: '', sc: '', mem: MEM }, o || {});
+  return ['PROP', 'ROOT', 'ROM', 'ASB', 'CONFIG', 'MODULES', 'WATCH', 'KH', 'KRK', 'CP', 'MS', 'BG', 'SC', 'LS', 'MM', 'MEM'].map((k) => `---${k}---\n${o[k.toLowerCase()] ? b64(o[k.toLowerCase()]) : ''}`).join('\n') + '\n';
 }
 
 async function open(browser, opt) {
@@ -826,6 +826,44 @@ async function open(browser, opt) {
     ok(r === '6.1.99|35|arm64-v8a', 'Device tiles fall back to the ROM values without the daemon ' + r);
     await ctx.close();
   }
+  // ---- KRILIKD kernel on the Device page: hidden on another kernel, the exec gate's state and why it
+  // is not used, a contract this module does not know, the kernel's shared samples
+  for (const lang of ['ru', 'en']) {
+    const FX = path.join(__dirname, '../../../loader/test/krilikd_caps_host/fixtures');
+    const sample = (f) => fs.readFileSync(path.join(FX, f), 'utf8');
+    const show = async (status) => {
+      const { p, ctx, errs } = await open(browser, { status, storage: { 'krizygisk.lang': lang }, wait: 250 });
+      await p.click('.tabbar button[data-tab="device"]');
+      const r = await p.evaluate(() => ({ on: !document.getElementById('krk').hidden, l: document.getElementById('l-kh').textContent, v: document.getElementById('v-krk').textContent,
+        rows: [...document.querySelectorAll('#krk .kv-row')].map((e) => e.children[1].textContent) }));
+      ok(!errs.length, 'KRILIKD block: no page error ' + errs);
+      await ctx.close();
+      return r;
+    };
+    const cur = sample('caps/current.txt'), T = (ru, en) => (lang === 'ru' ? ru : en);
+    let r = await show({});
+    ok(!r.on && r.l === T('Скрытие ядром', 'Kernel hiding'), `KRILIKD block hidden on another kernel (${lang}) ` + JSON.stringify(r));
+    r = await show({ krk: cur + 'node=1\n', mm: 'exec_gate\n' });
+    ok(r.on && r.l === T('Ядро KRILIKD', 'KRILIKD kernel') && r.v === 'k-0123456789ab' && r.rows[1] === T('в работе', 'in use') && /BORE · .*FAIR/.test(r.rows[2]), `KRILIKD block (${lang}) ` + JSON.stringify(r));
+    for (const [st, want] of [
+      [{ krk: cur, mm: 'ptrace_init\n', prop: PROP + 'monitor_gate_fallback=no_node\n' }, T('собран, но нет узла', 'built in, but no device node')],
+      [{ krk: cur + 'node=1\n', mm: 'ptrace_init\n', prop: PROP + 'monitor_gate_fallback=protocol\n' }, T('другая версия протокола', 'another protocol version')],
+      [{ krk: cur + 'node=1\n', mm: 'ptrace_init_after_gate_safemode\n' }, T('выключен ядром: Zygote часто падал', 'switched off by the kernel: Zygote kept crashing')],
+      [{ krk: cur + 'node=1\n', mm: 'ptrace_init\n', config: 'exec_gate=off\n' }, T('выключен в config.prop', 'off in config.prop')],
+      [{ krk: sample('caps/older.txt'), mm: 'ptrace_init\n' }, T('не собран в ядро', 'not built into the kernel')]]) {
+      r = await show(st); ok(r.rows[1] === want, `exec gate: ${want} ` + JSON.stringify(r));
+    }
+    r = await show({ krk: cur.replace('contract=1', 'contract=2') });
+    ok(r.v === '2' && r.rows[0] === T('2, новее модуля: обновите KriZygisk', '2, newer than the module: update KriZygisk') && r.rows.length === 3, 'a later contract: update hint, no tokens ' + JSON.stringify(r));
+    r = await show({ krk: 'node=1\n', mm: 'exec_gate\n' });
+    ok(r.on && r.rows[0] === T('нет: ядро старше контракта', 'none: the kernel is older than it'), 'a KRILIKD kernel from before the file ' + JSON.stringify(r));
+    r = await show({ krk: 'node=1\nlkm=loaded android16-6.12\n', mm: 'exec_gate\n' });
+    ok(!r.on, 'the gate as a module on a stock kernel is not a KRILIKD kernel');
+    if (lang === 'en') for (const e of JSON.parse(sample('index.json')).caps) {
+      r = await show({ krk: sample(e.file) });
+      ok(r.on && (r.rows[0] === '1') === e.valid && (!e.valid || (r.v === e.stack_id && e.tokens.every((x) => r.rows[2].split(' · ').includes(x)))), `caps sample ${e.file} ` + JSON.stringify(r));
+    }
+  }
   // ---- Global OnePlus (CPH) on the oplus base: OxygenOS with the build number, not ColorOS (Bugs 17.12)
   {
     const rom = 'ro.build.version.oplusrom.display=V16.0.10\nro.product.brand=OnePlus\nro.product.model=CPH2747\nro.build.display.id=CPH2747_16.0.10.601(EX01)\n';
@@ -912,8 +950,14 @@ async function open(browser, opt) {
     const got = [root('ksud'), root('x folkzygisk x')];
     fs.mkdirSync(t + '/data/user_de/0/com.rifsxd.ksunext', { recursive: true });
     got.push(root('ksud'), root('x folkzygisk x'));
+    fs.rmSync(t + '/data/user_de/0/com.rifsxd.ksunext', { recursive: true });
+    fs.mkdirSync(t + '/data/user_de/0/com.sukisu.nova', { recursive: true });
+    got.push(root('ksud'));
+    // The official manager beside a leftover Nova app keeps the plain name.
+    fs.mkdirSync(t + '/data/user_de/0/me.weishu.kernelsu', { recursive: true });
+    got.push(root('ksud'));
     fs.rmSync(t, { recursive: true });
-    ok(got.join() === 'KernelSU,FinaSU,KSUN,FinaSU', 'root manager names: ' + got);
+    ok(got.join() === 'KernelSU,FinaSU,KSUN,FinaSU,SukiSU Nova,KernelSU', 'root manager names: ' + got);
     await ctx.close();
   }
   // ---- v2.7: short version, memory line; pages and details
@@ -1142,11 +1186,22 @@ async function open(browser, opt) {
     await p.click('#module-list .module[data-mod="lsposed"]');
     r = await p.evaluate(() => ({ open: document.getElementById('sheet').open, mode: document.querySelector('#sc-mode [aria-pressed="true"]').textContent,
       on: [...document.querySelectorAll('#sheet input:checked')].map((i) => i.value).join(), apps: document.querySelectorAll('#sheet input').length }));
-    ok(r.open && r.mode === 'Only selected' && r.on === '10123' && r.apps === 3, 'scope sheet opens with the saved choice: ' + JSON.stringify(r));
+    ok(r.open && r.mode === 'Only selected' && r.on === '10123' && r.apps === 5, 'scope sheet opens with the saved choice: ' + JSON.stringify(r));
     await p.click('#sc-mode button[data-m="-"]');
     await p.click('#sheet label:has(input[value="10200"]) .switch');
     await p.click('#sheet [data-act="save"]'); await p.waitForTimeout(150);
     ok((await cmds()).includes('scope scope.prop lsposed set -10123,-10200') && !(await p.evaluate(() => document.getElementById('sheet').open)), 'all except selected saved as -ids');
+    // On to "all except": the two rows ticked by "only selected" must not be saved as exclusions.
+    await p.click('#module-list .module[data-mod="znmod"]'); await p.click('#sc-mode button[data-m="+"]'); await p.click('#sc-mode button[data-m="-"]');
+    ok(await p.evaluate(() => !document.querySelector('#sheet input:checked')), 'all except starts with the system rows off');
+    await p.click('#sheet [data-act="close"]');
+    // From "all" to "only selected" the module stays in system_server and the shell unless taken out.
+    await p.click('#module-list .module[data-mod="znmod"]'); await p.click('#sc-mode button[data-m="+"]');
+    await p.click('#sheet label:has(input[value="10123"]) .switch'); await p.click('#sheet [data-act="save"]'); await p.waitForTimeout(150);
+    ok((await cmds()).includes('scope scope.prop znmod set +1000,+2000,+10123'), 'only selected keeps the system by default: ' + (await cmds()).filter((c) => c.includes('znmod')));
+    await p.click('#module-list .module[data-mod="lsposed"]'); await p.click('#sc-mode button[data-m="-"]'); await p.click('#sc-mode button[data-m="+"]');
+    ok(await p.evaluate(() => !document.querySelector('#sheet input[value="1000"]').checked), 'a saved choice without the system is shown as it is');
+    await p.click('#sheet [data-act="close"]');
     await p.click('#module-list .module[data-mod="lsposed"]'); await p.click('#sc-mode button[data-m=""]');
     ok(await p.evaluate(() => document.querySelector('#sheet .sheet-list').hidden), 'all apps hides the list');
     await p.click('#sheet [data-act="save"]'); await p.waitForTimeout(150);
@@ -1164,6 +1219,20 @@ async function open(browser, opt) {
     // Trial run switch on the Apps page writes canary=1.
     await p.click('.tabbar button[data-tab="apps"]'); await p.click('label[for="canary"] .switch'); await p.waitForTimeout(150);
     ok(await p.evaluate(() => window.__cmds.some((c) => c.includes("printf 'canary=1\\n'"))), 'trial run switch writes canary=1');
+    ok(!errs.length, 'no page errors: ' + errs);
+    await ctx.close();
+  }
+  // system_server's own verdict next to an app's "loaded"; a module that is both Zygisk and ZN.
+  {
+    const ms = 'schema=1\nreporter=app\nmodule=lsposed|loaded\nmodule=znmod|loaded\nserver.lsposed=dlopen_failed\nserver.znmod=loaded\nserver.x=<b>\n';
+    const { p, ctx, errs } = await open(browser, { status: { ms }, storage: { 'krizygisk.lang': 'en' }, wait: 400 });
+    const r = await p.evaluate(() => [...document.querySelectorAll('#module-list .module')].map((m) => [...m.querySelectorAll('[data-server]')].map((b) => b.textContent).join('|')));
+    ok(r[0].startsWith('system_server: ') && r[1] === '', 'system_server failure beside Loaded: ' + JSON.stringify(r));
+    if (!WRAPPED) {
+      const both = await p.evaluate(() => mergeModules([{ id: 'a', name: 'A' }], [{ id: 'a', type: 'zygisk', target: '', companion: false }, { id: 'a', type: 'next', target: 'name=artd', companion: true }]));
+      ok(both.length === 1 && both[0].both && both[0].type === 'next' && both[0].companion, 'both kinds are one entry: ' + JSON.stringify(both));
+      ok(await p.evaluate((m) => moduleInfo(m, snapshot.moduleStatus, snapshot.scope).type, both[0]) === 'Zygisk + ZN → name=artd', 'both kinds are named');
+    }
     ok(!errs.length, 'no page errors: ' + errs);
     await ctx.close();
   }

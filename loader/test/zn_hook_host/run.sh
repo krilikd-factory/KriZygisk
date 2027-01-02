@@ -83,9 +83,11 @@ build() { # variant extra-flags...
             "$EXT/yukiplt/$f" -o "$o/yuki_$n.o"
         objs+=("$o/yuki_$n.o")
     done
-    local LS="$LSPLT_DIR/lsplt/src/main/jni"
+    local LS="$LSPLT_DIR/lsplt/src/main/jni" src
+    cmake -DIN="$LS/lsplt.cc" -DOUT="$o/lsplt.cc" -P "$EXT/lsplt_restore.cmake"
     for f in lsplt.cc elf_util.cc; do
-        "$CXX" "${common[@]}" -std=c++20 -c -w -include cstdint -include memory -include cstdio -include "$HERE/shim/android_elf.h" -I"$HERE/shim" -I"$LS/include" "$LS/$f" \
+        src="$LS/$f"; [ "$f" = lsplt.cc ] && src="$o/lsplt.cc"
+        "$CXX" "${common[@]}" -std=c++20 -c -w -include cstdint -include memory -include cstdio -include "$HERE/shim/android_elf.h" -I"$HERE/shim" -I"$LS/include" -I"$LS" "$src" \
             -o "$o/lsplt_${f%.cc}.o"
         objs+=("$o/lsplt_${f%.cc}.o")
     done
